@@ -27,15 +27,36 @@ LATIN_FONT_CANDIDATES = [
 DEVANAGARI_FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+    "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
 ]
 
 _FONT_CACHE: dict[str, tuple[skia.Typeface, object, int]] = {}
 
 
-def _ensure_font_file(candidates: list[str], fallback_name: str, fallback_url: str) -> str | None:
+def _fc_match_font(family: str) -> str | None:
+    try:
+        out = subprocess.check_output(
+            ["fc-match", "-f", "%{file}", family],
+            stderr=subprocess.DEVNULL,
+        )
+        matched = out.decode("utf-8").strip()
+        if matched and os.path.isfile(matched):
+            return matched
+    except Exception:
+        pass
+    return None
+
+
+def _ensure_font_file(
+    candidates: list[str], fallback_name: str, fallback_url: str, fc_family: str | None = None
+) -> str | None:
     for path in candidates:
         if os.path.isfile(path):
             return path
+    if fc_family:
+        matched = _fc_match_font(fc_family)
+        if matched:
+            return matched
     os.makedirs(_FONT_DIR, exist_ok=True)
     local_path = os.path.join(_FONT_DIR, fallback_name)
     if not os.path.isfile(local_path):
@@ -54,11 +75,13 @@ def resolve_font_pair() -> tuple[str | None, str | None]:
         LATIN_FONT_CANDIDATES,
         "Inter-Bold.ttf",
         "https://github.com/google/fonts/raw/main/ofl/inter/static/Inter_18pt-Bold.ttf",
+        fc_family="Inter",
     )
     deva_path = _ensure_font_file(
         DEVANAGARI_FONT_CANDIDATES,
         "NotoSansDevanagari-Bold.ttf",
         "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
+        fc_family="Noto Sans Devanagari",
     )
     return latin_path, deva_path
 

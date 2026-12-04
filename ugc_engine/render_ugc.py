@@ -80,18 +80,30 @@ def _ensure_ugc_fonts() -> tuple[str | None, str | None]:
     if not os.path.isfile(deva_path):
         for sys_path in (
             "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+            "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
         ):
             if os.path.isfile(sys_path):
                 deva_path = sys_path
                 break
         else:
             try:
-                urllib.request.urlretrieve(
-                    "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
-                    deva_path,
-                )
+                matched = subprocess.check_output(
+                    ["fc-match", "-f", "%{file}", "Noto Sans Devanagari"],
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8").strip()
             except Exception:
-                deva_path = None
+                matched = ""
+            if matched and os.path.isfile(matched):
+                deva_path = matched
+            else:
+                try:
+                    urllib.request.urlretrieve(
+                        "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
+                        deva_path,
+                    )
+                except Exception:
+                    deva_path = None
 
     return latin_path, deva_path
 
