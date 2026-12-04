@@ -21,7 +21,7 @@ on:
 
 jobs:
   render-course-batch:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -30,11 +30,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: 'requirements.txt'
 
       - name: Install System Dependencies & Fonts
         run: |
+          EXTRA_PKGS=""
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            EXTRA_PKGS="ffmpeg"
+          fi
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-lohit-deva fontconfig fonts-inter
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_PKGS fonts-noto-core fonts-lohit-deva fontconfig fonts-inter
           fc-cache -fv
 
       - name: Install Python Packages
