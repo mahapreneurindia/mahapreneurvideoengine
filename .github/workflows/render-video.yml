@@ -103,6 +103,7 @@ jobs:
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
+          TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           SUPABASE_BASE_URL: ${{ secrets.SUPABASE_URL }}
           JOB_STATUS: ${{ job.status }}
         run: |
@@ -112,9 +113,59 @@ jobs:
             export FINAL_STATUS="failed"
           fi
 
-          WEBHOOK_BODY=$(python3 -c "import json, os; job_id=os.environ.get('JOB_ID',''); base=os.environ.get('SUPABASE_BASE_URL','').rstrip('/'); status=os.environ.get('FINAL_STATUS','failed'); body={'job_id': job_id, 'status': status, 'supabase_url': f'{base}/storage/v1/object/public/media/{job_id}/final.mp4' if base else ''}; res_path='/tmp/video-job/upload_result.json'; res=json.load(open(res_path)) if os.path.isfile(res_path) else {}; [body.__setitem__(k, res[k]) for k in ('video_url','study_pdf_url','pptx_url','carousel_urls','gamma_id','gamma_url','gamma_credits_used','variations') if k in res and res[k] is not None]; (body.__setitem__('supabase_url', res['video_url']) if res.get('video_url') else None); print(json.dumps(body))")
+          BASE_APP_URL="${NEXTJS_APP_URL:-https://mahapreneurindiasocialmanagement.vercel.app}"
+          WEBHOOK_URL="${BASE_APP_URL%/}/api/video/webhook"
 
-          curl -X POST "$NEXTJS_APP_URL/api/video/webhook" \
+          WEBHOOK_BODY=$(python3 - << 'PYEOF'
+          import json, os
+
+          payload_path = "/tmp/video-job/payload.json"
+          raw_payload = json.load(open(payload_path)) if os.path.isfile(payload_path) else {}
+          pdata = raw_payload.get("client_payload", raw_payload) if isinstance(raw_payload, dict) else {}
+
+          job_id = os.environ.get("JOB_ID") or str(pdata.get("job_id") or pdata.get("jobId") or "")
+          tenant_id = os.environ.get("TENANT_ID") or str(pdata.get("tenant_id") or pdata.get("tenantId") or "")
+          base = os.environ.get("SUPABASE_BASE_URL", "").rstrip("/")
+          status = os.environ.get("FINAL_STATUS", "failed")
+
+          default_url = f"{base}/storage/v1/object/public/media/{job_id}/final.mp4" if (base and job_id) else ""
+          res_path = "/tmp/video-job/upload_result.json"
+          res = json.load(open(res_path)) if os.path.isfile(res_path) else {}
+          final_url = res.get("video_url") or default_url
+
+          body = {
+              "jobId": job_id,
+              "tenantId": tenant_id,
+              "job_id": job_id,
+              "tenant_id": tenant_id,
+              "status": status,
+              "videoUrl": final_url,
+              "video_url": final_url,
+              "supabase_url": final_url,
+          }
+          for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations"):
+              if k in res and res[k] is not None:
+                  body[k] = res[k]
+
+          print(json.dumps(body))
+          PYEOF
+          )
+
+          echo "Posting webhook to: $WEBHOOK_URL"
+          HTTP_CODE=$(curl -sS --retry 2 --retry-delay 3 --retry-all-errors \
+            -o /tmp/video-job/webhook_response.txt -w "%{http_code}" \
+            -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
+            -H "x-webhook-secret: $WEBHOOK_SECRET" \
             -H "Authorization: Bearer $WEBHOOK_SECRET" \
-            -d "$WEBHOOK_BODY"
+            -d "$WEBHOOK_BODY")
+
+          echo "Webhook HTTP status: $HTTP_CODE"
+          echo "Webhook response body:"
+          cat /tmp/video-job/webhook_response.txt || true
+          echo ""
+
+          if [ -z "$HTTP_CODE" ] || [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "ERROR: Webhook failed with HTTP status $HTTP_CODE"
+            exit 1
+          fi
