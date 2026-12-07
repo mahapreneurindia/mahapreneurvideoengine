@@ -8,17 +8,84 @@ _NUMBER_STAT_RE = re.compile(
 )
 
 
-def resolve_render_style(payload: dict, data: dict, script_data: dict) -> str:
+_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "broll")
+
+
+def _first_non_empty(sources: tuple[dict, ...], keys: tuple[str, ...]) -> str:
+    for src in sources:
+        if not isinstance(src, dict):
+            continue
+        for k in keys:
+            val = src.get(k)
+            if val is not None and str(val).strip():
+                return str(val).strip()
+    return ""
+
+
+def resolve_render_style_and_theme(
+    payload: dict,
+    data: dict,
+    script_data: dict,
+    cli_render_style: str | None = None,
+    cli_theme: str | None = None,
+    env_render_style: str | None = None,
+    env_theme: str | None = None,
+) -> tuple[str, str]:
+    """Resolve & normalize (render_style, theme) from payload -> CLI -> env -> defaults."""
+    sources = (script_data, data, payload)
+
+    raw_style = (
+        _first_non_empty(sources, ("render_style", "renderStyle"))
+        or (cli_render_style or "").strip()
+        or (env_render_style or "").strip()
+        or "hybrid"
+    )
+    render_style = raw_style.strip().lower()
+    if render_style not in _VALID_RENDER_STYLES:
+        render_style = "hybrid"
+
+    branding = (
+        (script_data.get("branding") if isinstance(script_data, dict) else None)
+        or (data.get("branding") if isinstance(data, dict) else None)
+        or {}
+    )
+    theme_sources = (
+        script_data,
+        data,
+        payload,
+        branding if isinstance(branding, dict) else {},
+    )
+    raw_theme = (
+        _first_non_empty(theme_sources, ("theme", "brand_theme"))
+        or (cli_theme or "").strip()
+        or (env_theme or "").strip()
+        or "auto"
+    )
+    theme = raw_theme.strip().lower() or "auto"
+
+    if theme == "2d_explainer":
+        render_style = "2d_animation"
+        theme = "auto"
+
+    return render_style, theme
+
+
+def resolve_render_style(
+    payload: dict,
+    data: dict,
+    script_data: dict,
+    cli_render_style: str | None = None,
+    env_render_style: str | None = None,
+) -> str:
     """Resolve render_style ('hybrid' | 'broll' | '2d_animation'), supporting theme=='2d_explainer'."""
-    for src in (script_data, data, payload):
-        if isinstance(src, dict):
-            rs = str(src.get("render_style") or "").strip().lower()
-            if rs in ("hybrid", "broll", "2d_animation"):
-                return rs
-            th = str(src.get("theme") or "").strip().lower()
-            if th == "2d_explainer":
-                return "2d_animation"
-    return "hybrid"
+    render_style, _ = resolve_render_style_and_theme(
+        payload=payload,
+        data=data,
+        script_data=script_data,
+        cli_render_style=cli_render_style,
+        env_render_style=env_render_style,
+    )
+    return render_style
 
 
 def select_character(scene_text: str, theme_name: str) -> str:

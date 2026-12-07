@@ -25,7 +25,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from engine.compositor import render_2d_animation_video
-from engine.shot_planner import resolve_render_style
+from engine.shot_planner import resolve_render_style, resolve_render_style_and_theme
 
 from audio_mixer import master_broadcast_audio
 from data_cards import (
@@ -860,7 +860,11 @@ def _parse_hex_rgb(hex_color: str | None) -> tuple[int, int, int] | None:
 
 
 def resolve_theme(
-    data: dict, script_data: dict, chapters: list[dict] | None = None, video_title: str = ""
+    data: dict,
+    script_data: dict,
+    chapters: list[dict] | None = None,
+    video_title: str = "",
+    explicit_theme_override: str | None = None,
 ) -> tuple[str, dict]:
     """Select visual theme from branding/chapter brand_theme or smart auto-selection."""
     branding = script_data.get("branding") or data.get("branding") or {}
@@ -875,7 +879,8 @@ def resolve_theme(
                 break
 
     explicit_theme = str(
-        script_data.get("theme")
+        explicit_theme_override
+        or script_data.get("theme")
         or data.get("theme")
         or branding.get("theme")
         or branding.get("brand_theme")
@@ -883,6 +888,8 @@ def resolve_theme(
         or chap_theme
         or ""
     ).strip()
+    if explicit_theme.lower() in ("auto", "2d_explainer"):
+        explicit_theme = ""
     enterprise_name = str(branding.get("enterprise_name") or data.get("enterprise_name") or "").strip()
 
     theme_name, resolved = select_theme(
@@ -1673,6 +1680,8 @@ def main() -> None:
     parser.add_argument("--payload", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--aspect-ratio", choices=["16:9", "9:16"], default=None)
+    parser.add_argument("--render-style", default=None)
+    parser.add_argument("--theme", default=None)
     args = parser.parse_args()
 
     os.makedirs(WORK_DIR, exist_ok=True)
@@ -1700,8 +1709,25 @@ def main() -> None:
 
     data, script_data, chapters, video_title = extract_chapters(payload)
     apply_chapter_enhancements(chapters, data, script_data)
-    theme_name, theme = resolve_theme(data, script_data, chapters, video_title=video_title)
-    render_style = resolve_render_style(payload, data, script_data)
+    render_style, requested_theme = resolve_render_style_and_theme(
+        payload=payload,
+        data=data,
+        script_data=script_data,
+        cli_render_style=args.render_style,
+        cli_theme=args.theme,
+        env_render_style=os.environ.get("RENDER_STYLE"),
+        env_theme=os.environ.get("VIDEO_THEME"),
+    )
+    theme_name, theme = resolve_theme(
+        data,
+        script_data,
+        chapters,
+        video_title=video_title,
+        explicit_theme_override=None if requested_theme == "auto" else requested_theme,
+    )
+    print(f"[Engine] Resolved render_style={render_style} theme={theme_name}")
+    with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
+        json.dump({"render_style": render_style, "theme": theme_name}, mf)
     raw_ar = (
         args.aspect_ratio
         or script_data.get("aspect_ratio")

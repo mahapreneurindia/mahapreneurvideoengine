@@ -19,7 +19,7 @@ from engine.hyperframes_bridge import (
     build_scene_variables,
     render_hyperframes_scene,
 )
-from engine.shot_planner import plan_2d_shots, resolve_render_style
+from engine.shot_planner import plan_2d_shots, resolve_render_style, resolve_render_style_and_theme
 from themes import THEMES
 
 
@@ -58,10 +58,30 @@ def main() -> None:
         },
     }
 
-    # 1. Verify render_style resolution
+    # 1. Verify render_style & theme resolution (payload > CLI > env > defaults)
     assert resolve_render_style(sample_payload, sample_payload, sample_payload["script"]) == "2d_animation"
     assert resolve_render_style({"theme": "2d_explainer"}, {}, {}) == "2d_animation"
     assert resolve_render_style({}, {}, {}) == "hybrid"
+
+    assert resolve_render_style_and_theme(
+        {}, {}, {}, env_render_style="2d_animation", env_theme="agri_fresh"
+    ) == ("2d_animation", "agri_fresh")
+    assert resolve_render_style_and_theme(
+        {"renderStyle": "broll", "theme": "breaking_news"},
+        {},
+        {},
+        cli_render_style="2d_animation",
+        env_render_style="hybrid",
+    ) == ("broll", "breaking_news")
+    assert resolve_render_style_and_theme(
+        {}, {}, {}, cli_render_style="2d_animation", cli_theme="govt_scheme", env_render_style="hybrid"
+    ) == ("2d_animation", "govt_scheme")
+    assert resolve_render_style_and_theme(
+        {"theme": "2d_explainer"}, {}, {}
+    ) == ("2d_animation", "auto")
+    assert resolve_render_style_and_theme(
+        {"render_style": "unknown_value"}, {}, {}
+    ) == ("hybrid", "auto")
 
     # 2. Verify all 2D compositions and SVG asset kits exist
     for shot_type, html_path in COMPOSITION_2D_REGISTRY.items():

@@ -18,6 +18,16 @@ on:
         description: "URL to fetch course batch JSON payload (optional)"
         required: false
         type: string
+      render_style:
+        description: 'Render style (hybrid or 2d_animation)'
+        required: false
+        default: 'hybrid'
+        type: string
+      theme:
+        description: 'Visual theme (auto, govt_scheme, agri_fresh, business_pro, breaking_news)'
+        required: false
+        default: 'auto'
+        type: string
 
 jobs:
   render-course-batch:
@@ -58,4 +68,6 @@ jobs:
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
           COURSE_PAYLOAD_JSON: ${{ inputs.payload_json }}
           COURSE_PAYLOAD_URL: ${{ inputs.payload_url }}
+          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
+          VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
         run: python3 course_engine/render_course.py

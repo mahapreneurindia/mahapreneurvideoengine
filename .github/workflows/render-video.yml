@@ -16,6 +16,16 @@ on:
         description: "Optional JSON payload"
         required: false
         type: string
+      render_style:
+        description: 'Render style (hybrid or 2d_animation)'
+        required: false
+        default: 'hybrid'
+        type: string
+      theme:
+        description: 'Visual theme (auto, govt_scheme, agri_fresh, business_pro, breaking_news)'
+        required: false
+        default: 'auto'
+        type: string
 
 jobs:
   build-and-upload:
@@ -58,6 +68,8 @@ jobs:
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           INPUT_RENDER_MODE: ${{ inputs.render_mode }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
+          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
+          VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
         run: |
           echo "Executing TTS and Skia rendering pipeline..."
           mkdir -p /tmp/video-job
@@ -87,7 +99,7 @@ jobs:
           elif [ "$RENDER_MODE" = "gamma_course" ] || [ "$RENDER_MODE" = "gamma_carousel" ]; then
             python3 gamma_engine/render_gamma_course.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --result-out /tmp/video-job/upload_result.json
           else
-            python3 scripts/render.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4
+            python3 scripts/render.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --render-style "$RENDER_STYLE" --theme "$VIDEO_THEME"
           fi
 
       - name: Upload to Supabase Storage
@@ -113,6 +125,8 @@ jobs:
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           SUPABASE_BASE_URL: ${{ secrets.SUPABASE_URL }}
           JOB_STATUS: ${{ job.status }}
+          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
+          VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
         run: |
           if [ "$JOB_STATUS" == "success" ]; then
             export FINAL_STATUS="completed"
@@ -138,7 +152,23 @@ jobs:
           default_url = f"{base}/storage/v1/object/public/media/{job_id}/final.mp4" if (base and job_id) else ""
           res_path = "/tmp/video-job/upload_result.json"
           res = json.load(open(res_path)) if os.path.isfile(res_path) else {}
+          meta_path = "/tmp/video-job/render_meta.json"
+          meta = json.load(open(meta_path)) if os.path.isfile(meta_path) else {}
           final_url = res.get("video_url") or default_url
+
+          resolved_style = str(
+              meta.get("render_style")
+              or pdata.get("render_style")
+              or pdata.get("renderStyle")
+              or os.environ.get("RENDER_STYLE")
+              or "hybrid"
+          ).strip().lower()
+          resolved_theme = str(
+              meta.get("theme")
+              or pdata.get("theme")
+              or os.environ.get("VIDEO_THEME")
+              or "auto"
+          ).strip().lower()
 
           body = {
               "jobId": job_id,
@@ -149,6 +179,8 @@ jobs:
               "videoUrl": final_url,
               "video_url": final_url,
               "supabase_url": final_url,
+              "render_style": resolved_style,
+              "theme": resolved_theme,
           }
           for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations"):
               if k in res and res[k] is not None:
