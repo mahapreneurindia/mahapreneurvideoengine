@@ -1782,10 +1782,13 @@ def main() -> None:
         script_data.get("speaker") or data.get("speaker") or payload.get("speaker") or ""
     ).strip() or None
     hybrid_charts = detect_hybrid_chart_shots(chapters)
+    tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or data.get("tenant_id") or "default").strip()
     print(f"[Engine] Resolved render_style={render_style} theme={theme_name} pacing_preset={pacing_preset} chart_scenes={list(hybrid_charts.keys())}")
     with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
         json.dump(
             {
+                "tenant_id": tenant_id,
+                "aspect_ratio": aspect_ratio,
                 "render_style": render_style,
                 "theme": theme_name,
                 "pacing_preset": pacing_preset,

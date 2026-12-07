@@ -1,14 +1,57 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import uuid
+from datetime import datetime, timezone
 
 import requests
 
 
 MAX_UPLOAD_BYTES = 45 * 1024 * 1024
+
+
+def _sanitize_segment(val: str | None, fallback: str = "default") -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(val or "").strip()).strip("_")
+    return cleaned or fallback
+
+
+def build_run_token(run_id: str | None = None) -> str:
+    """Build a unique per-render token combining GITHUB_RUN_ID (if any), UTC timestamp, and uuid."""
+    gh_run = _sanitize_segment(run_id or os.environ.get("GITHUB_RUN_ID"), fallback="")
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    short_uid = uuid.uuid4().hex[:8]
+    return f"{gh_run}_{ts}_{short_uid}" if gh_run else f"{ts}_{short_uid}"
+
+
+def build_unique_object_key(
+    tenant_id: str | None,
+    job_id: str,
+    run_token: str,
+    ext: str = "mp4",
+    aspect_ratio: str = "",
+    render_style: str = "",
+    suffix: str = "",
+) -> str:
+    """Build unique Supabase Storage object key: videos/{tenant_id}/{job_id}/{run_token}_..."""
+    safe_tenant = _sanitize_segment(tenant_id, fallback="default")
+    safe_job = _sanitize_segment(job_id, fallback="job")
+    safe_token = _sanitize_segment(run_token, fallback=build_run_token())
+    safe_ext = ext.lstrip(".").lower() or "mp4"
+
+    parts = [safe_token]
+    if suffix:
+        parts.append(_sanitize_segment(suffix, fallback="asset"))
+    if aspect_ratio:
+        parts.append(_sanitize_segment(aspect_ratio.replace(":", "x"), fallback="16x9"))
+    if render_style:
+        parts.append(_sanitize_segment(render_style, fallback="hybrid"))
+
+    filename = f"{'_'.join(parts)}.{safe_ext}"
+    return f"videos/{safe_tenant}/{safe_job}/{filename}"
 
 
 def compress_video_for_upload(input_path: str) -> str:
@@ -44,6 +87,7 @@ def upload_single_file(
     bucket: str = "media",
     content_type: str | None = None,
     remote_name: str | None = None,
+    object_key: str | None = None,
 ) -> str:
     """Upload one asset (MP4/PNG) to Supabase Storage idempotently with 45MB safeguard."""
     if not os.path.exists(file_path):
@@ -61,8 +105,9 @@ def upload_single_file(
         upload_path = temp_compressed
 
     file_name = remote_name or os.path.basename(file_path)
-    resolved_ctype = content_type or ("image/png" if file_name.lower().endswith(".png") else "video/mp4")
-    endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{job_id}/{file_name}"
+    resolved_key = (object_key or f"{job_id}/{file_name}").lstrip("/")
+    resolved_ctype = content_type or ("image/png" if resolved_key.lower().endswith(".png") else "video/mp4")
+    endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{resolved_key}"
     headers = {
         "Authorization": f"Bearer {supabase_key}",
         "apikey": supabase_key,
@@ -92,7 +137,7 @@ def upload_single_file(
             f"Upload failed! Status code: {response.status_code}\nResponse: {response.text}"
         )
 
-    public_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{job_id}/{file_name}"
+    public_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{resolved_key}"
     print("Upload successful!")
     print(public_url)
     return public_url
@@ -114,16 +159,57 @@ def main():
         print("Error: SUPABASE_URL or SUPABASE_SERVICE_KEY environment variables missing.")
         sys.exit(1)
 
+    job_dir = os.path.dirname(os.path.abspath(args.file_path))
+    meta_path = os.path.join(job_dir, "render_meta.json")
+    meta = {}
+    if os.path.isfile(meta_path):
+        with open(meta_path, "r", encoding="utf-8") as mf:
+            meta = json.load(mf)
+    payload_path = os.path.join(job_dir, "payload.json")
+    pdata = {}
+    if os.path.isfile(payload_path):
+        with open(payload_path, "r", encoding="utf-8") as pf:
+            raw_p = json.load(pf)
+            pdata = raw_p.get("client_payload", raw_p) if isinstance(raw_p, dict) else {}
+
+    tenant_id = (
+        os.environ.get("TENANT_ID")
+        or meta.get("tenant_id")
+        or pdata.get("tenant_id")
+        or pdata.get("tenantId")
+        or "default"
+    )
+    aspect_ratio = str(meta.get("aspect_ratio") or pdata.get("aspect_ratio") or "16:9")
+    render_style = str(
+        meta.get("render_style")
+        or pdata.get("render_style")
+        or pdata.get("renderStyle")
+        or os.environ.get("RENDER_STYLE")
+        or "hybrid"
+    )
+    run_token = build_run_token()
+
     try:
         if args.manifest and os.path.isfile(args.manifest):
             with open(args.manifest, "r", encoding="utf-8") as mf:
                 items = json.load(mf)
             variations = []
-            for item in items:
+            for idx_v, item in enumerate(items):
                 v_path = item.get("file_path")
                 if not v_path or not os.path.isfile(v_path):
                     continue
-                v_url = upload_single_file(v_path, args.job_id, supabase_url, supabase_key, bucket)
+                v_key = build_unique_object_key(
+                    tenant_id=tenant_id,
+                    job_id=args.job_id,
+                    run_token=run_token,
+                    ext="mp4",
+                    aspect_ratio=aspect_ratio,
+                    render_style=render_style,
+                    suffix=str(item.get("label") or f"var{idx_v}"),
+                )
+                v_url = upload_single_file(
+                    v_path, args.job_id, supabase_url, supabase_key, bucket, object_key=v_key
+                )
                 variations.append(
                     {
                         "label": item.get("label"),
@@ -131,11 +217,20 @@ def main():
                         "video_url": v_url,
                     }
                 )
-            primary_url = (
-                variations[0]["video_url"]
-                if variations
-                else upload_single_file(args.file_path, args.job_id, supabase_url, supabase_key, bucket)
-            )
+            if variations:
+                primary_url = variations[0]["video_url"]
+            else:
+                main_key = build_unique_object_key(
+                    tenant_id=tenant_id,
+                    job_id=args.job_id,
+                    run_token=run_token,
+                    ext="mp4",
+                    aspect_ratio=aspect_ratio,
+                    render_style=render_style,
+                )
+                primary_url = upload_single_file(
+                    args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key
+                )
             if args.result_out:
                 with open(args.result_out, "w", encoding="utf-8") as rf:
                     json.dump(
@@ -145,24 +240,44 @@ def main():
                         ensure_ascii=False,
                     )
         else:
-            primary_url = upload_single_file(args.file_path, args.job_id, supabase_url, supabase_key, bucket)
-            result_data: dict = {"video_url": primary_url}
-            meta_path = os.path.join(os.path.dirname(os.path.abspath(args.file_path)), "render_meta.json")
-            if os.path.isfile(meta_path):
-                with open(meta_path, "r", encoding="utf-8") as mf:
-                    meta = json.load(mf)
-                thumb_p = meta.get("thumbnail_path")
-                if thumb_p and os.path.isfile(thumb_p):
-                    result_data["thumbnail_url"] = upload_single_file(
-                        thumb_p, args.job_id, supabase_url, supabase_key, bucket,
-                        content_type="image/png", remote_name="thumbnail_16x9.png",
-                    )
-                reel_p = meta.get("reel_cover_path")
-                if reel_p and os.path.isfile(reel_p):
-                    result_data["reel_cover_url"] = upload_single_file(
-                        reel_p, args.job_id, supabase_url, supabase_key, bucket,
-                        content_type="image/png", remote_name="cover_9x16.png",
-                    )
+            main_key = build_unique_object_key(
+                tenant_id=tenant_id,
+                job_id=args.job_id,
+                run_token=run_token,
+                ext="mp4",
+                aspect_ratio=aspect_ratio,
+                render_style=render_style,
+            )
+            primary_url = upload_single_file(
+                args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key
+            )
+            result_data: dict = {"video_url": primary_url, "object_key": main_key}
+            thumb_p = meta.get("thumbnail_path")
+            if thumb_p and os.path.isfile(thumb_p):
+                thumb_key = build_unique_object_key(
+                    tenant_id=tenant_id,
+                    job_id=args.job_id,
+                    run_token=run_token,
+                    ext="png",
+                    suffix="thumbnail",
+                )
+                result_data["thumbnail_url"] = upload_single_file(
+                    thumb_p, args.job_id, supabase_url, supabase_key, bucket,
+                    content_type="image/png", object_key=thumb_key,
+                )
+            reel_p = meta.get("reel_cover_path")
+            if reel_p and os.path.isfile(reel_p):
+                reel_key = build_unique_object_key(
+                    tenant_id=tenant_id,
+                    job_id=args.job_id,
+                    run_token=run_token,
+                    ext="png",
+                    suffix="reel_cover",
+                )
+                result_data["reel_cover_url"] = upload_single_file(
+                    reel_p, args.job_id, supabase_url, supabase_key, bucket,
+                    content_type="image/png", object_key=reel_key,
+                )
             if args.result_out:
                 with open(args.result_out, "w", encoding="utf-8") as rf:
                     json.dump(result_data, rf, indent=2, ensure_ascii=False)

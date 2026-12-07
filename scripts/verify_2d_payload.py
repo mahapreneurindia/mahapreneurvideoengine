@@ -34,6 +34,7 @@ from engine.thumbnail_generator import generate_job_covers
 from engine.tts_sarvam import resolve_tts_model_and_speaker
 from engine.word_aligner import align_scene_words
 from themes import THEMES
+from upload_to_supabase import build_run_token, build_unique_object_key
 
 
 def main() -> None:
@@ -234,6 +235,15 @@ def main() -> None:
     assert "riser.wav" in sfx_names and "whoosh.wav" in sfx_names
     for wav_name in ("riser.wav", "scan_hum.wav", "click.wav", "bgm_curiosity.wav"):
         assert (REPO_ROOT / "assets" / "audio" / wav_name).is_file(), f"Missing {wav_name}"
+
+    # 7. Verify unique per-render Supabase Storage object keys
+    t1 = build_run_token("991")
+    t2 = build_run_token("991")
+    assert t1 != t2 and t1.startswith("991_")
+    v_key = build_unique_object_key("tenant/1", "job-42", t1, ext="mp4", aspect_ratio="9:16", render_style="25d_cutaway")
+    assert v_key == f"videos/tenant_1/job-42/{t1}_9x16_25d_cutaway.mp4"
+    assert build_unique_object_key("tenant/1", "job-42", t1, ext="png", suffix="reel_cover") == f"videos/tenant_1/job-42/{t1}_reel_cover.png"
+    assert build_unique_object_key("tenant/1", "job-42", t1, ext="png", suffix="thumbnail") == f"videos/tenant_1/job-42/{t1}_thumbnail.png"
 
     print(
         f"verify_2d_payload PASSED: {len(shots)} 2D shots + {len(shots_25d)} 2.5D/3D shots planned, "

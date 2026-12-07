@@ -114,6 +114,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
+          TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
+          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
         run: |
           if [ -f /tmp/video-job/upload_result.json ]; then
             echo "Artifacts already uploaded by engine; skipping duplicate upload."
