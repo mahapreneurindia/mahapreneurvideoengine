@@ -21,6 +21,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+from audio_mixer import master_broadcast_audio
 from data_cards import (
     draw_data_explainer_hud,
     draw_data_explainer_overlay,
@@ -29,7 +30,10 @@ from data_cards import (
 from make_graphics import draw_vector_graphic
 from make_map import draw_map_card
 from make_sfx import ensure_sfx_assets
+from media_fetcher import fetch_scene_broll
+from overlay_renderer import composite_scene_overlays, stitch_scenes_with_xfade
 from prep_assets import prepare_chapter_card
+from themes import BROADCAST_THEME_KEYS, THEMES as BROADCAST_THEMES, select_theme
 from tts_sarvam import sanitize_tts_text, synthesize_marathi_tts
 
 WIDTH = 1920
@@ -850,9 +854,9 @@ def _parse_hex_rgb(hex_color: str | None) -> tuple[int, int, int] | None:
 
 
 def resolve_theme(
-    data: dict, script_data: dict, chapters: list[dict] | None = None
+    data: dict, script_data: dict, chapters: list[dict] | None = None, video_title: str = ""
 ) -> tuple[str, dict]:
-    """Select visual theme from branding/chapter brand_theme with optional accent_color override."""
+    """Select visual theme from branding/chapter brand_theme or smart auto-selection."""
     branding = script_data.get("branding") or data.get("branding") or {}
     if not isinstance(branding, dict):
         branding = {}
@@ -864,17 +868,23 @@ def resolve_theme(
                 chap_theme = str(ch["brand_theme"]).strip()
                 break
 
-    theme_name = str(
-        branding.get("theme")
+    explicit_theme = str(
+        script_data.get("theme")
+        or data.get("theme")
+        or branding.get("theme")
         or branding.get("brand_theme")
         or data.get("brand_theme")
         or chap_theme
         or ""
     ).strip()
-    if theme_name not in THEMES:
-        theme_name = "Documentary"
+    enterprise_name = str(branding.get("enterprise_name") or data.get("enterprise_name") or "").strip()
 
-    resolved = dict(THEMES[theme_name])
+    theme_name, resolved = select_theme(
+        explicit_theme=explicit_theme or None,
+        title=video_title,
+        brand_name=enterprise_name,
+        chapters=chapters,
+    )
     accent_rgb = _parse_hex_rgb(
         branding.get("accent_color") or data.get("accent_color")
     )
@@ -1684,7 +1694,7 @@ def main() -> None:
 
     data, script_data, chapters, video_title = extract_chapters(payload)
     apply_chapter_enhancements(chapters, data, script_data)
-    theme_name, theme = resolve_theme(data, script_data, chapters)
+    theme_name, theme = resolve_theme(data, script_data, chapters, video_title=video_title)
     raw_ar = (
         args.aspect_ratio
         or script_data.get("aspect_ratio")
@@ -1794,6 +1804,72 @@ def main() -> None:
 
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
+    bgm_enabled = bool(data.get("bgm_enabled", True))
+    broadcast_audio_path = os.path.join(WORK_DIR, "broadcast_master.wav")
+    final_audio_path = master_broadcast_audio(
+        final_audio_path, theme_name, cursor_sec, broadcast_audio_path, bgm_enabled=bgm_enabled
+    )
+
+    has_explicit_graphics = any(ch.get("explicit_graphic") for ch in chapters)
+    use_broadcast_broll = bool(
+        str(data.get("render_mode") or "").strip().lower() == "broadcast"
+        or (
+            (os.environ.get("PEXELS_API_KEY") or "").strip()
+            and not is_data_explainer
+            and not has_explicit_graphics
+        )
+    )
+
+    if use_broadcast_broll:
+        branding = script_data.get("branding") or data.get("branding") or {}
+        brand_name = str(
+            (branding.get("enterprise_name") if isinstance(branding, dict) else "")
+            or data.get("enterprise_name")
+            or ""
+        ).strip()
+        used_pexels_ids: set[str] = set()
+        scene_mp4s: list[str] = []
+        scene_durs: list[float] = []
+        for idx, item in enumerate(timeline_items):
+            ch_src = chapters[idx]
+            dur = float(item["duration"])
+            broll_mp4 = fetch_scene_broll(
+                index=idx,
+                scene=ch_src,
+                width=canvas_w,
+                height=canvas_h,
+                duration=dur,
+                theme=theme,
+                work_dir=WORK_DIR,
+                used_ids=used_pexels_ids,
+                fallback_title=video_title,
+            )
+            overlaid_mp4 = os.path.join(WORK_DIR, f"scene_overlaid_{idx}.mp4")
+            composite_scene_overlays(
+                broll_mp4=broll_mp4,
+                out_mp4=overlaid_mp4,
+                scene=ch_src,
+                scene_index=idx,
+                total_scenes=len(timeline_items),
+                width=canvas_w,
+                height=canvas_h,
+                duration=dur,
+                theme=theme,
+                brand_name=brand_name,
+                font_path=font_path,
+            )
+            scene_mp4s.append(overlaid_mp4)
+            scene_durs.append(dur)
+
+        stitch_scenes_with_xfade(
+            scene_mp4s=scene_mp4s,
+            durations=scene_durs,
+            master_audio_wav=final_audio_path,
+            out_mp4=args.output,
+            fade_sec=0.35,
+        )
+        print(f"Final broadcast video saved to {args.output}")
+        return
 
     # 2. Auto-layout chapter cards onto 2D world canvas
     caption_font = skia.Font(typeface, 30 if canvas_h > canvas_w else 32)
