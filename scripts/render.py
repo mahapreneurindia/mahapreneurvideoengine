@@ -26,6 +26,7 @@ if SCRIPT_DIR not in sys.path:
 
 from engine.brand_kit import resolve_brand_kit
 from engine.compositor import render_2d_animation_video, render_ugc_clone_video
+from engine.doc_stitcher import stitch_documentary_chapters
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
     resolve_pacing_preset,
@@ -1704,9 +1705,59 @@ def main() -> None:
     parser.add_argument("--render-style", default=None)
     parser.add_argument("--theme", default=None)
     parser.add_argument("--pacing-preset", default=None)
+    parser.add_argument("--stitch-mode", default=None)
+    parser.add_argument("--chapter-manifest-json", default=None)
     args = parser.parse_args()
 
     os.makedirs(WORK_DIR, exist_ok=True)
+    with open(args.payload, "r", encoding="utf-8") as f:
+        loaded_payload = json.load(f)
+    payload = loaded_payload if isinstance(loaded_payload, dict) else {}
+    pdata = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else payload
+
+    stitch_mode = str(
+        pdata.get("stitch_mode")
+        or payload.get("stitch_mode")
+        or args.stitch_mode
+        or os.environ.get("STITCH_MODE")
+        or ""
+    ).strip().lower()
+
+    if stitch_mode == "chapter_stitch":
+        job_id = str(pdata.get("job_id") or pdata.get("jobId") or payload.get("job_id") or "default").strip()
+        tenant_id = str(pdata.get("tenant_id") or pdata.get("tenantId") or payload.get("tenant_id") or "default").strip()
+        raw_ar = str(args.aspect_ratio or pdata.get("aspect_ratio") or "16:9")
+        aspect_ratio, canvas_w, canvas_h = resolve_canvas_dimensions(raw_ar)
+        crossfade_sec = float(pdata.get("crossfade_sec") or 0.0)
+        manifest_json = args.chapter_manifest_json or os.environ.get("CHAPTER_MANIFEST_JSON") or None
+        print(f"[DocStitch] Starting chapter_stitch for job_id={job_id} ({canvas_w}x{canvas_h}, crossfade={crossfade_sec}s)")
+        stitch_res = stitch_documentary_chapters(
+            payload=pdata,
+            output_mp4=args.output,
+            job_id=job_id,
+            chapter_manifest_json=manifest_json,
+            width=canvas_w,
+            height=canvas_h,
+            crossfade_sec=crossfade_sec,
+            work_root=WORK_DIR,
+        )
+        with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
+            json.dump(
+                {
+                    "stitch_mode": "chapter_stitch",
+                    "is_stitched_master": True,
+                    "chapter_count": stitch_res["chapter_count"],
+                    "total_duration_sec": stitch_res["total_duration_sec"],
+                    "stitched_cover_path": stitch_res.get("stitched_cover_path") or "",
+                    "tenant_id": tenant_id,
+                    "aspect_ratio": aspect_ratio,
+                    "render_style": "documentary_master",
+                },
+                mf,
+            )
+        print(f"[DocStitch] Stitched master saved to {args.output}: {stitch_res}")
+        return
+
     api_key = os.environ.get("SARVAM_API_KEY", "")
 
     font_path = os.path.join(WORK_DIR, "Mukta-Bold.ttf")
@@ -1721,9 +1772,6 @@ def main() -> None:
     hb_font, upem = create_hb_font(font_path)
     title_font = skia.Font(typeface, 58)
     badge_font = skia.Font(typeface, 30)
-
-    with open(args.payload, "r", encoding="utf-8") as f:
-        payload = json.load(f)
 
     print("=== INCOMING NEXT.JS PAYLOAD ===")
     print(f"Top-level payload keys: {list(payload.keys())}")

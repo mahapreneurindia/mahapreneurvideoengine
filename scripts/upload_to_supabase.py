@@ -239,6 +239,41 @@ def main():
                         indent=2,
                         ensure_ascii=False,
                     )
+        elif meta.get("stitch_mode") == "chapter_stitch" or meta.get("is_stitched_master"):
+            main_key = build_unique_object_key(
+                tenant_id=tenant_id,
+                job_id=args.job_id,
+                run_token=run_token,
+                ext="mp4",
+                suffix="documentary_master",
+            )
+            primary_url = upload_single_file(
+                args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key
+            )
+            result_data = {
+                "video_url": primary_url,
+                "stitched_video_url": primary_url,
+                "is_stitched_master": True,
+                "chapter_count": meta.get("chapter_count"),
+                "total_duration_sec": meta.get("total_duration_sec"),
+                "object_key": main_key,
+            }
+            sc_path = meta.get("stitched_cover_path")
+            if sc_path and os.path.isfile(sc_path):
+                sc_key = build_unique_object_key(
+                    tenant_id=tenant_id,
+                    job_id=args.job_id,
+                    run_token=run_token,
+                    ext="png",
+                    suffix="stitched_cover",
+                )
+                result_data["stitched_cover_url"] = upload_single_file(
+                    sc_path, args.job_id, supabase_url, supabase_key, bucket,
+                    content_type="image/png", object_key=sc_key,
+                )
+            if args.result_out:
+                with open(args.result_out, "w", encoding="utf-8") as rf:
+                    json.dump(result_data, rf, indent=2, ensure_ascii=False)
         else:
             main_key = build_unique_object_key(
                 tenant_id=tenant_id,
