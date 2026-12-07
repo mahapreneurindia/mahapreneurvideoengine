@@ -113,7 +113,7 @@ jobs:
           elif [ -f /tmp/video-job/ugc_manifest.json ]; then
             python3 scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --manifest /tmp/video-job/ugc_manifest.json --result-out /tmp/video-job/upload_result.json
           else
-            python3 scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID"
+            python3 scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --result-out /tmp/video-job/upload_result.json
           fi
 
       - name: Send Webhook to Next.js
@@ -182,7 +182,7 @@ jobs:
               "render_style": resolved_style,
               "theme": resolved_theme,
           }
-          for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations"):
+          for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations", "thumbnail_url", "reel_cover_url"):
               if k in res and res[k] is not None:
                   body[k] = res[k]
 

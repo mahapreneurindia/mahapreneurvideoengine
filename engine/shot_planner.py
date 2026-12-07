@@ -22,6 +22,70 @@ def _first_non_empty(sources: tuple[dict, ...], keys: tuple[str, ...]) -> str:
     return ""
 
 
+_CHART_PAIR_RE = re.compile(
+    r"((?:₹\s*[\d,.\u0966-\u096F]+(?:\s*(?:लाख|कोटी|lakh|crore))?|[\d,.\u0966-\u096F]+\s*(?:%|टक्के)))\s*([^\d₹%।,.\n]{2,32})",
+    re.IGNORECASE,
+)
+
+
+def _to_float_num(raw: str) -> float:
+    trans = str.maketrans("०१२३४५६७८९", "0123456789")
+    cleaned = re.sub(r"[^\d.]", "", raw.translate(trans))
+    try:
+        return float(cleaned) if cleaned else 0.0
+    except ValueError:
+        return 0.0
+
+
+def extract_chart_data(scene: dict) -> dict | None:
+    """Extract explicit chart_data or 2-5 labeled percentage/rupee figures for 2d_data_chart."""
+    if isinstance(scene, dict) and isinstance(scene.get("chart_data"), dict):
+        cd = scene["chart_data"]
+        items = cd.get("items") or []
+        if isinstance(items, list) and len(items) >= 2:
+            mode = str(cd.get("mode") or "donut").strip().lower()
+            if mode not in ("donut", "bar"):
+                mode = "donut"
+            return {
+                "mode": mode,
+                "items": items[:5],
+                "center_label": str(cd.get("center_label") or items[0].get("display") or ""),
+            }
+
+    text = " ".join(
+        str(scene.get(k) or "") for k in ("scene", "title", "marathi_narration", "narration", "script")
+    ) if isinstance(scene, dict) else ""
+    matches = _CHART_PAIR_RE.findall(text)
+    if len(matches) < 2:
+        return None
+    items = []
+    has_pct = False
+    for val_str, lbl_str in matches[:5]:
+        num = _to_float_num(val_str)
+        if num <= 0:
+            continue
+        if "%" in val_str or "टक्के" in val_str:
+            has_pct = True
+        items.append({"label": lbl_str.strip(" :-"), "value": num, "display": val_str.strip()})
+    if len(items) < 2:
+        return None
+    return {
+        "mode": "donut" if has_pct else "bar",
+        "items": items,
+        "center_label": items[0]["display"],
+    }
+
+
+def detect_hybrid_chart_shots(chapters: list[dict]) -> dict[int, dict]:
+    """Return {scene_index: chart_data} for hybrid/2d_animation scenes with chartable figures."""
+    out: dict[int, dict] = {}
+    for idx, ch in enumerate(chapters):
+        cd = extract_chart_data(ch)
+        if cd:
+            out[idx] = cd
+    return out
+
+
 def resolve_render_style_and_theme(
     payload: dict,
     data: dict,
@@ -153,11 +217,14 @@ def plan_2d_shots(chapters: list[dict], theme_name: str) -> list[dict]:
         narration = str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "").strip()
         combined = f"{heading} {narration}"
         steps = extract_steps_from_scene(ch)
+        chart_data = extract_chart_data(ch)
 
         if idx == 0:
             shot_type = "2d_character_presenter"
         elif idx == n - 1 and n > 1:
             shot_type = "cta_endcard"
+        elif chart_data is not None:
+            shot_type = "2d_data_chart"
         elif any(
             k in combined.lower()
             for k in ("step", "process", "online form", "approval", "टप्पे", "प्रक्रिया", "अर्ज", "पद्धत", "मंजुरी")
@@ -190,6 +257,7 @@ def plan_2d_shots(chapters: list[dict], theme_name: str) -> list[dict]:
                 "shot_type": shot_type,
                 "character": character,
                 "prop": prop,
+                "chart_data": chart_data,
                 "steps": steps if steps else [heading],
             }
         )

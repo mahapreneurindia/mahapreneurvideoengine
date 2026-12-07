@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thumbnail &amp; Reel Cover</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;800&display=swap" rel="stylesheet" />
+  <script src="../../assets/svg/characters.js"></script>
+  <script src="../../assets/js/caption_overlay.js"></script>
+  <style>
+    :root {
+      --theme-primary: #0B1F3A;
+      --theme-accent: #F59E0B;
+      --theme-text: #FFFFFF;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Noto Sans Devanagari', sans-serif;
+      background: radial-gradient(circle at 75% 25%, #1B3B6F 0%, var(--theme-primary) 75%);
+      color: var(--theme-text);
+    }
+    .canvas {
+      width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+      padding: 44px; position: relative;
+    }
+    /* YouTube 1280x720 */
+    .yt-layout {
+      width: 100%; height: 100%; display: grid; grid-template-columns: 1.35fr 0.85fr;
+      gap: 32px; align-items: center;
+    }
+    /* Instagram Reel Cover 1080x1920 with 1080x1080 centered safe zone */
+    .reel-safe-zone {
+      width: 100%; max-width: 980px; height: 980px;
+      display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+      text-align: center; padding: 48px 36px;
+      border-radius: 36px; background: rgba(15, 39, 72, 0.72);
+      border: 3px solid rgba(245, 158, 11, 0.45);
+    }
+    .brand-row { display: flex; align-items: center; gap: 14px; }
+    #brand-logo { display: none; height: 52px; width: auto; border-radius: 10px; object-fit: contain; }
+    .pill {
+      display: inline-block; padding: 10px 24px; border-radius: 999px;
+      background: var(--theme-accent); color: #0B1F3A;
+      font-weight: 800; font-size: 26px;
+    }
+    .headline {
+      font-size: 64px; font-weight: 800; line-height: 1.18;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      text-shadow: 0 6px 24px rgba(0,0,0,0.55);
+    }
+    .stat-badge {
+      display: inline-block; padding: 14px 32px; border-radius: 18px;
+      background: rgba(245, 158, 11, 0.18); border: 3px solid var(--theme-accent);
+      color: var(--theme-accent); font-size: 42px; font-weight: 800;
+      box-shadow: 0 0 32px rgba(245, 158, 11, 0.35);
+    }
+    .char-box { width: 320px; height: 320px; display: flex; align-items: center; justify-content: center; }
+    .char-box svg { width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <div class="canvas" id="canvas"></div>
+
+  <script>
+    const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+    const isReel = (VARS.cover_mode === "reel_cover") || (window.innerHeight > window.innerWidth);
+    const brandName = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "शासकीय योजना";
+    const headline = VARS.title || "उद्योग व अनुदान मार्गदर्शन";
+    const stat = VARS.highlight_stat || "35% अनुदान";
+    const charSvg = window.MahapreneurCharacters ? window.MahapreneurCharacters.getCharacterSVG(VARS.character || "advisor") : "";
+
+    const canvas = document.getElementById("canvas");
+    if (isReel) {
+      canvas.innerHTML =
+        '<div class="reel-safe-zone">' +
+          '<div class="brand-row"><img id="brand-logo" alt="Logo" /><span class="pill" id="header-pill"></span></div>' +
+          '<div class="headline" id="hl"></div>' +
+          '<div class="stat-badge" id="st"></div>' +
+          '<div class="char-box">' + charSvg + '</div>' +
+        '</div>';
+    } else {
+      canvas.innerHTML =
+        '<div class="yt-layout">' +
+          '<div style="display:flex;flex-direction:column;gap:24px;align-items:flex-start;">' +
+            '<div class="brand-row"><img id="brand-logo" alt="Logo" /><span class="pill" id="header-pill"></span></div>' +
+            '<div class="headline" id="hl"></div>' +
+            '<div class="stat-badge" id="st"></div>' +
+          '</div>' +
+          '<div class="char-box" style="width:400px;height:400px;justify-self:center;">' + charSvg + '</div>' +
+        '</div>';
+    }
+    document.getElementById("header-pill").textContent = brandName;
+    document.getElementById("hl").textContent = headline;
+    document.getElementById("st").textContent = stat;
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+
+    window.seekTo = function () {};
+  </script>
+</body>
+</html>

@@ -17,6 +17,8 @@ COMPOSITION_2D_REGISTRY: dict[str, Path] = {
     "2d_process_flowchart": COMPOSITIONS_2D_DIR / "2d_process_flowchart.html",
     "2d_whiteboard_sketch": COMPOSITIONS_2D_DIR / "2d_whiteboard_sketch.html",
     "2d_parallax_story": COMPOSITIONS_2D_DIR / "2d_parallax_story.html",
+    "2d_data_chart": COMPOSITIONS_2D_DIR / "2d_data_chart.html",
+    "thumbnail_cover": REPO_ROOT / "motion_engine" / "compositions" / "thumbnail_cover.html",
 }
 
 
@@ -38,6 +40,8 @@ def build_scene_variables(
     mouth_cues: list[int] | None = None,
     lip_sync_fps: int = 15,
     captions: list[dict[str, Any]] | None = None,
+    caption_phrases: list[dict[str, Any]] | None = None,
+    brand_kit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the --variables-file JSON dictionary consumed by 2D HyperFrames compositions."""
     aspect_ratio = "16:9" if width > height else "9:16"
@@ -65,6 +69,9 @@ def build_scene_variables(
         "mouth_cues": list(mouth_cues or [0]),
         "lip_sync_fps": int(lip_sync_fps),
         "captions": list(captions or ([{"start": 0.0, "end": round(duration, 2), "text": narration}] if narration else [])),
+        "caption_phrases": list(caption_phrases or []),
+        "chart_data": shot.get("chart_data"),
+        "brand_kit": dict(brand_kit or {}),
         "theme_name": str(theme.get("name") or "govt_scheme"),
         "bg_top": _rgb_to_hex(theme.get("bg_top"), "#0B1F3A"),
         "bg_bottom": _rgb_to_hex(theme.get("bg_bottom"), "#071428"),
@@ -98,6 +105,8 @@ def render_hyperframes_scene(
     mouth_cues: list[int] | None = None,
     lip_sync_fps: int = 15,
     captions: list[dict[str, Any]] | None = None,
+    caption_phrases: list[dict[str, Any]] | None = None,
+    brand_kit: dict[str, Any] | None = None,
 ) -> tuple[str | None, str]:
     """Write --variables-file JSON and attempt HyperFrames render; returns (mp4_or_None, vars_json_path)."""
     os.makedirs(work_dir, exist_ok=True)
@@ -112,6 +121,8 @@ def render_hyperframes_scene(
         mouth_cues=mouth_cues,
         lip_sync_fps=lip_sync_fps,
         captions=captions,
+        caption_phrases=caption_phrases,
+        brand_kit=brand_kit,
     )
     vars_path.write_text(json.dumps(variables, ensure_ascii=False, indent=2), encoding="utf-8")
 

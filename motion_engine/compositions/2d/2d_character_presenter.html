@@ -8,6 +8,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
   <script src="../../assets/svg/characters.js"></script>
   <script src="../../assets/svg/props.js"></script>
+  <script src="../../assets/js/caption_overlay.js"></script>
   <style>
     :root {
       --theme-primary: #0B1F3A;
@@ -84,7 +85,10 @@
     if (VARS.theme_accent) document.documentElement.style.setProperty("--theme-accent", VARS.theme_accent);
     if (VARS.theme_surface) document.documentElement.style.setProperty("--theme-surface", VARS.theme_surface);
 
-    document.getElementById("brand").textContent = VARS.brand_name || VARS.header_pill || "Mahapreneur";
+    if (window.MahapreneurCaptions) {
+      window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+    }
+    document.getElementById("brand").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.brand_name || VARS.header_pill || "Mahapreneur";
     document.getElementById("headline").textContent = VARS.heading || VARS.scene || "";
     if (VARS.stat_pill) {
       const s = document.getElementById("stat");
@@ -115,11 +119,15 @@
       const blinkMod = t % 3.2;
       document.getElementById("char-eyelids").setAttribute("opacity", blinkMod > 3.05 ? "1" : "0");
 
-      let capText = "";
-      for (const c of captions) {
-        if (t >= c.start && t < c.end) { capText = c.text; break; }
+      if (window.MahapreneurCaptions && (Array.isArray(VARS.caption_phrases) && VARS.caption_phrases.length)) {
+        window.MahapreneurCaptions.renderCaptionAt(document.getElementById("caption"), VARS, t);
+      } else {
+        let capText = "";
+        for (const c of captions) {
+          if (t >= c.start && t < c.end) { capText = c.text; break; }
+        }
+        document.getElementById("caption").textContent = capText;
       }
-      document.getElementById("caption").textContent = capText;
     }
 
     window.seekTo = applyDeterministicTime;

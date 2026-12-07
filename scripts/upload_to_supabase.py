@@ -42,8 +42,10 @@ def upload_single_file(
     supabase_url: str,
     supabase_key: str,
     bucket: str = "media",
+    content_type: str | None = None,
+    remote_name: str | None = None,
 ) -> str:
-    """Upload one MP4 to Supabase Storage idempotently with 45MB safeguard."""
+    """Upload one asset (MP4/PNG) to Supabase Storage idempotently with 45MB safeguard."""
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found at {file_path}")
 
@@ -51,18 +53,20 @@ def upload_single_file(
     file_mb = file_size / (1024 * 1024)
     print(f"Prepared upload file {file_path}: {file_mb:.2f} MB ({file_size} bytes)")
 
+    is_video = file_path.lower().endswith(".mp4")
     upload_path = file_path
     temp_compressed: str | None = None
-    if file_size > MAX_UPLOAD_BYTES:
+    if is_video and file_size > MAX_UPLOAD_BYTES:
         temp_compressed = compress_video_for_upload(file_path)
         upload_path = temp_compressed
 
-    file_name = os.path.basename(file_path)
+    file_name = remote_name or os.path.basename(file_path)
+    resolved_ctype = content_type or ("image/png" if file_name.lower().endswith(".png") else "video/mp4")
     endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{job_id}/{file_name}"
     headers = {
         "Authorization": f"Bearer {supabase_key}",
         "apikey": supabase_key,
-        "Content-Type": "video/mp4",
+        "Content-Type": resolved_ctype,
         "x-upsert": "true",
     }
 
@@ -141,7 +145,27 @@ def main():
                         ensure_ascii=False,
                     )
         else:
-            upload_single_file(args.file_path, args.job_id, supabase_url, supabase_key, bucket)
+            primary_url = upload_single_file(args.file_path, args.job_id, supabase_url, supabase_key, bucket)
+            result_data: dict = {"video_url": primary_url}
+            meta_path = os.path.join(os.path.dirname(os.path.abspath(args.file_path)), "render_meta.json")
+            if os.path.isfile(meta_path):
+                with open(meta_path, "r", encoding="utf-8") as mf:
+                    meta = json.load(mf)
+                thumb_p = meta.get("thumbnail_path")
+                if thumb_p and os.path.isfile(thumb_p):
+                    result_data["thumbnail_url"] = upload_single_file(
+                        thumb_p, args.job_id, supabase_url, supabase_key, bucket,
+                        content_type="image/png", remote_name="thumbnail_16x9.png",
+                    )
+                reel_p = meta.get("reel_cover_path")
+                if reel_p and os.path.isfile(reel_p):
+                    result_data["reel_cover_url"] = upload_single_file(
+                        reel_p, args.job_id, supabase_url, supabase_key, bucket,
+                        content_type="image/png", remote_name="cover_9x16.png",
+                    )
+            if args.result_out:
+                with open(args.result_out, "w", encoding="utf-8") as rf:
+                    json.dump(result_data, rf, indent=2, ensure_ascii=False)
     except Exception as exc:
         print(str(exc))
         sys.exit(1)

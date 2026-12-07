@@ -21,6 +21,7 @@ from engine.audio_mixer import mix_2d_audio_with_micro_sfx
 from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
 from engine.shot_planner import plan_2d_shots
+from engine.word_aligner import align_scene_words, extract_keyterms
 
 
 def _draw_theme_gradient(width: int, height: int, bg_top: tuple, bg_bottom: tuple) -> Image.Image:
@@ -82,6 +83,13 @@ def _draw_2d_backdrop_layer(
             [(0, h), (0, int(h * 0.78)), (int(w * 0.45), int(h * 0.70)), (w, int(h * 0.80)), (w, h)],
             fill=(*accent, 45),
         )
+    elif shot_type == "2d_data_chart":
+        cx = int(w * 0.5)
+        cy = int(h * 0.44)
+        r = int(min(w, h) * 0.22)
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*card_bg, 225), outline=(*accent, 230), width=18)
+        inner_r = int(r * 0.56)
+        draw.ellipse([cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r], fill=(*tuple(theme.get("bg_top", (11, 31, 58))[:3]), 245))
     elif shot_type == "2d_process_flowchart":
         steps = shot.get("steps") or ["पायरी १", "पायरी २", "पायरी ३"]
         n = min(4, max(2, len(steps)))
@@ -173,7 +181,44 @@ def _render_fallback_2d_scene_mp4(
         "20",
         "-pix_fmt",
         "yuv420p",
+        "-movflags",
+        "+faststart",
         "-an",
+        out_mp4,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return out_mp4
+
+
+def composite_vp9_alpha_overlay(base_mp4: str, overlay_webm: str, out_mp4: str) -> str:
+    """Overlay a transparent VP9 WebM onto base_mp4, explicitly decoding with libvpx-vp9."""
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i",
+        base_mp4,
+        "-c:v",
+        "libvpx-vp9",
+        "-i",
+        overlay_webm,
+        "-filter_complex",
+        "[0:v][1:v]overlay=0:0:shortest=1[vout]",
+        "-map",
+        "[vout]",
+        "-map",
+        "0:a?",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        "22",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "copy",
+        "-movflags",
+        "+faststart",
         out_mp4,
     ]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -191,6 +236,7 @@ def render_2d_animation_video(
     master_audio_path: str,
     output_mp4: str,
     bgm_enabled: bool = True,
+    brand_kit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -228,7 +274,15 @@ def render_2d_animation_video(
 
         audio_path = audio_files[idx] if idx < len(audio_files) else ""
         mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
-        captions = [{"start": 0.0, "end": round(dur, 2), "text": item.get("narration", "")}]
+        narration_txt = str(item.get("narration") or "")
+        captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
+        extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
+        caption_phrases = align_scene_words(
+            audio_path=audio_path,
+            script_text=narration_txt,
+            keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
+            duration_hint=dur,
+        )
 
         scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
         hf_out, _vars_path = render_hyperframes_scene(
@@ -242,6 +296,8 @@ def render_2d_animation_video(
             mouth_cues=mouth_cues,
             lip_sync_fps=15,
             captions=captions,
+            caption_phrases=caption_phrases,
+            brand_kit=brand_kit,
         )
         if hf_out:
             hf_count += 1

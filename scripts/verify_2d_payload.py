@@ -14,12 +14,16 @@ for p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from engine.brand_kit import resolve_brand_kit
 from engine.hyperframes_bridge import (
     COMPOSITION_2D_REGISTRY,
     build_scene_variables,
     render_hyperframes_scene,
 )
 from engine.shot_planner import plan_2d_shots, resolve_render_style, resolve_render_style_and_theme
+from engine.thumbnail_generator import generate_job_covers
+from engine.tts_sarvam import resolve_tts_model_and_speaker
+from engine.word_aligner import align_scene_words
 from themes import THEMES
 
 
@@ -36,6 +40,10 @@ def main() -> None:
                     "title": "योजनेची ओळख",
                     "narration": "महाराष्ट्रातील तरुणांसाठी ३५ टक्के अनुदानासह ५० लाखांपर्यंत व्यवसाय कर्ज उपलब्ध आहे.",
                     "highlight_stat": "35% अनुदान",
+                },
+                {
+                    "title": "निधी रचना",
+                    "narration": "10% स्वतःचा वाटा, 55% बँक कर्ज आणि 35% सरकारी अनुदान या पद्धतीने निधी मिळतो.",
                 },
                 {
                     "title": "अर्ज प्रक्रिया",
@@ -132,9 +140,45 @@ def main() -> None:
                 loaded = json.loads(Path(vars_json_path).read_text(encoding="utf-8"))
                 assert loaded["shot_type"] == shot["shot_type"]
 
+    # 4. Verify TTS model resolution, brand_kit, word_aligner fallback, 2d_data_chart, and covers
+    assert resolve_tts_model_and_speaker(speaker="custom_v4_persona")[0] == "bulbul:v4-flash"
+    assert resolve_tts_model_and_speaker(speaker="shubh")[0] == "bulbul:v3"
+
+    assert any(s["shot_type"] == "2d_data_chart" and s.get("chart_data") for s in shots), "Expected 2d_data_chart shot"
+
+    brand_kit = resolve_brand_kit(
+        {
+            "brand_kit": {
+                "brand_name": "महाप्रेन्युअर",
+                "primary_hex": "#0B1F3A",
+                "accent_hex": "#22C55E",
+                "social_handle": "@mahapreneur",
+                "disclaimer": "अटी व शर्ती लागू",
+            }
+        },
+        theme,
+    )
+    assert brand_kit["brand_name"] == "महाप्रेन्युअर"
+    assert brand_kit["accent_hex"] == "#22C55E"
+
+    phrases = align_scene_words("", "महाराष्ट्रातील तरुणांसाठी ३५ टक्के अनुदानासह व्यवसाय कर्ज उपलब्ध आहे.", duration_hint=4.5)
+    assert phrases and all("words" in p and 1 <= len(p["words"]) <= 5 for p in phrases)
+
+    with tempfile.TemporaryDirectory() as cover_dir:
+        covers = generate_job_covers(
+            payload={"generate_covers": True},
+            video_title="मुख्यमंत्री रोजगार निर्मिती कार्यक्रम",
+            chapters=scenes,
+            theme=theme,
+            brand_kit=brand_kit,
+            aspect_ratio="9:16",
+            work_dir=cover_dir,
+        )
+        assert os.path.isfile(covers["reel_cover_path"]) and os.path.isfile(covers["thumbnail_path"])
+
     print(
-        f"verify_2d_payload PASSED: {len(shots)} shots planned, "
-        f"4 HTML compositions + SVG kits verified, 9:16 & 16:9 variables-file JSON generated."
+        f"verify_2d_payload PASSED: {len(shots)} shots planned (incl. 2d_data_chart), "
+        f"6 HTML compositions + SVG/JS kits verified, brand_kit + word_aligner + covers verified."
     )
 
 

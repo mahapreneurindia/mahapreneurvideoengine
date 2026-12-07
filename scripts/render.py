@@ -24,8 +24,14 @@ if REPO_ROOT not in sys.path:
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+from engine.brand_kit import resolve_brand_kit
 from engine.compositor import render_2d_animation_video
-from engine.shot_planner import resolve_render_style, resolve_render_style_and_theme
+from engine.shot_planner import (
+    detect_hybrid_chart_shots,
+    resolve_render_style,
+    resolve_render_style_and_theme,
+)
+from engine.thumbnail_generator import generate_job_covers
 
 from audio_mixer import master_broadcast_audio
 from data_cards import (
@@ -89,7 +95,13 @@ TOPIC_PHOTO_REFINEMENTS: list[tuple[tuple[str, ...], list[str]]] = [
 ]
 
 
-def get_sarvam_audio(text: str, index: int, api_key: str) -> str:
+def get_sarvam_audio(
+    text: str,
+    index: int,
+    api_key: str,
+    tts_model: str | None = None,
+    speaker: str | None = None,
+) -> str:
     """Generate voiceover audio via Sarvam AI TTS with edge-tts and silence fallback."""
     audio_path = os.path.join(WORK_DIR, f"audio_{index}.wav")
     return synthesize_marathi_tts(
@@ -98,6 +110,8 @@ def get_sarvam_audio(text: str, index: int, api_key: str) -> str:
         api_key=api_key,
         lang_code="mr-IN",
         label=f"chapter {index}",
+        tts_model=tts_model,
+        speaker=speaker,
     )
 
 
@@ -1725,9 +1739,6 @@ def main() -> None:
         video_title=video_title,
         explicit_theme_override=None if requested_theme == "auto" else requested_theme,
     )
-    print(f"[Engine] Resolved render_style={render_style} theme={theme_name}")
-    with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
-        json.dump({"render_style": render_style, "theme": theme_name}, mf)
     raw_ar = (
         args.aspect_ratio
         or script_data.get("aspect_ratio")
@@ -1736,6 +1747,34 @@ def main() -> None:
         or "16:9"
     )
     aspect_ratio, canvas_w, canvas_h = resolve_canvas_dimensions(raw_ar)
+    brand_kit = resolve_brand_kit(payload, theme)
+    covers = generate_job_covers(
+        payload=payload,
+        video_title=video_title,
+        chapters=chapters,
+        theme=theme,
+        brand_kit=brand_kit,
+        aspect_ratio=aspect_ratio,
+        work_dir=WORK_DIR,
+    )
+    tts_model = str(
+        script_data.get("tts_model") or data.get("tts_model") or payload.get("tts_model") or ""
+    ).strip() or None
+    tts_speaker = str(
+        script_data.get("speaker") or data.get("speaker") or payload.get("speaker") or ""
+    ).strip() or None
+    hybrid_charts = detect_hybrid_chart_shots(chapters)
+    print(f"[Engine] Resolved render_style={render_style} theme={theme_name} chart_scenes={list(hybrid_charts.keys())}")
+    with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
+        json.dump(
+            {
+                "render_style": render_style,
+                "theme": theme_name,
+                "thumbnail_path": covers.get("thumbnail_path"),
+                "reel_cover_path": covers.get("reel_cover_path"),
+            },
+            mf,
+        )
     data_cards = extract_data_cards(payload, data, script_data)
     style_name = str(
         script_data.get("style") or data.get("style") or payload.get("style") or ""
@@ -1786,7 +1825,7 @@ def main() -> None:
             f"wiki_image_search={wiki_query!r}, map_location={map_location!r}"
         )
 
-        audio_file = get_sarvam_audio(narration, i, api_key)
+        audio_file = get_sarvam_audio(narration, i, api_key, tts_model=tts_model, speaker=tts_speaker)
         duration = get_audio_duration(audio_file)
         audio_files.append(audio_file)
 
@@ -1854,6 +1893,7 @@ def main() -> None:
             master_audio_path=master_audio_path,
             output_mp4=args.output,
             bgm_enabled=bgm_enabled,
+            brand_kit=brand_kit,
         )
         print(f"Final 2D Explainer Animation saved to {args.output}: {result_2d}")
         return

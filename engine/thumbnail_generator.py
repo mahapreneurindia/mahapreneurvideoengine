@@ -1,0 +1,222 @@
+"""Auto-generate YouTube Thumbnails (1280x720) and Instagram Reel Covers (1080x1920)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+from engine.hyperframes_bridge import COMPOSITION_2D_REGISTRY, find_hyperframes_cli
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def build_cover_variables(
+    title: str,
+    highlight_stat: str,
+    theme: dict[str, Any],
+    brand_kit: dict[str, Any],
+    cover_mode: str,
+    character: str = "advisor",
+) -> dict[str, Any]:
+    """Build --variables-file JSON for motion_engine/compositions/thumbnail_cover.html."""
+    is_reel = cover_mode == "reel_cover"
+    w, h = (1080, 1920) if is_reel else (1280, 720)
+    return {
+        "cover_mode": cover_mode,
+        "width": w,
+        "height": h,
+        "duration": 1.0,
+        "title": (title or "उद्योग व अनुदान मार्गदर्शन").strip()[:80],
+        "highlight_stat": (highlight_stat or "35% अनुदान").strip()[:32],
+        "character": character,
+        "header_pill": brand_kit.get("brand_name") or theme.get("header_pill") or "शासकीय योजना",
+        "brand_kit": brand_kit,
+        "theme_name": str(theme.get("name") or "govt_scheme"),
+        "bg_top": brand_kit.get("primary_hex") or "#0B1F3A",
+        "accent": brand_kit.get("accent_hex") or "#F59E0B",
+    }
+
+
+def _hex_to_rgb(hex_str: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    s = (hex_str or "").strip().lstrip("#")
+    if len(s) == 6:
+        try:
+            return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+        except ValueError:
+            pass
+    return fallback
+
+
+def _render_cover_pillow_fallback(
+    variables: dict[str, Any],
+    out_png: str,
+) -> str:
+    """Render crisp fallback cover PNG when HyperFrames/Chrome is unavailable."""
+    w = int(variables.get("width") or 1280)
+    h = int(variables.get("height") or 720)
+    primary = _hex_to_rgb(variables.get("bg_top", "#0B1F3A"), (11, 31, 58))
+    accent = _hex_to_rgb(variables.get("accent", "#F59E0B"), (245, 158, 11))
+
+    img = Image.new("RGBA", (w, h), (*primary, 255))
+    draw = ImageDraw.Draw(img, "RGBA")
+
+    # Subtle radial glow
+    draw.ellipse(
+        [int(w * 0.45), int(h * 0.05), int(w * 1.05), int(h * 0.75)],
+        fill=(*accent, 38),
+    )
+
+    if variables.get("cover_mode") == "reel_cover":
+        # Centered 1080x1080 safe zone card
+        pad = 50
+        top = (h - (w - pad * 2)) // 2
+        draw.rounded_rectangle(
+            [pad, top, w - pad, top + (w - pad * 2)],
+            radius=36,
+            fill=(15, 39, 72, 220),
+            outline=(*accent, 210),
+            width=5,
+        )
+        badge_box = [pad + 80, top + 90, pad + 440, top + 165]
+    else:
+        draw.rounded_rectangle(
+            [48, 48, w - 48, h - 48],
+            radius=32,
+            fill=(15, 39, 72, 180),
+            outline=(*accent, 190),
+            width=4,
+        )
+        badge_box = [88, 96, 440, 166]
+
+    draw.rounded_rectangle(badge_box, radius=24, fill=(*accent, 255))
+
+    # Composite tenant logo if available
+    logo_path = (variables.get("brand_kit") or {}).get("logo_path") or ""
+    if logo_path and os.path.isfile(logo_path):
+        try:
+            logo = Image.open(logo_path).convert("RGBA")
+            logo.thumbnail((140, 80), Image.Resampling.LANCZOS)
+            lx = w - logo.width - 80
+            ly = 80 if variables.get("cover_mode") != "reel_cover" else (h - w) // 2 + 80
+            img.alpha_composite(logo, (lx, ly))
+        except Exception as exc:
+            print(f"Cover logo composite warning: {exc}")
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_png)), exist_ok=True)
+    img.convert("RGB").save(out_png, "PNG")
+    return out_png
+
+
+def generate_cover_png(
+    title: str,
+    highlight_stat: str,
+    theme: dict[str, Any],
+    brand_kit: dict[str, Any],
+    cover_mode: str,
+    out_png: str,
+    work_dir: str,
+    character: str = "advisor",
+) -> str:
+    """Render a 1-frame cover PNG via HyperFrames or Pillow fallback."""
+    os.makedirs(work_dir, exist_ok=True)
+    variables = build_cover_variables(title, highlight_stat, theme, brand_kit, cover_mode, character=character)
+    vars_path = Path(work_dir) / f"vars_{cover_mode}.json"
+    vars_path.write_text(json.dumps(variables, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    comp_html = COMPOSITION_2D_REGISTRY.get("thumbnail_cover")
+    cli_cmd = find_hyperframes_cli()
+    w, h = variables["width"], variables["height"]
+
+    if comp_html and comp_html.exists() and cli_cmd:
+        temp_mp4 = os.path.join(work_dir, f"{cover_mode}_still.mp4")
+        cmd = [
+            *cli_cmd,
+            "render",
+            str(comp_html),
+            "--variables-file",
+            str(vars_path),
+            "--output",
+            temp_mp4,
+            "--width",
+            str(w),
+            "--height",
+            str(h),
+            "--duration",
+            "0.2",
+            "--fps",
+            "5",
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+            if proc.returncode == 0 and os.path.isfile(temp_mp4) and os.path.getsize(temp_mp4) > 512:
+                subprocess.run(
+                    ["ffmpeg", "-y", "-i", temp_mp4, "-frames:v", "1", out_png],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if os.path.isfile(out_png) and os.path.getsize(out_png) > 512:
+                    return out_png
+        except Exception as exc:
+            print(f"Cover HyperFrames fallback ({cover_mode}): {exc}")
+
+    return _render_cover_pillow_fallback(variables, out_png)
+
+
+def generate_job_covers(
+    payload: dict[str, Any],
+    video_title: str,
+    chapters: list[dict[str, Any]],
+    theme: dict[str, Any],
+    brand_kit: dict[str, Any],
+    aspect_ratio: str,
+    work_dir: str,
+) -> dict[str, str]:
+    """Generate cover_9x16.png and/or thumbnail_16x9.png based on aspect_ratio or generate_covers."""
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    script = payload.get("script") if isinstance(payload.get("script"), dict) else {}
+    gen_both = bool(
+        payload.get("generate_covers")
+        or data.get("generate_covers")
+        or script.get("generate_covers")
+    )
+
+    first_stat = ""
+    for ch in chapters:
+        if ch.get("highlight_stat"):
+            first_stat = str(ch["highlight_stat"])
+            break
+
+    result: dict[str, str] = {}
+    if gen_both or aspect_ratio == "9:16":
+        reel_png = os.path.join(work_dir, "cover_9x16.png")
+        generate_cover_png(
+            title=video_title,
+            highlight_stat=first_stat,
+            theme=theme,
+            brand_kit=brand_kit,
+            cover_mode="reel_cover",
+            out_png=reel_png,
+            work_dir=work_dir,
+        )
+        result["reel_cover_path"] = reel_png
+
+    if gen_both or aspect_ratio == "16:9":
+        yt_png = os.path.join(work_dir, "thumbnail_16x9.png")
+        generate_cover_png(
+            title=video_title,
+            highlight_stat=first_stat,
+            theme=theme,
+            brand_kit=brand_kit,
+            cover_mode="youtube_thumbnail",
+            out_png=yt_png,
+            work_dir=work_dir,
+        )
+        result["thumbnail_path"] = yt_png
+
+    return result

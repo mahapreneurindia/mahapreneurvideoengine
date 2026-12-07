@@ -33,6 +33,24 @@ def generate_pop_sfx(output_path: str, duration: float = 0.14, sample_rate: int 
     return output_path
 
 
+def generate_ding_sfx(output_path: str, duration: float = 0.28, sample_rate: int = 44100) -> str:
+    """Synthesize a crisp UI ding.wav for 2d_data_chart completion."""
+    n = int(round(duration * sample_rate))
+    t = np.linspace(0.0, duration, n, endpoint=False)
+    samples = (
+        0.55 * np.sin(2.0 * np.pi * 880.0 * t)
+        + 0.25 * np.sin(2.0 * np.pi * 1320.0 * t)
+    ) * np.exp(-t * 14.0) * np.minimum(1.0, t / 0.005)
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
+    with wave.open(output_path, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return output_path
+
+
 def mix_2d_audio_with_micro_sfx(
     narration_wav: str,
     planned_shots: list[dict],
@@ -42,10 +60,12 @@ def mix_2d_audio_with_micro_sfx(
     out_wav: str,
     bgm_enabled: bool = True,
 ) -> str:
-    """Mix pop.wav on flowchart node reveals, whoosh.wav on transitions, plus loudnorm & BGM."""
+    """Mix pop.wav on flowchart node reveals, ding.wav on data charts, whoosh.wav on transitions, plus loudnorm & BGM."""
     whoosh_path, _ = ensure_sfx_assets(work_dir)
     pop_path = os.path.join(work_dir, "pop.wav")
+    ding_path = os.path.join(work_dir, "ding.wav")
     generate_pop_sfx(pop_path)
+    generate_ding_sfx(ding_path)
 
     sfx_events: list[tuple[str, float, float]] = []
     for idx, shot in enumerate(planned_shots):
@@ -59,6 +79,9 @@ def mix_2d_audio_with_micro_sfx(
             for s_idx in range(n_steps):
                 t_pop = start_s + 0.35 + (s_idx / max(1, n_steps)) * min(3.2, dur * 0.7)
                 sfx_events.append((pop_path, t_pop, 0.16))
+        elif shot.get("shot_type") == "2d_data_chart":
+            t_ding = start_s + min(2.2, dur * 0.55)
+            sfx_events.append((ding_path, t_ding, 0.18))
 
         if idx < len(planned_shots) - 1:
             sfx_events.append((whoosh_path, max(0.0, end_s - 0.35), 0.18))

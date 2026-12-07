@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Data Chart</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="../../assets/js/caption_overlay.js"></script>
+  <style>
+    :root {
+      --theme-primary: #0B1F3A;
+      --theme-accent: #F59E0B;
+      --theme-surface: #0F2748;
+      --theme-text: #FFFFFF;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Noto Sans Devanagari', sans-serif;
+      background: radial-gradient(circle at 20% 15%, #163663 0%, var(--theme-primary) 72%);
+      color: var(--theme-text);
+    }
+    .stage {
+      position: relative; width: 100%; height: 100%;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 4.5% 5.5%;
+    }
+    .header {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 12px; }
+    #brand-logo { display: none; height: 42px; width: auto; border-radius: 8px; object-fit: contain; }
+    .pill {
+      display: inline-block; padding: 10px 22px; border-radius: 999px;
+      background: rgba(255,255,255,0.1); border: 2px solid var(--theme-accent);
+      color: var(--theme-accent); font-weight: 800; font-size: 22px;
+    }
+    .headline {
+      margin-top: 14px; font-size: 44px; font-weight: 800; line-height: 1.24;
+    }
+    .chart-card {
+      flex: 1; margin: 22px 0; border-radius: 28px;
+      background: rgba(15, 39, 72, 0.86);
+      border: 2px solid rgba(245, 158, 11, 0.45);
+      display: flex; align-items: center; justify-content: center; gap: 40px;
+      padding: 32px; box-shadow: 0 24px 60px rgba(0,0,0,0.4);
+    }
+    body.portrait .chart-card { flex-direction: column; gap: 24px; }
+    .legend { display: flex; flex-direction: column; gap: 16px; min-width: 280px; }
+    .legend-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 14px 18px; border-radius: 14px; background: rgba(255,255,255,0.06);
+      font-size: 24px; font-weight: 700;
+    }
+    .dot { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; }
+    .caption-box {
+      padding: 18px 24px; border-radius: 18px; background: rgba(0,0,0,0.68);
+      text-align: center; font-size: 30px; font-weight: 700; line-height: 1.35;
+      min-height: 76px;
+    }
+    .footer-meta {
+      display: flex; justify-content: space-between; margin-top: 8px;
+      font-size: 16px; opacity: 0.78;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div>
+      <div class="header">
+        <div class="brand-row">
+          <img id="brand-logo" alt="Brand Logo" />
+          <span class="pill" id="header-pill">डेटा विश्लेषण</span>
+        </div>
+        <span id="brand-handle" style="display:none;font-size:20px;font-weight:700;opacity:0.9;"></span>
+      </div>
+      <div class="headline" id="headline"></div>
+    </div>
+
+    <div class="chart-card" id="chart-card">
+      <svg id="chart-svg" width="420" height="420" viewBox="0 0 420 420"></svg>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div>
+      <div class="caption-box" id="caption"></div>
+      <div class="footer-meta">
+        <span id="brand-disclaimer" style="display:none;"></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
+    const dur = Math.max(2, Number(VARS.duration || 5));
+    if (window.innerHeight > window.innerWidth) document.body.classList.add("portrait");
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+
+    document.getElementById("header-pill").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "आर्थिक विश्लेषण";
+    document.getElementById("headline").textContent = VARS.title || VARS.heading || VARS.scene || "निधी व अनुदान रचना";
+
+    const chartData = VARS.chart_data || {};
+    const mode = (chartData.mode || VARS.chart_mode || "donut").toLowerCase();
+    const items = Array.isArray(chartData.items) && chartData.items.length ? chartData.items : [
+      { label: "सरकारी अनुदान", value: 35, display: "35%" },
+      { label: "बँक कर्ज", value: 55, display: "55%" },
+      { label: "स्वतःचा वाटा", value: 10, display: "10%" }
+    ];
+    const palette = [VARS.accent || "#F59E0B", "#22C55E", "#38BDF8", "#A855F7", "#F43F5E"];
+
+    const svg = document.getElementById("chart-svg");
+    const legend = document.getElementById("legend");
+    const tl = gsap.timeline({ paused: true });
+
+    if (mode === "bar") {
+      svg.setAttribute("viewBox", "0 0 520 340");
+      svg.setAttribute("width", "520");
+      svg.setAttribute("height", "340");
+      const maxVal = Math.max.apply(null, items.map(it => Number(it.value || 0)).concat([1]));
+      const barW = Math.min(72, Math.floor(380 / items.length));
+      const gap = Math.floor((460 - barW * items.length) / (items.length + 1));
+      items.forEach((it, idx) => {
+        const val = Number(it.value || 0);
+        const h = Math.max(18, Math.round((val / maxVal) * 230));
+        const x = 30 + gap + idx * (barW + gap);
+        const y = 280 - h;
+        const color = palette[idx % palette.length];
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", x);
+        rect.setAttribute("y", y);
+        rect.setAttribute("width", barW);
+        rect.setAttribute("height", h);
+        rect.setAttribute("rx", "10");
+        rect.setAttribute("fill", color);
+        rect.setAttribute("id", "bar-" + idx);
+        rect.style.transformOrigin = (x + barW / 2) + "px 280px";
+        svg.appendChild(rect);
+
+        const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        lbl.setAttribute("x", x + barW / 2);
+        lbl.setAttribute("y", y - 10);
+        lbl.setAttribute("text-anchor", "middle");
+        lbl.setAttribute("fill", "#FFFFFF");
+        lbl.setAttribute("font-size", "20");
+        lbl.setAttribute("font-weight", "800");
+        lbl.textContent = it.display || String(val);
+        svg.appendChild(lbl);
+
+        tl.from(rect, { scaleY: 0, duration: 0.7, ease: "back.out(1.4)" }, 0.25 + idx * 0.18);
+      });
+    } else {
+      const r = 140;
+      const circ = 2 * Math.PI * r;
+      const total = items.reduce((acc, it) => acc + Math.max(1, Number(it.value || 0)), 0);
+      let accOffset = 0;
+      items.forEach((it, idx) => {
+        const val = Math.max(1, Number(it.value || 0));
+        const segLen = (val / total) * circ;
+        const color = palette[idx % palette.length];
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", "210");
+        circle.setAttribute("cy", "210");
+        circle.setAttribute("r", String(r));
+        circle.setAttribute("fill", "none");
+        circle.setAttribute("stroke", color);
+        circle.setAttribute("stroke-width", "44");
+        circle.setAttribute("stroke-dasharray", segLen + " " + circ);
+        circle.setAttribute("stroke-dashoffset", String(-accOffset));
+        circle.setAttribute("transform", "rotate(-90 210 210)");
+        svg.appendChild(circle);
+        tl.from(circle, { strokeDasharray: "0 " + circ, duration: 0.85, ease: "power2.out" }, 0.2 + idx * 0.2);
+        accOffset += segLen;
+      });
+      const centerText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      centerText.setAttribute("x", "210");
+      centerText.setAttribute("y", "220");
+      centerText.setAttribute("text-anchor", "middle");
+      centerText.setAttribute("fill", "#FFFFFF");
+      centerText.setAttribute("font-size", "34");
+      centerText.setAttribute("font-weight", "800");
+      centerText.textContent = chartData.center_label || (items[0].display || "100%");
+      svg.appendChild(centerText);
+    }
+
+    items.forEach((it, idx) => {
+      const row = document.createElement("div");
+      row.className = "legend-item";
+      const color = palette[idx % palette.length];
+      row.innerHTML = '<div style="display:flex;align-items:center;gap:12px;"><span class="dot" style="background:' + color + '"></span><span>' + (it.label || "") + '</span></div><span style="color:' + color + '">' + (it.display || it.value) + '</span>';
+      legend.appendChild(row);
+      tl.from(row, { x: 30, opacity: 0, duration: 0.45, ease: "power2.out" }, 0.25 + idx * 0.16);
+    });
+
+    window.seekTo = function (t) {
+      tl.seek(t, false);
+      if (window.MahapreneurCaptions) {
+        window.MahapreneurCaptions.renderCaptionAt(document.getElementById("caption"), VARS, t);
+      }
+    };
+    window.seekTo(0);
+  </script>
+</body>
+</html>

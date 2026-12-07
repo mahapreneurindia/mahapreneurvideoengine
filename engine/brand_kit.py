@@ -1,0 +1,129 @@
+"""Multi-tenant Brand Kit resolution with safe logo caching and theme color merging."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import requests
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BRAND_CACHE_DIR = REPO_ROOT / "motion_engine" / "assets" / "brand"
+MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB cap (well under HyperFrames 16 MB limit)
+_HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_ALLOWED_MIMES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/webp": ".webp",
+    "image/svg+xml": ".svg",
+}
+
+
+def _rgb_to_hex(color: Any, fallback: str) -> str:
+    if isinstance(color, str) and _HEX_RE.match(color.strip()):
+        return color.strip().upper()
+    if isinstance(color, (list, tuple)) and len(color) >= 3:
+        return f"#{int(color[0]):02X}{int(color[1]):02X}{int(color[2]):02X}"
+    return fallback
+
+
+def _normalize_hex(val: Any, fallback: str) -> str:
+    if isinstance(val, str):
+        s = val.strip()
+        if not s.startswith("#") and re.fullmatch(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}", s):
+            s = f"#{s}"
+        if _HEX_RE.match(s):
+            if len(s) == 4:
+                s = "#" + "".join(c * 2 for c in s[1:])
+            return s.upper()
+    return fallback
+
+
+def _download_logo_once(logo_url: str, cache_dir: Path) -> str:
+    """Download logo_url once with MIME/size validation; return local path or ''."""
+    url = (logo_url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return ""
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+        for ext in (".png", ".jpg", ".webp", ".svg"):
+            existing = cache_dir / f"logo_{digest}{ext}"
+            if existing.is_file() and 0 < existing.stat().st_size <= MAX_LOGO_BYTES:
+                return str(existing)
+
+        resp = requests.get(url, timeout=10, stream=True)
+        if resp.status_code != 200:
+            print(f"brand_kit logo skipped (HTTP {resp.status_code}): {url}")
+            return ""
+        ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        ext = _ALLOWED_MIMES.get(ctype)
+        if not ext:
+            print(f"brand_kit logo skipped (unsupported MIME {ctype!r}): {url}")
+            return ""
+
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in resp.iter_content(chunk_size=32768):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > MAX_LOGO_BYTES:
+                print(f"brand_kit logo skipped (exceeds {MAX_LOGO_BYTES} bytes): {url}")
+                return ""
+            chunks.append(chunk)
+
+        if total == 0:
+            return ""
+        out_path = cache_dir / f"logo_{digest}{ext}"
+        out_path.write_bytes(b"".join(chunks))
+        return str(out_path)
+    except Exception as exc:
+        print(f"brand_kit logo download failed ({exc}): {url}")
+        return ""
+
+
+def resolve_brand_kit(
+    payload: dict[str, Any],
+    resolved_theme: dict[str, Any],
+    cache_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Resolve and normalize multi-tenant brand_kit over theme defaults."""
+    raw_kit: dict[str, Any] = {}
+    if isinstance(payload, dict):
+        for src in (
+            payload.get("brand_kit"),
+            payload.get("brandKit"),
+            (payload.get("script") or {}).get("brand_kit") if isinstance(payload.get("script"), dict) else None,
+            (payload.get("data") or {}).get("brand_kit") if isinstance(payload.get("data"), dict) else None,
+            payload.get("branding"),
+        ):
+            if isinstance(src, dict) and src:
+                raw_kit = src
+                break
+
+    theme_primary = _rgb_to_hex(resolved_theme.get("bg_top"), "#0B1F3A")
+    theme_accent = _rgb_to_hex(resolved_theme.get("accent"), "#F59E0B")
+
+    logo_url = str(raw_kit.get("logo_url") or raw_kit.get("logoUrl") or "").strip()
+    logo_path = _download_logo_once(logo_url, cache_dir or BRAND_CACHE_DIR) if logo_url else ""
+
+    return {
+        "brand_name": str(
+            raw_kit.get("brand_name")
+            or raw_kit.get("enterprise_name")
+            or resolved_theme.get("header_pill")
+            or ""
+        ).strip(),
+        "logo_url": logo_url,
+        "logo_path": logo_path,
+        "primary_hex": _normalize_hex(raw_kit.get("primary_hex") or raw_kit.get("primaryColor"), theme_primary),
+        "accent_hex": _normalize_hex(raw_kit.get("accent_hex") or raw_kit.get("accent_color"), theme_accent),
+        "social_handle": str(raw_kit.get("social_handle") or raw_kit.get("handle") or "").strip(),
+        "cta_text": str(raw_kit.get("cta_text") or "").strip(),
+        "disclaimer": str(raw_kit.get("disclaimer") or "").strip(),
+    }

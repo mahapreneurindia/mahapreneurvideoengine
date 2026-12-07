@@ -11,6 +11,8 @@ import requests
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 DEFAULT_SARVAM_SPEAKER = "kavya"
 DEFAULT_SARVAM_MODEL = "bulbul:v3"
+V4_SARVAM_MODEL = "bulbul:v4-flash"
+CLASSIC_V3_SPEAKERS = {"shubh", "priya", "kavya", "meera", "pavithra", "maitreyi", "arvind", "amol", "amartya", "diya", "neel", "misha", "vian", "arjun", "maya", "anushka", "abhilash", "manisha", "vidya", "arya", "karun", "hitesh"}
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
 
 _JSON_TECH_KEYS_RE = re.compile(
@@ -78,14 +80,96 @@ def _synthesize_edge_tts(text: str, output_path: str, voice: str = DEFAULT_EDGE_
     return False
 
 
+def resolve_tts_model_and_speaker(
+    tts_model: str | None = None,
+    speaker: str | None = None,
+) -> tuple[str, str]:
+    """Resolve Sarvam TTS model & speaker with bulbul:v4-flash support and bulbul:v3 fallback."""
+    chosen_speaker = (
+        (speaker or os.environ.get("SARVAM_SPEAKER") or DEFAULT_SARVAM_SPEAKER).strip()
+        or DEFAULT_SARVAM_SPEAKER
+    )
+    raw_model = (
+        (tts_model or os.environ.get("SARVAM_TTS_MODEL") or os.environ.get("SARVAM_MODEL") or "").strip()
+    )
+    if raw_model:
+        return raw_model, chosen_speaker
+    # Default safely to bulbul:v4-flash when a v4 persona ID is supplied, else bulbul:v3
+    if chosen_speaker.lower() not in CLASSIC_V3_SPEAKERS:
+        return V4_SARVAM_MODEL, chosen_speaker
+    return DEFAULT_SARVAM_MODEL, chosen_speaker
+
+
+def _request_sarvam_chunks(
+    chunks: list[str],
+    output_path: str,
+    key: str,
+    lang_code: str,
+    speaker: str,
+    model: str,
+    label: str,
+) -> bool:
+    headers = {"api-subscription-key": key, "Content-Type": "application/json"}
+    chunk_paths: list[str] = []
+    for idx, chunk in enumerate(chunks):
+        chunk_path = output_path if len(chunks) == 1 else f"{output_path}.part{idx}.wav"
+        payload = {
+            "inputs": [chunk],
+            "target_language_code": lang_code,
+            "speaker": speaker,
+            "pitch": 0,
+            "pace": 1.0,
+            "loudness": 1.5,
+            "speech_sample_rate": 22050,
+            "enable_preprocessing": True,
+            "model": model,
+        }
+        print(
+            f"Requesting Sarvam TTS for {label} part {idx + 1}/{len(chunks)} "
+            f"(model={model}, speaker={speaker}, chars={len(chunk)})..."
+        )
+        try:
+            response = requests.post(SARVAM_TTS_URL, json=payload, headers=headers, timeout=30)
+            print(f"Sarvam TTS {label} HTTP status: {response.status_code}")
+            if response.status_code == 200:
+                audios = response.json().get("audios") or []
+                if audios:
+                    with open(chunk_path, "wb") as fh:
+                        fh.write(base64.b64decode(audios[0]))
+                    chunk_paths.append(chunk_path)
+                    continue
+                print(f"Sarvam API 200 response missing 'audios': {response.text}")
+            else:
+                print(f"Sarvam API error ({response.status_code}) for {label}: {response.text}")
+        except Exception as exc:
+            print(f"Sarvam TTS request failed for {label}: {exc}")
+        return False
+
+    if chunk_paths:
+        if len(chunk_paths) > 1:
+            list_file = f"{output_path}.parts.txt"
+            with open(list_file, "w", encoding="utf-8") as lf:
+                for cp in chunk_paths:
+                    lf.write(f"file '{os.path.abspath(cp)}'\n")
+            subprocess.run(
+                ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", "-y", output_path],
+                check=True,
+            )
+        print(f"Generated Sarvam TTS for {label} ({model}/{speaker}) -> {output_path}")
+        return True
+    return False
+
+
 def synthesize_marathi_tts(
     text: str,
     output_path: str,
     api_key: str | None = None,
     lang_code: str = "mr-IN",
     label: str = "audio",
+    tts_model: str | None = None,
+    speaker: str | None = None,
 ) -> str:
-    """Generate Marathi WAV audio via Sarvam AI, falling back to edge-tts then silence."""
+    """Generate Marathi WAV audio via Sarvam AI (bulbul:v4-flash / bulbul:v3), falling back to edge-tts then silence."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
     cleaned_input = sanitize_tts_text(text or "")
@@ -95,8 +179,7 @@ def synthesize_marathi_tts(
     text = cleaned_input
 
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
-    speaker = os.environ.get("SARVAM_SPEAKER", DEFAULT_SARVAM_SPEAKER).strip() or DEFAULT_SARVAM_SPEAKER
-    model = os.environ.get("SARVAM_MODEL", DEFAULT_SARVAM_MODEL).strip() or DEFAULT_SARVAM_MODEL
+    model, resolved_speaker = resolve_tts_model_and_speaker(tts_model=tts_model, speaker=speaker)
 
     if key:
         cleaned = text.strip()
@@ -104,7 +187,6 @@ def synthesize_marathi_tts(
         if len(cleaned) <= 450:
             chunks = [cleaned]
         else:
-            import re
             sentences = [s.strip() for s in re.split(r"(?<=[।.!?])\s+", cleaned) if s.strip()]
             buf = ""
             for sent in sentences:
@@ -117,56 +199,15 @@ def synthesize_marathi_tts(
             if buf:
                 chunks.append(buf)
 
-        headers = {"api-subscription-key": key, "Content-Type": "application/json"}
-        chunk_paths: list[str] = []
-        all_ok = True
-        for idx, chunk in enumerate(chunks):
-            chunk_path = output_path if len(chunks) == 1 else f"{output_path}.part{idx}.wav"
-            payload = {
-                "inputs": [chunk],
-                "target_language_code": lang_code,
-                "speaker": speaker,
-                "pitch": 0,
-                "pace": 1.0,
-                "loudness": 1.5,
-                "speech_sample_rate": 22050,
-                "enable_preprocessing": True,
-                "model": model,
-            }
-            print(
-                f"Requesting Sarvam TTS for {label} part {idx + 1}/{len(chunks)} "
-                f"(model={model}, speaker={speaker}, chars={len(chunk)})..."
-            )
-            try:
-                response = requests.post(SARVAM_TTS_URL, json=payload, headers=headers, timeout=30)
-                print(f"Sarvam TTS {label} HTTP status: {response.status_code}")
-                if response.status_code == 200:
-                    audios = response.json().get("audios") or []
-                    if audios:
-                        with open(chunk_path, "wb") as fh:
-                            fh.write(base64.b64decode(audios[0]))
-                        chunk_paths.append(chunk_path)
-                        continue
-                    print(f"Sarvam API 200 response missing 'audios': {response.text}")
-                else:
-                    print(f"Sarvam API error ({response.status_code}) for {label}: {response.text}")
-            except Exception as exc:
-                print(f"Sarvam TTS request failed for {label}: {exc}")
-            all_ok = False
-            break
-
-        if all_ok and chunk_paths:
-            if len(chunk_paths) > 1:
-                list_file = f"{output_path}.parts.txt"
-                with open(list_file, "w", encoding="utf-8") as lf:
-                    for cp in chunk_paths:
-                        lf.write(f"file '{os.path.abspath(cp)}'\n")
-                subprocess.run(
-                    ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", "-y", output_path],
-                    check=True,
-                )
-            print(f"Generated Sarvam TTS for {label} -> {output_path}")
+        if _request_sarvam_chunks(chunks, output_path, key, lang_code, resolved_speaker, model, label):
             return output_path
+
+        # Graceful fallback to bulbul:v3 with classic speaker if v4-flash failed
+        if model != DEFAULT_SARVAM_MODEL:
+            fb_speaker = resolved_speaker if resolved_speaker.lower() in CLASSIC_V3_SPEAKERS else "shubh"
+            print(f"Falling back from {model} to {DEFAULT_SARVAM_MODEL} (speaker={fb_speaker}) for {label}...")
+            if _request_sarvam_chunks(chunks, output_path, key, lang_code, fb_speaker, DEFAULT_SARVAM_MODEL, label):
+                return output_path
     else:
         print(f"WARNING: SARVAM_API_KEY is missing for {label}; trying edge-tts fallback.")
 
