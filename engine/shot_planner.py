@@ -10,11 +10,15 @@ _NUMBER_STAT_RE = re.compile(
 )
 
 
-_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "25d_cutaway", "broll")
+_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "25d_cutaway", "ugc_clone", "broll")
 _RENDER_STYLE_ALIASES = {
     "zack_style": "25d_cutaway",
     "xray_cutaway": "25d_cutaway",
     "2.5d_cutaway": "25d_cutaway",
+    "ugc": "ugc_clone",
+    "avatar_ugc": "ugc_clone",
+    "cartoon_ugc": "ugc_clone",
+    "digital_clone": "ugc_clone",
 }
 _VALID_PACING_PRESETS = ("standard", "zack_explainer")
 
@@ -313,6 +317,148 @@ def plan_2d_shots(chapters: list[dict], theme_name: str, job_id: str = "default"
     return planned
 
 
+def resolve_ugc_config(
+    payload: dict,
+    data: dict,
+    script_data: dict,
+    brand_kit: dict | None = None,
+) -> dict:
+    """Resolve ugc_config from payload/data/script or brand_kit.ugc_clone."""
+    cfg: dict = {}
+    for src in (script_data, data, payload):
+        if isinstance(src, dict) and isinstance(src.get("ugc_config"), dict) and src["ugc_config"]:
+            cfg = dict(src["ugc_config"])
+            break
+    if not cfg:
+        bk_raw = (payload.get("brand_kit") if isinstance(payload, dict) else None) or {}
+        if isinstance(bk_raw, dict) and isinstance(bk_raw.get("ugc_clone"), dict):
+            cfg = dict(bk_raw["ugc_clone"])
+        elif isinstance(brand_kit, dict) and isinstance(brand_kit.get("ugc_clone"), dict):
+            cfg = dict(brand_kit["ugc_clone"])
+
+    return {
+        "primary_avatar": dict(cfg.get("primary_avatar") or {}) if isinstance(cfg.get("primary_avatar"), dict) else {},
+        "secondary_avatar": dict(cfg.get("secondary_avatar") or {}) if isinstance(cfg.get("secondary_avatar"), dict) else {},
+        "default_layout": str(cfg.get("default_layout") or "smart_mix").strip().lower(),
+        "split_ratio": float(cfg.get("split_ratio") or 0.45),
+        "max_avatar_seconds": cfg.get("max_avatar_seconds", 20.0),
+        "fal_api_key_ref": str(cfg.get("fal_api_key_ref") or "").strip(),
+        "fal_api_key": str(cfg.get("fal_api_key") or "").strip(),
+    }
+
+
+def plan_ugc_clone_shots(
+    chapters: list[dict],
+    theme_name: str,
+    ugc_config: dict | None = None,
+    job_id: str = "default",
+) -> list[dict]:
+    """Plan Smart Mix / Duo Banter ugc_clone shots with max_avatar_seconds budget guard."""
+    if not chapters:
+        return []
+
+    from engine.ugc_clone import clamp_max_avatar_seconds
+
+    cfg = ugc_config if isinstance(ugc_config, dict) else {}
+    max_avatar_sec = clamp_max_avatar_seconds(cfg)
+    has_secondary = bool(isinstance(cfg.get("secondary_avatar"), dict) and cfg["secondary_avatar"].get("media_url"))
+    default_layout = str(cfg.get("default_layout") or "smart_mix").strip().lower()
+
+    n = len(chapters)
+    planned: list[dict] = []
+    used_avatar_sec = 0.0
+    mid_alt = 0
+    prev_slot = ""
+
+    for idx, ch in enumerate(chapters):
+        heading = str(ch.get("scene") or ch.get("title") or f"प्रकरण {idx + 1}").strip()
+        narration = str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "").strip()
+        combined = f"{heading} {narration}"
+        low = combined.lower()
+        steps = extract_steps_from_scene(ch)
+        chart_data = extract_chart_data(ch)
+        character = str(ch.get("character") or select_character(combined, theme_name))
+        prop = str(ch.get("prop") or select_prop(combined, theme_name))
+        subject = str(ch.get("cutaway_subject") or select_cutaway_subject(combined, prop=prop, theme_name=theme_name))
+        speaker_slot = str(ch.get("speaker_slot") or "primary").strip().lower()
+        if speaker_slot not in ("primary", "secondary"):
+            speaker_slot = "primary"
+
+        est_dur = float(ch.get("duration") or max(3.0, min(9.0, len(narration.split()) * 0.42)))
+        is_cta = idx == n - 1 and n > 1
+        is_currency_scene = chart_data is not None or any(k in low for k in ("₹", "%", "लाख", "कोटी"))
+
+        explicit_layout = str(ch.get("ugc_layout") or "").strip().lower()
+        if explicit_layout in ("ugc_fullscreen", "fullscreen"):
+            desired_layout = "fullscreen"
+        elif explicit_layout in ("ugc_split_screen", "split_screen", "split"):
+            desired_layout = "split_screen"
+        elif explicit_layout == "proof_only":
+            desired_layout = "proof_only"
+        elif default_layout in ("fullscreen", "split_screen", "proof_only"):
+            desired_layout = default_layout
+        elif idx == 0:
+            desired_layout = "fullscreen"
+        elif is_cta:
+            desired_layout = "fullscreen"
+        elif is_currency_scene and chart_data is not None:
+            desired_layout = "proof_only"
+        elif has_secondary and prev_slot and speaker_slot != prev_slot:
+            desired_layout = "fullscreen"
+        else:
+            desired_layout = "split_screen" if (mid_alt % 2 == 0) else "proof_only"
+            mid_alt += 1
+
+        # Enforce max_avatar_seconds budget cap on non-CTA scenes (and CTA if totally exhausted)
+        if desired_layout in ("fullscreen", "split_screen"):
+            if used_avatar_sec + est_dur > max_avatar_sec and not (idx == 0 and max_avatar_sec > 0):
+                desired_layout = "proof_only"
+            else:
+                used_avatar_sec += est_dur
+
+        if desired_layout == "fullscreen":
+            shot_type = "ugc_fullscreen"
+        elif desired_layout == "split_screen":
+            shot_type = "ugc_split_screen"
+        else:
+            if is_cta:
+                shot_type = "cta_endcard"
+            elif chart_data is not None:
+                shot_type = "2d_data_chart"
+            else:
+                shot_type = "25d_xray_cutaway"
+
+        lottie_req = str(ch.get("lottie_asset") or "").strip() or ("subscribe_cta" if is_cta else "")
+        lottie_info = resolve_lottie_asset(lottie_asset=lottie_req or None, prop=prop, job_id=job_id)
+        beats = build_scene_beats({**ch, "steps": steps or [heading], "scene": heading}, est_dur, shot_type)
+        prev_slot = speaker_slot
+
+        planned.append(
+            {
+                **ch,
+                "index": idx,
+                "scene": heading,
+                "marathi_narration": narration,
+                "shot_type": shot_type,
+                "ugc_layout": desired_layout,
+                "speaker_slot": speaker_slot,
+                "product_media_url": str(ch.get("product_media_url") or "").strip(),
+                "character": character,
+                "prop": prop,
+                "cutaway_subject": subject,
+                "beats": beats,
+                "lottie_path": lottie_info.get("lottie_path", ""),
+                "lottie_key": lottie_info.get("lottie_key", ""),
+                "lottie_loop": bool(ch.get("lottie_loop", True)),
+                "chart_data": chart_data,
+                "steps": steps if steps else [heading],
+                "avatar_budget_used_sec": round(used_avatar_sec, 2),
+            }
+        )
+
+    return planned
+
+
 _CUTAWAY_SUBJECTS = (
     "vault_finance",
     "agri_farm_shed",
@@ -473,6 +619,148 @@ def plan_25d_cutaway_shots(
                 "lottie_loop": bool(ch.get("lottie_loop", True)),
                 "chart_data": chart_data,
                 "steps": steps if steps else [heading],
+            }
+        )
+
+    return planned
+
+
+def resolve_ugc_config(
+    payload: dict,
+    data: dict,
+    script_data: dict,
+    brand_kit: dict | None = None,
+) -> dict:
+    """Resolve ugc_config from payload/data/script or brand_kit.ugc_clone."""
+    cfg: dict = {}
+    for src in (script_data, data, payload):
+        if isinstance(src, dict) and isinstance(src.get("ugc_config"), dict) and src["ugc_config"]:
+            cfg = dict(src["ugc_config"])
+            break
+    if not cfg:
+        bk_raw = (payload.get("brand_kit") if isinstance(payload, dict) else None) or {}
+        if isinstance(bk_raw, dict) and isinstance(bk_raw.get("ugc_clone"), dict):
+            cfg = dict(bk_raw["ugc_clone"])
+        elif isinstance(brand_kit, dict) and isinstance(brand_kit.get("ugc_clone"), dict):
+            cfg = dict(brand_kit["ugc_clone"])
+
+    return {
+        "primary_avatar": dict(cfg.get("primary_avatar") or {}) if isinstance(cfg.get("primary_avatar"), dict) else {},
+        "secondary_avatar": dict(cfg.get("secondary_avatar") or {}) if isinstance(cfg.get("secondary_avatar"), dict) else {},
+        "default_layout": str(cfg.get("default_layout") or "smart_mix").strip().lower(),
+        "split_ratio": float(cfg.get("split_ratio") or 0.45),
+        "max_avatar_seconds": cfg.get("max_avatar_seconds", 20.0),
+        "fal_api_key_ref": str(cfg.get("fal_api_key_ref") or "").strip(),
+        "fal_api_key": str(cfg.get("fal_api_key") or "").strip(),
+    }
+
+
+def plan_ugc_clone_shots(
+    chapters: list[dict],
+    theme_name: str,
+    ugc_config: dict | None = None,
+    job_id: str = "default",
+) -> list[dict]:
+    """Plan Smart Mix / Duo Banter ugc_clone shots with max_avatar_seconds budget guard."""
+    if not chapters:
+        return []
+
+    from engine.ugc_clone import clamp_max_avatar_seconds
+
+    cfg = ugc_config if isinstance(ugc_config, dict) else {}
+    max_avatar_sec = clamp_max_avatar_seconds(cfg)
+    has_secondary = bool(isinstance(cfg.get("secondary_avatar"), dict) and cfg["secondary_avatar"].get("media_url"))
+    default_layout = str(cfg.get("default_layout") or "smart_mix").strip().lower()
+
+    n = len(chapters)
+    planned: list[dict] = []
+    used_avatar_sec = 0.0
+    mid_alt = 0
+    prev_slot = ""
+
+    for idx, ch in enumerate(chapters):
+        heading = str(ch.get("scene") or ch.get("title") or f"प्रकरण {idx + 1}").strip()
+        narration = str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "").strip()
+        combined = f"{heading} {narration}"
+        low = combined.lower()
+        steps = extract_steps_from_scene(ch)
+        chart_data = extract_chart_data(ch)
+        character = str(ch.get("character") or select_character(combined, theme_name))
+        prop = str(ch.get("prop") or select_prop(combined, theme_name))
+        subject = str(ch.get("cutaway_subject") or select_cutaway_subject(combined, prop=prop, theme_name=theme_name))
+        speaker_slot = str(ch.get("speaker_slot") or "primary").strip().lower()
+        if speaker_slot not in ("primary", "secondary"):
+            speaker_slot = "primary"
+
+        est_dur = float(ch.get("duration") or max(3.0, min(9.0, len(narration.split()) * 0.42)))
+        is_cta = idx == n - 1 and n > 1
+        is_currency_scene = chart_data is not None or any(k in low for k in ("₹", "%", "लाख", "कोटी"))
+
+        explicit_layout = str(ch.get("ugc_layout") or "").strip().lower()
+        if explicit_layout in ("ugc_fullscreen", "fullscreen"):
+            desired_layout = "fullscreen"
+        elif explicit_layout in ("ugc_split_screen", "split_screen", "split"):
+            desired_layout = "split_screen"
+        elif explicit_layout == "proof_only":
+            desired_layout = "proof_only"
+        elif default_layout in ("fullscreen", "split_screen", "proof_only"):
+            desired_layout = default_layout
+        elif idx == 0:
+            desired_layout = "fullscreen"
+        elif is_cta:
+            desired_layout = "fullscreen"
+        elif is_currency_scene and chart_data is not None:
+            desired_layout = "proof_only"
+        elif has_secondary and prev_slot and speaker_slot != prev_slot:
+            desired_layout = "fullscreen"
+        else:
+            desired_layout = "split_screen" if (mid_alt % 2 == 0) else "proof_only"
+            mid_alt += 1
+
+        # Enforce max_avatar_seconds budget cap on non-CTA scenes (and CTA if totally exhausted)
+        if desired_layout in ("fullscreen", "split_screen"):
+            if used_avatar_sec + est_dur > max_avatar_sec and not (idx == 0 and max_avatar_sec > 0):
+                desired_layout = "proof_only"
+            else:
+                used_avatar_sec += est_dur
+
+        if desired_layout == "fullscreen":
+            shot_type = "ugc_fullscreen"
+        elif desired_layout == "split_screen":
+            shot_type = "ugc_split_screen"
+        else:
+            if is_cta:
+                shot_type = "cta_endcard"
+            elif chart_data is not None:
+                shot_type = "2d_data_chart"
+            else:
+                shot_type = "25d_xray_cutaway"
+
+        lottie_req = str(ch.get("lottie_asset") or "").strip() or ("subscribe_cta" if is_cta else "")
+        lottie_info = resolve_lottie_asset(lottie_asset=lottie_req or None, prop=prop, job_id=job_id)
+        beats = build_scene_beats({**ch, "steps": steps or [heading], "scene": heading}, est_dur, shot_type)
+        prev_slot = speaker_slot
+
+        planned.append(
+            {
+                **ch,
+                "index": idx,
+                "scene": heading,
+                "marathi_narration": narration,
+                "shot_type": shot_type,
+                "ugc_layout": desired_layout,
+                "speaker_slot": speaker_slot,
+                "product_media_url": str(ch.get("product_media_url") or "").strip(),
+                "character": character,
+                "prop": prop,
+                "cutaway_subject": subject,
+                "beats": beats,
+                "lottie_path": lottie_info.get("lottie_path", ""),
+                "lottie_key": lottie_info.get("lottie_key", ""),
+                "lottie_loop": bool(ch.get("lottie_loop", True)),
+                "chart_data": chart_data,
+                "steps": steps if steps else [heading],
+                "avatar_budget_used_sec": round(used_avatar_sec, 2),
             }
         )
 

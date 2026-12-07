@@ -17,7 +17,7 @@ on:
         required: false
         type: string
       render_style:
-        description: 'Render style (hybrid, 2d_animation, 25d_cutaway, or broll)'
+        description: 'Render style (hybrid, 2d_animation, 25d_cutaway, ugc_clone, or broll)'
         required: false
         default: 'hybrid'
         type: string
@@ -67,6 +67,7 @@ jobs:
           SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           HEYGEN_API_KEY: ${{ secrets.HEYGEN_API_KEY }}
+          FAL_API_KEY: ${{ secrets.FAL_API_KEY }}
           GAMMA_API_KEY: ${{ secrets.GAMMA_API_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

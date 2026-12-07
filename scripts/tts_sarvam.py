@@ -80,6 +80,32 @@ def _synthesize_edge_tts(text: str, output_path: str, voice: str = DEFAULT_EDGE_
     return False
 
 
+def resolve_ugc_speaker(
+    speaker_slot: str = "primary",
+    explicit_speaker: str | None = None,
+    ugc_config: dict | None = None,
+    default_speaker: str | None = None,
+) -> str:
+    """Resolve primary vs secondary Sarvam voice speaker for ugc_clone duo banter."""
+    if explicit_speaker and str(explicit_speaker).strip():
+        return str(explicit_speaker).strip()
+
+    cfg = ugc_config if isinstance(ugc_config, dict) else {}
+    primary_av = cfg.get("primary_avatar") if isinstance(cfg.get("primary_avatar"), dict) else {}
+    secondary_av = cfg.get("secondary_avatar") if isinstance(cfg.get("secondary_avatar"), dict) else {}
+
+    primary_voice = (
+        str(primary_av.get("voice_speaker") or default_speaker or os.environ.get("SARVAM_SPEAKER") or DEFAULT_SARVAM_SPEAKER).strip()
+        or DEFAULT_SARVAM_SPEAKER
+    )
+    if str(speaker_slot or "primary").strip().lower() == "secondary":
+        sec_voice = str(secondary_av.get("voice_speaker") or "").strip()
+        if sec_voice:
+            return sec_voice
+        return "kavya" if primary_voice.lower() == "shubh" else "shubh"
+    return primary_voice
+
+
 def resolve_tts_model_and_speaker(
     tts_model: str | None = None,
     speaker: str | None = None,
@@ -168,6 +194,8 @@ def synthesize_marathi_tts(
     label: str = "audio",
     tts_model: str | None = None,
     speaker: str | None = None,
+    speaker_slot: str = "primary",
+    ugc_config: dict | None = None,
 ) -> str:
     """Generate Marathi WAV audio via Sarvam AI (bulbul:v4-flash / bulbul:v3), falling back to edge-tts then silence."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -179,7 +207,12 @@ def synthesize_marathi_tts(
     text = cleaned_input
 
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
-    model, resolved_speaker = resolve_tts_model_and_speaker(tts_model=tts_model, speaker=speaker)
+    effective_speaker = (
+        resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config)
+        if (ugc_config is not None or str(speaker_slot).lower() == "secondary")
+        else speaker
+    )
+    model, resolved_speaker = resolve_tts_model_and_speaker(tts_model=tts_model, speaker=effective_speaker)
 
     if key:
         cleaned = text.strip()

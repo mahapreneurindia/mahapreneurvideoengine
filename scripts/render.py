@@ -25,14 +25,16 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from engine.brand_kit import resolve_brand_kit
-from engine.compositor import render_2d_animation_video
+from engine.compositor import render_2d_animation_video, render_ugc_clone_video
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
     resolve_pacing_preset,
     resolve_render_style,
     resolve_render_style_and_theme,
+    resolve_ugc_config,
 )
 from engine.thumbnail_generator import generate_job_covers
+from engine.ugc_clone import resolve_fal_api_key
 
 from audio_mixer import master_broadcast_audio
 from data_cards import (
@@ -102,6 +104,8 @@ def get_sarvam_audio(
     api_key: str,
     tts_model: str | None = None,
     speaker: str | None = None,
+    speaker_slot: str = "primary",
+    ugc_config: dict | None = None,
 ) -> str:
     """Generate voiceover audio via Sarvam AI TTS with edge-tts and silence fallback."""
     audio_path = os.path.join(WORK_DIR, f"audio_{index}.wav")
@@ -113,6 +117,8 @@ def get_sarvam_audio(
         label=f"chapter {index}",
         tts_model=tts_model,
         speaker=speaker,
+        speaker_slot=speaker_slot,
+        ugc_config=ugc_config,
     )
 
 
@@ -1720,7 +1726,6 @@ def main() -> None:
         payload = json.load(f)
 
     print("=== INCOMING NEXT.JS PAYLOAD ===")
-    print(json.dumps(payload, indent=2, ensure_ascii=False))
     print(f"Top-level payload keys: {list(payload.keys())}")
 
     data, script_data, chapters, video_title = extract_chapters(payload)
@@ -1758,6 +1763,9 @@ def main() -> None:
     )
     aspect_ratio, canvas_w, canvas_h = resolve_canvas_dimensions(raw_ar)
     brand_kit = resolve_brand_kit(payload, theme)
+    ugc_config = resolve_ugc_config(payload, data, script_data, brand_kit=brand_kit)
+    fal_api_key = resolve_fal_api_key(payload, ugc_config=ugc_config)
+    job_id = str(payload.get("job_id") or payload.get("jobId") or data.get("job_id") or "default").strip()
     covers = generate_job_covers(
         payload=payload,
         video_title=video_title,
@@ -1836,13 +1844,21 @@ def main() -> None:
             f"wiki_image_search={wiki_query!r}, map_location={map_location!r}"
         )
 
-        audio_file = get_sarvam_audio(narration, i, api_key, tts_model=tts_model, speaker=tts_speaker)
+        audio_file = get_sarvam_audio(
+            narration,
+            i,
+            api_key,
+            tts_model=tts_model,
+            speaker=chapter.get("voice_speaker") or tts_speaker,
+            speaker_slot=str(chapter.get("speaker_slot") or "primary"),
+            ugc_config=ugc_config if render_style == "ugc_clone" else None,
+        )
         if pacing_preset == "zack_explainer":
             audio_file = tighten_wav_silence(audio_file)
         duration = get_audio_duration(audio_file)
         audio_files.append(audio_file)
 
-        if render_style in ("2d_animation", "25d_cutaway") and not custom_image_url:
+        if render_style in ("2d_animation", "25d_cutaway", "ugc_clone") and not custom_image_url:
             skia_img = None
         else:
             skia_img = fetch_chapter_image(
@@ -1894,6 +1910,27 @@ def main() -> None:
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
     bgm_enabled = bool(data.get("bgm_enabled", True))
+    if render_style == "ugc_clone":
+        result_ugc = render_ugc_clone_video(
+            timeline_items=timeline_items,
+            audio_files=audio_files,
+            theme_name=theme_name,
+            theme=theme,
+            canvas_w=canvas_w,
+            canvas_h=canvas_h,
+            work_dir=WORK_DIR,
+            master_audio_path=master_audio_path,
+            output_mp4=args.output,
+            ugc_config=ugc_config,
+            fal_api_key=fal_api_key,
+            job_id=job_id,
+            bgm_enabled=bgm_enabled,
+            brand_kit=brand_kit,
+            pacing_preset=pacing_preset,
+        )
+        print(f"Final ugc_clone video saved to {args.output}: {result_ugc}")
+        return
+
     if render_style in ("2d_animation", "25d_cutaway"):
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,

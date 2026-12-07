@@ -27,6 +27,7 @@ COMPOSITION_2D_REGISTRY: dict[str, Path] = {
     "stat_counter_roll": REPO_ROOT / "motion_engine" / "compositions" / "stat_counter_roll.html",
     "cta_endcard": REPO_ROOT / "motion_engine" / "compositions" / "cta_endcard.html",
     "thumbnail_cover": REPO_ROOT / "motion_engine" / "compositions" / "thumbnail_cover.html",
+    "ugc_hud_overlay": REPO_ROOT / "motion_engine" / "compositions" / "ugc_hud_overlay.html",
 }
 
 
@@ -75,6 +76,8 @@ def build_scene_variables(
         "beats": list(shot.get("beats") or []),
         "model_3d_path": str(shot.get("model_3d_path") or ""),
         "model_3d_key": str(shot.get("model_3d_key") or ""),
+        "ugc_layout": str(shot.get("ugc_layout") or ""),
+        "speaker_slot": str(shot.get("speaker_slot") or "primary"),
         "caption_style": str(caption_style or "lower_third"),
         "steps": list(shot.get("steps") or []),
         "highlight_stat": str(shot.get("highlight_stat") or "").strip(),

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UGC Transparent HUD Overlay</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="../assets/js/caption_overlay.js"></script>
+  <script src="../lib/popCaptions.js"></script>
+  <style>
+    :root { --theme-accent: #FACC15; --theme-text: #FFFFFF; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      background: transparent !important;
+      font-family: 'Noto Sans Devanagari', sans-serif;
+      color: var(--theme-text);
+    }
+    .prog-track { position: fixed; top: 0; left: 0; width: 100%; height: 6px; background: rgba(255,255,255,0.16); }
+    .prog-fill { height: 100%; width: 0%; background: var(--theme-accent); }
+    .hud {
+      position: relative; width: 100%; height: 100%; padding: 4% 5%;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    #brand-logo { display: none; height: 40px; border-radius: 8px; }
+    .pill {
+      padding: 7px 18px; border-radius: 999px; background: rgba(9,13,22,0.72);
+      border: 2px solid var(--theme-accent); color: var(--theme-accent);
+      font-weight: 800; font-size: 20px;
+    }
+    .split-caption {
+      position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%);
+      width: 88%; text-align: center; z-index: 40;
+    }
+  </style>
+</head>
+<body>
+  <div class="prog-track"><div class="prog-fill" id="prog"></div></div>
+  <div class="hud">
+    <div class="header">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <img id="brand-logo" alt="Logo" />
+        <span class="pill" id="header-pill"></span>
+      </div>
+      <span id="brand-handle" style="display:none;font-size:20px;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,0.8);"></span>
+    </div>
+    <div>
+      <div id="caption"></div>
+      <div id="brand-disclaimer" style="display:none;font-size:15px;opacity:0.85;text-shadow:0 2px 6px rgba(0,0,0,0.85);"></div>
+    </div>
+  </div>
+
+  <script>
+    const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
+    const dur = Math.max(2, Number(VARS.duration || 5));
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+    const pill = document.getElementById("header-pill");
+    pill.textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "";
+    if (!pill.textContent) pill.style.display = "none";
+
+    const capEl = document.getElementById("caption");
+    if (VARS.ugc_layout === "split_screen" && window.innerHeight > window.innerWidth) {
+      capEl.classList.add("split-caption");
+    }
+
+    const tl = gsap.timeline({ paused: true });
+    tl.to("#prog", { width: "100%", duration: dur, ease: "none" }, 0);
+
+    window.seekTo = function (t) {
+      tl.seek(t, false);
+      if (VARS.caption_style === "center_pop" && window.MahapreneurPopCaptions) {
+        window.MahapreneurPopCaptions.renderPopCaptionAt(capEl, VARS, t);
+      } else if (window.MahapreneurCaptions) {
+        window.MahapreneurCaptions.renderCaptionAt(capEl, VARS, t);
+      }
+    };
+    window.seekTo(0);
+  </script>
+</body>
+</html>

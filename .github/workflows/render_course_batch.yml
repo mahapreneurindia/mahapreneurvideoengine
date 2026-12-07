@@ -19,7 +19,7 @@ on:
         required: false
         type: string
       render_style:
-        description: 'Render style (hybrid, 2d_animation, 25d_cutaway, or broll)'
+        description: 'Render style (hybrid, 2d_animation, 25d_cutaway, ugc_clone, or broll)'
         required: false
         default: 'hybrid'
         type: string
