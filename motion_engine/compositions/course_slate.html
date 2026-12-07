@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Course Lesson Slate</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="../assets/js/caption_overlay.js"></script>
+  <script src="../node_modules/lottie-web/build/player/lottie.min.js"></script>
+  <script src="../lib/lottiePlayer.js"></script>
+  <style>
+    :root { --theme-primary: #0B1F3A; --theme-accent: #F59E0B; --theme-surface: #0F2748; --theme-text: #FFFFFF; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif;
+      background: radial-gradient(circle at 25% 20%, #173A6E 0%, var(--theme-primary) 75%);
+      color: var(--theme-text);
+      display: flex; align-items: center; justify-content: center; padding: 5%;
+    }
+    .card {
+      width: 100%; max-width: 1360px; padding: 52px 56px; border-radius: 32px;
+      background: rgba(15, 39, 72, 0.88); border: 2px solid rgba(245, 158, 11, 0.45);
+      box-shadow: 0 28px 70px rgba(0,0,0,0.45);
+      display: flex; flex-direction: column; gap: 26px;
+    }
+    body.portrait .card { padding: 44px 36px; gap: 24px; }
+    .top-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    .brand-row { display: flex; align-items: center; gap: 14px; }
+    #brand-logo { display: none; height: 48px; width: auto; border-radius: 10px; }
+    .eyebrow { font-size: 24px; font-weight: 700; opacity: 0.88; letter-spacing: 0.02em; }
+    .pill {
+      display: inline-block; align-self: flex-start;
+      padding: 10px 24px; border-radius: 999px;
+      background: var(--theme-accent); color: #0B1F3A;
+      font-size: 22px; font-weight: 800; letter-spacing: 0.04em;
+    }
+    .title {
+      font-size: 60px; font-weight: 800; line-height: 1.22;
+      font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', sans-serif;
+    }
+    body.portrait .title { font-size: 50px; }
+    .prog-track {
+      width: 100%; height: 14px; border-radius: 999px;
+      background: rgba(255,255,255,0.14); overflow: hidden;
+    }
+    .prog-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--theme-accent); }
+    .bottom-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    #cta-lottie { width: 84px; height: 84px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="top-row">
+      <div class="eyebrow" id="eyebrow"></div>
+      <div class="brand-row">
+        <img id="brand-logo" alt="Logo" />
+        <span id="header-pill" style="font-size:22px;font-weight:800;color:var(--theme-accent);"></span>
+      </div>
+    </div>
+    <div class="pill" id="lesson-pill"></div>
+    <div class="title" id="lesson-title"></div>
+    <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
+    <div class="bottom-row">
+      <span id="sub-note" style="font-size:22px;font-weight:700;opacity:0.85;"></span>
+      <div id="cta-lottie"></div>
+    </div>
+  </div>
+
+  <script>
+    const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
+    const dur = Math.max(1.5, Number(VARS.duration || 2.5));
+    if (window.innerHeight > window.innerWidth) document.body.classList.add("portrait");
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+
+    const mode = VARS.slate_mode || "intro";
+    const num = Math.max(1, Number(VARS.lesson_number || 1));
+    const total = Math.max(num, Number(VARS.total_lessons || 1));
+
+    document.getElementById("eyebrow").textContent = VARS.course_title || "ऑनलाइन कोर्स";
+    document.getElementById("header-pill").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "";
+
+    let startPct = Math.max(4, Math.round(((num - 1) / total) * 100));
+    let endPct = Math.max(8, Math.round((num / total) * 100));
+
+    if (mode === "outro_next") {
+      document.getElementById("lesson-pill").textContent = "UP NEXT · LESSON " + (num + 1) + " OF " + total;
+      document.getElementById("lesson-title").textContent = VARS.next_lesson_title || "";
+      document.getElementById("sub-note").textContent = "पुढील धड्याकडे वाटचाल...";
+      startPct = Math.round((num / total) * 100);
+      endPct = Math.min(100, Math.round(((num + 1) / total) * 100));
+    } else if (mode === "outro_complete") {
+      document.getElementById("lesson-pill").textContent = "COURSE COMPLETE";
+      document.getElementById("lesson-title").textContent = VARS.course_title || "अभ्यासक्रम पूर्ण";
+      document.getElementById("sub-note").textContent = (VARS.brand_kit && VARS.brand_kit.cta_text) || "अभिनंदन! सर्व धडे पूर्ण झाले आहेत.";
+      startPct = 85;
+      endPct = 100;
+      const lottieEl = document.getElementById("cta-lottie");
+      const rawSrc = (VARS.brand_kit && VARS.brand_kit.cta_lottie_path) || VARS.lottie_path || "";
+      const src = rawSrc.startsWith("../../") ? "../" + rawSrc.slice(6) : rawSrc;
+      if (src && typeof window.mountSyncedLottie === "function") {
+        lottieEl.style.display = "block";
+      }
+    } else {
+      document.getElementById("lesson-pill").textContent = "LESSON " + num + " OF " + total;
+      document.getElementById("lesson-title").textContent = VARS.lesson_title || VARS.title || "";
+      document.getElementById("sub-note").textContent = "चला सुरू करूया";
+    }
+
+    const tl = gsap.timeline({ paused: true });
+    tl.from("#card", { y: 28, opacity: 0, duration: 0.45, ease: "power3.out" }, 0);
+    tl.fromTo("#prog-fill", { width: startPct + "%" }, { width: endPct + "%", duration: Math.max(0.8, dur * 0.75), ease: "power2.out" }, 0.25);
+
+    window.seekTo = function (t) { tl.seek(t, false); };
+    window.seekTo(0);
+  </script>
+</body>
+</html>

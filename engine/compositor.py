@@ -549,6 +549,51 @@ def render_ugc_clone_video(
     }
 
 
+def splice_course_slates_onto_video(
+    body_mp4: str,
+    intro_mp4: str | None,
+    outro_mp4: str | None,
+    width: int,
+    height: int,
+    out_mp4: str,
+    work_dir: str,
+    fade_sec: float = 0.25,
+) -> str:
+    """Normalize and splice intro_slate.mp4 + body_mp4 + outro_bridge.mp4 with 0.25s xfade & loudnorm."""
+    segments = [p for p in (intro_mp4, body_mp4, outro_mp4) if p and os.path.isfile(p)]
+    if len(segments) <= 1:
+        if body_mp4 != out_mp4 and os.path.isfile(body_mp4):
+            os.replace(body_mp4, out_mp4)
+        return out_mp4
+
+    from engine.doc_stitcher import _probe_duration, _probe_has_audio, build_concat_loudnorm_cmd, build_normalize_cmd
+
+    norm_segs: list[str] = []
+    durations: list[float] = []
+    for idx, seg in enumerate(segments):
+        norm_p = os.path.join(work_dir, f"course_norm_{idx}.mp4")
+        has_aud = _probe_has_audio(seg)
+        cmd = build_normalize_cmd(seg, norm_p, width=width, height=height, has_audio=has_aud)
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        norm_segs.append(norm_p)
+        durations.append(max(0.5, _probe_duration(norm_p)))
+
+    concat_list = os.path.join(work_dir, "course_concat.txt")
+    with open(concat_list, "w", encoding="utf-8") as cf:
+        for p in norm_segs:
+            cf.write(f"file '{os.path.abspath(p)}'\n")
+
+    final_cmd = build_concat_loudnorm_cmd(
+        norm_mp4s=norm_segs,
+        out_mp4=out_mp4,
+        concat_list_path=concat_list,
+        crossfade_sec=fade_sec,
+        durations=durations,
+    )
+    subprocess.run(final_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return out_mp4
+
+
 def composite_vp9_alpha_overlay(base_mp4: str, overlay_webm: str, out_mp4: str) -> str:
     """Overlay a transparent VP9 WebM onto base_mp4, explicitly decoding with libvpx-vp9."""
     cmd = [
@@ -934,6 +979,51 @@ def render_ugc_clone_video(
         "fallback_scenes": fallback_scenes,
         "total_duration": round(total_duration, 2),
     }
+
+
+def splice_course_slates_onto_video(
+    body_mp4: str,
+    intro_mp4: str | None,
+    outro_mp4: str | None,
+    width: int,
+    height: int,
+    out_mp4: str,
+    work_dir: str,
+    fade_sec: float = 0.25,
+) -> str:
+    """Normalize and splice intro_slate.mp4 + body_mp4 + outro_bridge.mp4 with 0.25s xfade & loudnorm."""
+    segments = [p for p in (intro_mp4, body_mp4, outro_mp4) if p and os.path.isfile(p)]
+    if len(segments) <= 1:
+        if body_mp4 != out_mp4 and os.path.isfile(body_mp4):
+            os.replace(body_mp4, out_mp4)
+        return out_mp4
+
+    from engine.doc_stitcher import _probe_duration, _probe_has_audio, build_concat_loudnorm_cmd, build_normalize_cmd
+
+    norm_segs: list[str] = []
+    durations: list[float] = []
+    for idx, seg in enumerate(segments):
+        norm_p = os.path.join(work_dir, f"course_norm_{idx}.mp4")
+        has_aud = _probe_has_audio(seg)
+        cmd = build_normalize_cmd(seg, norm_p, width=width, height=height, has_audio=has_aud)
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        norm_segs.append(norm_p)
+        durations.append(max(0.5, _probe_duration(norm_p)))
+
+    concat_list = os.path.join(work_dir, "course_concat.txt")
+    with open(concat_list, "w", encoding="utf-8") as cf:
+        for p in norm_segs:
+            cf.write(f"file '{os.path.abspath(p)}'\n")
+
+    final_cmd = build_concat_loudnorm_cmd(
+        norm_mp4s=norm_segs,
+        out_mp4=out_mp4,
+        concat_list_path=concat_list,
+        crossfade_sec=fade_sec,
+        durations=durations,
+    )
+    subprocess.run(final_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return out_mp4
 
 
 def render_2d_animation_video(

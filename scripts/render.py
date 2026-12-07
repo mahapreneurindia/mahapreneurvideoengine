@@ -25,7 +25,12 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from engine.brand_kit import resolve_brand_kit
-from engine.compositor import render_2d_animation_video, render_ugc_clone_video
+from engine.compositor import (
+    render_2d_animation_video,
+    render_ugc_clone_video,
+    splice_course_slates_onto_video,
+)
+from engine.course_slates import parse_course_meta, render_lesson_slates
 from engine.doc_stitcher import stitch_documentary_chapters
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
@@ -1811,6 +1816,7 @@ def main() -> None:
     )
     aspect_ratio, canvas_w, canvas_h = resolve_canvas_dimensions(raw_ar)
     brand_kit = resolve_brand_kit(payload, theme)
+    course_meta = parse_course_meta(payload)
     ugc_config = resolve_ugc_config(payload, data, script_data, brand_kit=brand_kit)
     fal_api_key = resolve_fal_api_key(payload, ugc_config=ugc_config)
     job_id = str(payload.get("job_id") or payload.get("jobId") or data.get("job_id") or "default").strip()
@@ -1822,6 +1828,7 @@ def main() -> None:
         brand_kit=brand_kit,
         aspect_ratio=aspect_ratio,
         work_dir=WORK_DIR,
+        course_meta=course_meta,
     )
     tts_model = str(
         script_data.get("tts_model") or data.get("tts_model") or payload.get("tts_model") or ""
@@ -1960,6 +1967,31 @@ def main() -> None:
 
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
+    def _finalize_with_course_slates(body_mp4_path: str) -> None:
+        if not course_meta:
+            return
+        slates = render_lesson_slates(
+            course_meta=course_meta,
+            theme=theme,
+            brand_kit=brand_kit,
+            width=canvas_w,
+            height=canvas_h,
+            work_dir=WORK_DIR,
+        )
+        if slates.get("intro_mp4") or slates.get("outro_mp4"):
+            body_tmp = os.path.join(WORK_DIR, "lesson_body_noslates.mp4")
+            os.replace(body_mp4_path, body_tmp)
+            splice_course_slates_onto_video(
+                body_mp4=body_tmp,
+                intro_mp4=slates.get("intro_mp4"),
+                outro_mp4=slates.get("outro_mp4"),
+                width=canvas_w,
+                height=canvas_h,
+                out_mp4=body_mp4_path,
+                work_dir=WORK_DIR,
+                fade_sec=0.25,
+            )
+
     bgm_enabled = bool(data.get("bgm_enabled", True))
     if render_style == "ugc_clone":
         result_ugc = render_ugc_clone_video(
@@ -1979,6 +2011,7 @@ def main() -> None:
             brand_kit=brand_kit,
             pacing_preset=pacing_preset,
         )
+        _finalize_with_course_slates(args.output)
         print(f"Final ugc_clone video saved to {args.output}: {result_ugc}")
         return
 
@@ -1998,6 +2031,7 @@ def main() -> None:
             render_style=render_style,
             pacing_preset=pacing_preset,
         )
+        _finalize_with_course_slates(args.output)
         print(f"Final {render_style} video saved to {args.output}: {result_2d}")
         return
 
@@ -2064,6 +2098,7 @@ def main() -> None:
             out_mp4=args.output,
             fade_sec=0.35,
         )
+        _finalize_with_course_slates(args.output)
         print(f"Final broadcast video saved to {args.output}")
         return
 
@@ -2088,6 +2123,7 @@ def main() -> None:
         canvas_w=canvas_w,
         canvas_h=canvas_h,
     )
+    _finalize_with_course_slates(args.output)
     print(f"Final continuous 2D explainer video saved to {args.output}")
 
 

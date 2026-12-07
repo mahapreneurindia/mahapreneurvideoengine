@@ -22,10 +22,14 @@ def build_cover_variables(
     brand_kit: dict[str, Any],
     cover_mode: str,
     character: str = "advisor",
+    course_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build --variables-file JSON for motion_engine/compositions/thumbnail_cover.html."""
     is_reel = cover_mode == "reel_cover"
     w, h = (1080, 1920) if is_reel else (1280, 720)
+    lesson_badge = ""
+    if isinstance(course_meta, dict) and course_meta.get("lesson_number"):
+        lesson_badge = f"LESSON {course_meta['lesson_number']}/{course_meta.get('total_lessons') or course_meta['lesson_number']}"
     return {
         "cover_mode": cover_mode,
         "width": w,
@@ -33,6 +37,7 @@ def build_cover_variables(
         "duration": 1.0,
         "title": (title or "उद्योग व अनुदान मार्गदर्शन").strip()[:80],
         "highlight_stat": (highlight_stat or "35% अनुदान").strip()[:32],
+        "lesson_badge": lesson_badge,
         "character": character,
         "header_pill": brand_kit.get("brand_name") or theme.get("header_pill") or "शासकीय योजना",
         "brand_kit": brand_kit,
@@ -95,6 +100,12 @@ def _render_cover_pillow_fallback(
 
     draw.rounded_rectangle(badge_box, radius=24, fill=(*accent, 255))
 
+    lesson_badge = str(variables.get("lesson_badge") or "").strip()
+    if lesson_badge:
+        lb_box = [w - 280, h - 96, w - 64, h - 44]
+        draw.rounded_rectangle(lb_box, radius=16, fill=(11, 31, 58, 235), outline=(*accent, 230), width=3)
+        draw.text((lb_box[0] + 22, lb_box[1] + 14), lesson_badge, fill=(255, 255, 255, 255))
+
     # Composite tenant logo if available
     logo_path = (variables.get("brand_kit") or {}).get("logo_path") or ""
     if logo_path and os.path.isfile(logo_path):
@@ -121,10 +132,13 @@ def generate_cover_png(
     out_png: str,
     work_dir: str,
     character: str = "advisor",
+    course_meta: dict[str, Any] | None = None,
 ) -> str:
     """Render a 1-frame cover PNG via HyperFrames or Pillow fallback."""
     os.makedirs(work_dir, exist_ok=True)
-    variables = build_cover_variables(title, highlight_stat, theme, brand_kit, cover_mode, character=character)
+    variables = build_cover_variables(
+        title, highlight_stat, theme, brand_kit, cover_mode, character=character, course_meta=course_meta
+    )
     vars_path = Path(work_dir) / f"vars_{cover_mode}.json"
     vars_path.write_text(json.dumps(variables, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -176,6 +190,7 @@ def generate_job_covers(
     brand_kit: dict[str, Any],
     aspect_ratio: str,
     work_dir: str,
+    course_meta: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Generate cover_9x16.png and/or thumbnail_16x9.png based on aspect_ratio or generate_covers."""
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
@@ -203,6 +218,7 @@ def generate_job_covers(
             cover_mode="reel_cover",
             out_png=reel_png,
             work_dir=work_dir,
+            course_meta=course_meta,
         )
         result["reel_cover_path"] = reel_png
 
@@ -216,6 +232,7 @@ def generate_job_covers(
             cover_mode="youtube_thumbnail",
             out_png=yt_png,
             work_dir=work_dir,
+            course_meta=course_meta,
         )
         result["thumbnail_path"] = yt_png
 

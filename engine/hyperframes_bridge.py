@@ -28,6 +28,7 @@ COMPOSITION_2D_REGISTRY: dict[str, Path] = {
     "cta_endcard": REPO_ROOT / "motion_engine" / "compositions" / "cta_endcard.html",
     "thumbnail_cover": REPO_ROOT / "motion_engine" / "compositions" / "thumbnail_cover.html",
     "ugc_hud_overlay": REPO_ROOT / "motion_engine" / "compositions" / "ugc_hud_overlay.html",
+    "course_slate": REPO_ROOT / "motion_engine" / "compositions" / "course_slate.html",
 }
 
 
