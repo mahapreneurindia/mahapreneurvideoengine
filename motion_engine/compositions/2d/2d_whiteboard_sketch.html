@@ -7,6 +7,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
   <script src="../../assets/svg/props.js"></script>
+  <script src="../../assets/js/caption_overlay.js"></script>
+  <script src="../../node_modules/lottie-web/build/player/lottie.min.js"></script>
+  <script src="../../lib/lottiePlayer.js"></script>
   <style>
     :root { --theme-accent: #F59E0B; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -60,12 +63,32 @@
 
     if (window.innerHeight > window.innerWidth) document.body.classList.add("portrait");
     if (VARS.theme_accent) document.documentElement.style.setProperty("--theme-accent", VARS.theme_accent);
-    document.getElementById("brand").textContent = VARS.brand_name || VARS.header_pill || "Mahapreneur";
+    if (window.MahapreneurCaptions) {
+      window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+    }
+    document.getElementById("brand").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.brand_name || VARS.header_pill || "Mahapreneur";
     document.getElementById("title").textContent = VARS.heading || VARS.scene || "";
-    document.getElementById("sketch").innerHTML = window.MahapreneurProps.getPropSVG(VARS.prop || "document");
+    const sketchMount = document.getElementById("sketch");
+    const fallbackSketch = () => {
+      sketchMount.innerHTML = window.MahapreneurProps.getPropSVG(VARS.prop || "document");
+    };
 
     const bulletsEl = document.getElementById("bullets");
     const tl = gsap.timeline({ paused: true });
+    if (VARS.lottie_path && typeof window.mountSyncedLottie === "function") {
+      window.mountSyncedLottie({
+        container: sketchMount,
+        src: VARS.lottie_path,
+        timeline: tl,
+        startTime: 0.15,
+        duration: Math.max(1.5, dur - 0.15),
+        loop: VARS.lottie_loop !== false,
+        accentColor: VARS.accent || (VARS.brand_kit && VARS.brand_kit.accent_hex),
+        onFallback: fallbackSketch,
+      });
+    } else {
+      fallbackSketch();
+    }
     items.forEach((txt, idx) => {
       const row = document.createElement("div");
       row.className = "bullet";
@@ -81,11 +104,15 @@
 
     window.seekTo = function (t) {
       tl.seek(t, false);
-      let capText = "";
-      for (const c of captions) {
-        if (t >= c.start && t < c.end) { capText = c.text; break; }
+      if (window.MahapreneurCaptions && Array.isArray(VARS.caption_phrases) && VARS.caption_phrases.length) {
+        window.MahapreneurCaptions.renderCaptionAt(document.getElementById("caption"), VARS, t);
+      } else {
+        let capText = "";
+        for (const c of captions) {
+          if (t >= c.start && t < c.end) { capText = c.text; break; }
+        }
+        document.getElementById("caption").textContent = capText;
       }
-      document.getElementById("caption").textContent = capText;
     };
     window.seekTo(0);
   </script>

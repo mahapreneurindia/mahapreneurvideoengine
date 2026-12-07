@@ -1,3 +1,7 @@
 .env
 __pycache__/
 *.pyc
+
+motion_engine/node_modules/
+motion_engine/assets/lottie/remote_cache/
+motion_engine/assets/brand/

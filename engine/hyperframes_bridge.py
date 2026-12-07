@@ -18,6 +18,9 @@ COMPOSITION_2D_REGISTRY: dict[str, Path] = {
     "2d_whiteboard_sketch": COMPOSITIONS_2D_DIR / "2d_whiteboard_sketch.html",
     "2d_parallax_story": COMPOSITIONS_2D_DIR / "2d_parallax_story.html",
     "2d_data_chart": COMPOSITIONS_2D_DIR / "2d_data_chart.html",
+    "2d_lottie_spotlight": COMPOSITIONS_2D_DIR / "2d_lottie_spotlight.html",
+    "stat_counter_roll": REPO_ROOT / "motion_engine" / "compositions" / "stat_counter_roll.html",
+    "cta_endcard": REPO_ROOT / "motion_engine" / "compositions" / "cta_endcard.html",
     "thumbnail_cover": REPO_ROOT / "motion_engine" / "compositions" / "thumbnail_cover.html",
 }
 
@@ -59,6 +62,9 @@ def build_scene_variables(
         "header_pill": str(theme.get("header_pill") or "माहिती अपडेट"),
         "character": str(shot.get("character") or "advisor"),
         "prop": str(shot.get("prop") or "document"),
+        "lottie_path": str(shot.get("lottie_path") or ""),
+        "lottie_key": str(shot.get("lottie_key") or ""),
+        "lottie_loop": bool(shot.get("lottie_loop", True)),
         "steps": list(shot.get("steps") or []),
         "highlight_stat": str(shot.get("highlight_stat") or "").strip(),
         "cta_text": str(shot.get("cta_text") or "अधिक माहितीसाठी फॉलो करा").strip(),

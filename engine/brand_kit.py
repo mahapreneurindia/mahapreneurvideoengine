@@ -10,6 +10,8 @@ from typing import Any
 
 import requests
 
+from engine.lottie_resolver import resolve_brand_lottie_urls
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BRAND_CACHE_DIR = REPO_ROOT / "motion_engine" / "assets" / "brand"
 MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB cap (well under HyperFrames 16 MB limit)
@@ -112,7 +114,7 @@ def resolve_brand_kit(
     logo_url = str(raw_kit.get("logo_url") or raw_kit.get("logoUrl") or "").strip()
     logo_path = _download_logo_once(logo_url, cache_dir or BRAND_CACHE_DIR) if logo_url else ""
 
-    return {
+    kit = {
         "brand_name": str(
             raw_kit.get("brand_name")
             or raw_kit.get("enterprise_name")
@@ -126,4 +128,9 @@ def resolve_brand_kit(
         "social_handle": str(raw_kit.get("social_handle") or raw_kit.get("handle") or "").strip(),
         "cta_text": str(raw_kit.get("cta_text") or "").strip(),
         "disclaimer": str(raw_kit.get("disclaimer") or "").strip(),
+        "intro_lottie_url": str(raw_kit.get("intro_lottie_url") or "").strip(),
+        "cta_lottie_url": str(raw_kit.get("cta_lottie_url") or "").strip(),
     }
+    job_id = str((payload.get("job_id") or payload.get("jobId") or "default") if isinstance(payload, dict) else "default")
+    kit.update(resolve_brand_lottie_urls(kit, job_id=job_id))
+    return kit

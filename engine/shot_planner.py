@@ -2,6 +2,8 @@
 
 import re
 
+from engine.lottie_resolver import resolve_lottie_asset
+
 _NUMBER_STAT_RE = re.compile(
     r"(₹\s*[\d,.\u0966-\u096F]+|[\d,.\u0966-\u096F]+\s*(?:%|टक्के|लाख|कोटी))",
     re.IGNORECASE,
@@ -206,7 +208,7 @@ def extract_steps_from_scene(scene: dict) -> list[str]:
     return concise
 
 
-def plan_2d_shots(chapters: list[dict], theme_name: str) -> list[dict]:
+def plan_2d_shots(chapters: list[dict], theme_name: str, job_id: str = "default") -> list[dict]:
     """Route chapters dynamically across 2D vector shot archetypes without repeating adjacent types."""
     n = len(chapters)
     planned: list[dict] = []
@@ -218,8 +220,13 @@ def plan_2d_shots(chapters: list[dict], theme_name: str) -> list[dict]:
         combined = f"{heading} {narration}"
         steps = extract_steps_from_scene(ch)
         chart_data = extract_chart_data(ch)
+        explicit_lottie = str(ch.get("lottie_asset") or "").strip()
 
-        if idx == 0:
+        if explicit_lottie and not ch.get("shot_type"):
+            shot_type = "2d_lottie_spotlight"
+        elif ch.get("shot_type"):
+            shot_type = str(ch["shot_type"]).strip()
+        elif idx == 0:
             shot_type = "2d_character_presenter"
         elif idx == n - 1 and n > 1:
             shot_type = "cta_endcard"
@@ -247,6 +254,8 @@ def plan_2d_shots(chapters: list[dict], theme_name: str) -> list[dict]:
 
         character = str(ch.get("character") or select_character(combined, theme_name))
         prop = str(ch.get("prop") or select_prop(combined, theme_name))
+        lottie_req = explicit_lottie or ("subscribe_cta" if shot_type == "cta_endcard" else "")
+        lottie_info = resolve_lottie_asset(lottie_asset=lottie_req or None, prop=prop, job_id=job_id)
 
         planned.append(
             {
@@ -257,6 +266,9 @@ def plan_2d_shots(chapters: list[dict], theme_name: str) -> list[dict]:
                 "shot_type": shot_type,
                 "character": character,
                 "prop": prop,
+                "lottie_path": lottie_info.get("lottie_path", ""),
+                "lottie_key": lottie_info.get("lottie_key", ""),
+                "lottie_loop": bool(ch.get("lottie_loop", True)),
                 "chart_data": chart_data,
                 "steps": steps if steps else [heading],
             }

@@ -9,6 +9,8 @@
   <script src="../../assets/svg/characters.js"></script>
   <script src="../../assets/svg/props.js"></script>
   <script src="../../assets/js/caption_overlay.js"></script>
+  <script src="../../node_modules/lottie-web/build/player/lottie.min.js"></script>
+  <script src="../../lib/lottiePlayer.js"></script>
   <style>
     :root {
       --theme-primary: #0B1F3A;
@@ -97,9 +99,26 @@
     }
 
     document.getElementById("char-mount").innerHTML = window.MahapreneurCharacters.getCharacterSVG(VARS.character || "advisor");
-    document.getElementById("prop-mount").innerHTML = window.MahapreneurProps.getPropSVG(VARS.prop || "document");
+    const propMount = document.getElementById("prop-mount");
+    const fallbackProp = () => {
+      propMount.innerHTML = window.MahapreneurProps.getPropSVG(VARS.prop || "document");
+    };
 
     const tl = gsap.timeline({ paused: true });
+    if (VARS.lottie_path && typeof window.mountSyncedLottie === "function") {
+      window.mountSyncedLottie({
+        container: propMount,
+        src: VARS.lottie_path,
+        timeline: tl,
+        startTime: 0.1,
+        duration: Math.max(1.5, dur - 0.1),
+        loop: VARS.lottie_loop !== false,
+        accentColor: VARS.accent || (VARS.brand_kit && VARS.brand_kit.accent_hex),
+        onFallback: fallbackProp,
+      });
+    } else {
+      fallbackProp();
+    }
     tl.from("#card", { y: 40, opacity: 0, duration: 0.5, ease: "power3.out" }, 0);
     tl.from("#char-root", { y: 50, opacity: 0, duration: 0.5, ease: "back.out(1.4)" }, 0.05);
     tl.to("#prop-mount", { y: -14, repeat: -1, yoyo: true, duration: 1.6, ease: "sine.inOut" }, 0);

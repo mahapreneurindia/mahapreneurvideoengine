@@ -1,0 +1,9 @@
+{
+  "rupee_growth": "rupee_growth.json",
+  "approval_stamp": "approval_stamp.json",
+  "document_scan": "document_scan.json",
+  "bank_building": "bank_building.json",
+  "agri_sprout": "agri_sprout.json",
+  "alert_pulse": "alert_pulse.json",
+  "subscribe_cta": "subscribe_cta.json"
+}

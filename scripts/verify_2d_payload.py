@@ -20,6 +20,7 @@ from engine.hyperframes_bridge import (
     build_scene_variables,
     render_hyperframes_scene,
 )
+from engine.lottie_resolver import load_lottie_manifest, resolve_lottie_asset
 from engine.shot_planner import plan_2d_shots, resolve_render_style, resolve_render_style_and_theme
 from engine.thumbnail_generator import generate_job_covers
 from engine.tts_sarvam import resolve_tts_model_and_speaker
@@ -57,6 +58,11 @@ def main() -> None:
                 {
                     "title": "शेतकरी व ग्रामीण उद्योग",
                     "narration": "ग्रामीण भागातील कृषी आणि दुग्ध व्यवसाय प्रकल्पांना विशेष प्राधान्य दिले जाते.",
+                },
+                {
+                    "title": "मंजूरी प्रमाणपत्र",
+                    "narration": "अर्ज मंजूर झाल्यावर डिजिटल प्रमाणपत्र त्वरित मिळते.",
+                    "lottie_asset": "approval_stamp",
                 },
                 {
                     "title": "आजच अर्ज करा",
@@ -176,9 +182,20 @@ def main() -> None:
         )
         assert os.path.isfile(covers["reel_cover_path"]) and os.path.isfile(covers["thumbnail_path"])
 
+    # 5. Verify Lottie manifest, resolver fallback on invalid URLs, and 2d_lottie_spotlight
+    manifest = load_lottie_manifest()
+    assert len(manifest) >= 7 and "approval_stamp" in manifest
+    res_manifest = resolve_lottie_asset("approval_stamp")
+    assert res_manifest["is_explicit"] and res_manifest["lottie_path"].endswith("approval_stamp.json")
+    res_prop = resolve_lottie_asset(None, prop="bank")
+    assert not res_prop["is_explicit"] and res_prop["lottie_path"].endswith("bank_building.json")
+    res_bad = resolve_lottie_asset("http://insecure.example.com/bad.exe", prop="rupee")
+    assert res_bad["lottie_path"].endswith("rupee_growth.json")
+    assert any(s["shot_type"] == "2d_lottie_spotlight" and s.get("lottie_path") for s in shots)
+
     print(
-        f"verify_2d_payload PASSED: {len(shots)} shots planned (incl. 2d_data_chart), "
-        f"6 HTML compositions + SVG/JS kits verified, brand_kit + word_aligner + covers verified."
+        f"verify_2d_payload PASSED: {len(shots)} shots planned (incl. 2d_data_chart & 2d_lottie_spotlight), "
+        f"{len(COMPOSITION_2D_REGISTRY)} HTML compositions + Lottie manifest ({len(manifest)} keys) verified."
     )
 
 

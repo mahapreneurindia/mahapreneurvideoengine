@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stat Counter Roll</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="../assets/svg/props.js"></script>
+  <script src="../assets/js/caption_overlay.js"></script>
+  <script src="../node_modules/lottie-web/build/player/lottie.min.js"></script>
+  <script src="../lib/lottiePlayer.js"></script>
+  <style>
+    :root { --theme-primary: #0B1F3A; --theme-accent: #F59E0B; --theme-text: #FFFFFF; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      font-family: 'Noto Sans Devanagari', sans-serif;
+      background: radial-gradient(circle at 50% 30%, #153461 0%, var(--theme-primary) 75%);
+      color: var(--theme-text);
+      display: flex; flex-direction: column; justify-content: space-between; padding: 5%;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    #brand-logo { display: none; height: 42px; width: auto; border-radius: 8px; }
+    .pill {
+      padding: 10px 22px; border-radius: 999px; border: 2px solid var(--theme-accent);
+      color: var(--theme-accent); font-weight: 800; font-size: 22px;
+    }
+    .hero {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+      text-align: center;
+    }
+    .lottie-badge { width: 160px; height: 160px; }
+    .stat-value {
+      font-size: 92px; font-weight: 800; color: var(--theme-accent);
+      text-shadow: 0 10px 32px rgba(245,158,11,0.35);
+    }
+    .headline { font-size: 40px; font-weight: 700; max-width: 85%; line-height: 1.3; }
+    .caption-box {
+      padding: 18px 24px; border-radius: 18px; background: rgba(0,0,0,0.68);
+      text-align: center; font-size: 30px; font-weight: 700; min-height: 76px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <img id="brand-logo" alt="Logo" />
+      <span class="pill" id="header-pill">मुख्य आकडा</span>
+    </div>
+    <span id="brand-handle" style="display:none;font-size:20px;font-weight:700;"></span>
+  </div>
+  <div class="hero">
+    <div class="lottie-badge" id="lottie-slot"></div>
+    <div class="stat-value" id="stat-val"></div>
+    <div class="headline" id="headline"></div>
+  </div>
+  <div>
+    <div class="caption-box" id="caption"></div>
+    <div id="brand-disclaimer" style="display:none;font-size:15px;opacity:0.75;margin-top:8px;"></div>
+  </div>
+  <script>
+    const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
+    const dur = Math.max(2, Number(VARS.duration || 5));
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+    document.getElementById("header-pill").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "मुख्य माहिती";
+    document.getElementById("stat-val").textContent = VARS.highlight_stat || "35% अनुदान";
+    document.getElementById("headline").textContent = VARS.title || VARS.scene || "";
+
+    const slot = document.getElementById("lottie-slot");
+    const fallback = () => { slot.innerHTML = window.MahapreneurProps.getPropSVG(VARS.prop || "rupee"); };
+    const tl = gsap.timeline({ paused: true });
+    tl.from("#stat-val", { scale: 0.65, opacity: 0, duration: 0.65, ease: "back.out(1.6)" }, 0.15);
+    tl.from("#headline", { y: 24, opacity: 0, duration: 0.5, ease: "power2.out" }, 0.35);
+
+    const src = VARS.lottie_path ? (VARS.lottie_path.startsWith("../../") ? "../" + VARS.lottie_path.slice(6) : VARS.lottie_path) : "";
+    if (src && typeof window.mountSyncedLottie === "function") {
+      window.mountSyncedLottie({
+        container: slot, src: src, timeline: tl, startTime: 0.15,
+        duration: Math.max(1.5, dur - 0.15), loop: VARS.lottie_loop !== false,
+        accentColor: VARS.accent, onFallback: fallback
+      });
+    } else {
+      fallback();
+    }
+
+    window.seekTo = function (t) {
+      tl.seek(t, false);
+      if (window.MahapreneurCaptions) window.MahapreneurCaptions.renderCaptionAt(document.getElementById("caption"), VARS, t);
+    };
+    window.seekTo(0);
+  </script>
+</body>
+</html>
