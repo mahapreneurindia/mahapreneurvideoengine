@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Whiteboard Sketch</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="../../assets/svg/props.js"></script>
+  <style>
+    :root { --theme-accent: #F59E0B; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      font-family: 'Noto Sans Devanagari', sans-serif;
+      background: radial-gradient(circle at 50% 50%, #FFFDF8 60%, #EFEAE0 100%);
+      color: #111827;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .progress-track { position: fixed; top: 0; left: 0; width: 100%; height: 6px; background: rgba(17,24,39,0.12); }
+    .progress-fill { height: 100%; width: 0%; background: var(--theme-accent); }
+    .header { padding: 36px 56px 0; display: flex; justify-content: space-between; align-items: center; }
+    .brand-pill { padding: 10px 22px; border-radius: 999px; background: #111827; color: #FFF; font-size: 22px; font-weight: 700; }
+    .board {
+      flex: 1; margin: 24px 64px; padding: 36px 44px; border-radius: 28px;
+      background: #FFFFFF; border: 3px solid #1F2937;
+      box-shadow: 0 24px 54px rgba(15,23,42,0.14);
+      display: grid; grid-template-columns: 1.4fr 0.7fr; gap: 32px; align-items: center;
+    }
+    body.portrait .board { grid-template-columns: 1fr; margin: 20px 44px; }
+    .board-title { font-size: 40px; font-weight: 800; border-bottom: 4px solid var(--theme-accent); padding-bottom: 12px; margin-bottom: 24px; }
+    .bullet { display: flex; align-items: center; gap: 16px; font-size: 28px; font-weight: 700; margin-bottom: 18px; }
+    .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--theme-accent); flex-shrink: 0; }
+    .highlight-sweep { background: linear-gradient(90deg, rgba(250,204,21,0.55), rgba(250,204,21,0.35)); padding: 2px 8px; border-radius: 6px; }
+    .sketch-box { display: flex; justify-content: center; align-items: center; padding: 24px; border: 2.5px dashed #94A3B8; border-radius: 22px; height: 260px; }
+    .caption-bar {
+      margin: 0 auto 48px; max-width: 82%; padding: 16px 32px; border-radius: 18px;
+      background: rgba(15, 23, 42, 0.92); color: #F8FAFC; font-size: 30px; font-weight: 700; text-align: center;
+    }
+    body.portrait .caption-bar { margin-bottom: 240px; }
+  </style>
+</head>
+<body>
+  <div class="progress-track"><div class="progress-fill" id="prog"></div></div>
+  <div class="header"><div class="brand-pill" id="brand">Mahapreneur</div></div>
+  <div class="board">
+    <div>
+      <div class="board-title" id="title"></div>
+      <div id="bullets"></div>
+    </div>
+    <div class="sketch-box" id="sketch"></div>
+  </div>
+  <div class="caption-bar" id="caption"></div>
+
+  <script>
+    const VARS = window.__HYPERFRAMES_VARS__ || {};
+    const dur = Math.max(1, Number(VARS.duration || 5));
+    const items = (Array.isArray(VARS.steps) ? VARS.steps : []).slice(0, 4);
+    const captions = Array.isArray(VARS.captions) ? VARS.captions : [];
+
+    if (window.innerHeight > window.innerWidth) document.body.classList.add("portrait");
+    if (VARS.theme_accent) document.documentElement.style.setProperty("--theme-accent", VARS.theme_accent);
+    document.getElementById("brand").textContent = VARS.brand_name || VARS.header_pill || "Mahapreneur";
+    document.getElementById("title").textContent = VARS.heading || VARS.scene || "";
+    document.getElementById("sketch").innerHTML = window.MahapreneurProps.getPropSVG(VARS.prop || "document");
+
+    const bulletsEl = document.getElementById("bullets");
+    const tl = gsap.timeline({ paused: true });
+    items.forEach((txt, idx) => {
+      const row = document.createElement("div");
+      row.className = "bullet";
+      const safeTxt = String(txt).replace(/(₹\s*[\d,.\u0966-\u096F]+|[\d,.\u0966-\u096F]+\s*(?:%|टक्के|लाख|कोटी))/g, '<span class="highlight-sweep">$1</span>');
+      row.innerHTML = `<div class="dot"></div><div>${safeTxt}</div>`;
+      bulletsEl.appendChild(row);
+      const tStart = idx * (Math.min(3.2, dur * 0.7) / Math.max(1, items.length));
+      tl.from(row, { x: -24, opacity: 0, duration: 0.35, ease: "power2.out" }, tStart);
+    });
+
+    tl.from("#sketch svg", { scale: 0.85, opacity: 0, duration: 0.5, ease: "back.out(1.4)" }, 0.1);
+    tl.to("#prog", { width: (Number(VARS.progress_end || 1) * 100) + "%", duration: dur, ease: "none" }, 0);
+
+    window.seekTo = function (t) {
+      tl.seek(t, false);
+      let capText = "";
+      for (const c of captions) {
+        if (t >= c.start && t < c.end) { capText = c.text; break; }
+      }
+      document.getElementById("caption").textContent = capText;
+    };
+    window.seekTo(0);
+  </script>
+</body>
+</html>

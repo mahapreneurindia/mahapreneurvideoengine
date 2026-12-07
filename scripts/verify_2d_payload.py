@@ -1,0 +1,122 @@
+"""Offline verification script for 2D Explainer Animation shot planning and --variables-file JSON."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+for p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from engine.hyperframes_bridge import (
+    COMPOSITION_2D_REGISTRY,
+    build_scene_variables,
+    render_hyperframes_scene,
+)
+from engine.shot_planner import plan_2d_shots, resolve_render_style
+from themes import THEMES
+
+
+def main() -> None:
+    sample_payload = {
+        "job_id": "verify-2d-001",
+        "render_style": "2d_animation",
+        "theme": "govt_scheme",
+        "aspect_ratio": "9:16",
+        "script": {
+            "title": "मुख्यमंत्री रोजगार निर्मिती कार्यक्रम (CMEGP)",
+            "scenes": [
+                {
+                    "title": "योजनेची ओळख",
+                    "narration": "महाराष्ट्रातील तरुणांसाठी ३५ टक्के अनुदानासह ५० लाखांपर्यंत व्यवसाय कर्ज उपलब्ध आहे.",
+                    "highlight_stat": "35% अनुदान",
+                },
+                {
+                    "title": "अर्ज प्रक्रिया",
+                    "narration": "पायरी १: पोर्टलवर नोंदणी करा. पायरी २: प्रकल्प अहवाल अपलोड करा. पायरी ३: बँक मंजुरी मिळवा.",
+                    "steps": ["पोर्टलवर नोंदणी", "प्रकल्प अहवाल अपलोड", "बँक मंजुरी"],
+                },
+                {
+                    "title": "आवश्यक कागदपत्रे",
+                    "narration": "आधार कार्ड, पॅन कार्ड, वय दाखला आणि प्रकल्प अहवाल ही कागदपत्रे तयार ठेवा.",
+                },
+                {
+                    "title": "शेतकरी व ग्रामीण उद्योग",
+                    "narration": "ग्रामीण भागातील कृषी आणि दुग्ध व्यवसाय प्रकल्पांना विशेष प्राधान्य दिले जाते.",
+                },
+                {
+                    "title": "आजच अर्ज करा",
+                    "narration": "अधिक माहितीसाठी आमच्या पेजला फॉलो करा आणि लिंकवर क्लिक करा.",
+                },
+            ],
+        },
+    }
+
+    # 1. Verify render_style resolution
+    assert resolve_render_style(sample_payload, sample_payload, sample_payload["script"]) == "2d_animation"
+    assert resolve_render_style({"theme": "2d_explainer"}, {}, {}) == "2d_animation"
+    assert resolve_render_style({}, {}, {}) == "hybrid"
+
+    # 2. Verify all 2D compositions and SVG asset kits exist
+    for shot_type, html_path in COMPOSITION_2D_REGISTRY.items():
+        assert html_path.exists(), f"Missing 2D composition HTML: {shot_type} -> {html_path}"
+
+    chars_js = REPO_ROOT / "motion_engine" / "assets" / "svg" / "characters.js"
+    props_js = REPO_ROOT / "motion_engine" / "assets" / "svg" / "props.js"
+    assert chars_js.exists() and props_js.exists(), "Missing SVG asset kit JS files"
+
+    # 3. Plan shots and verify --variables-file output for 9:16 and 16:9
+    scenes = sample_payload["script"]["scenes"]
+    theme = THEMES["govt_scheme"]
+    shots = plan_2d_shots(scenes, "govt_scheme")
+    assert len(shots) == len(scenes), f"Expected {len(scenes)} shots, got {len(shots)}"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for ar_label, (w, h) in [("9:16", (1080, 1920)), ("16:9", (1920, 1080))]:
+            ar_dir = os.path.join(tmpdir, ar_label.replace(":", "x"))
+            for shot in shots:
+                vars_dict = build_scene_variables(
+                    shot=shot,
+                    theme=theme,
+                    duration=5.5,
+                    width=w,
+                    height=h,
+                    mouth_cues=[0, 1, 2, 1, 0],
+                    lip_sync_fps=15,
+                )
+                assert vars_dict["aspect_ratio"] == ar_label
+                assert vars_dict["character"] in ("advisor", "farmer", "entrepreneur", "officer")
+                assert vars_dict["prop"] in (
+                    "rupee", "document", "bank", "farm", "dairy", "poultry", "shield", "chart", "megaphone"
+                )
+                assert vars_dict["bg_top"].startswith("#")
+                assert len(vars_dict["mouth_cues"]) == 5
+
+                _mp4, vars_json_path = render_hyperframes_scene(
+                    shot=shot,
+                    theme=theme,
+                    duration=5.5,
+                    width=w,
+                    height=h,
+                    out_mp4=os.path.join(ar_dir, f"scene_{shot['index']:02d}.mp4"),
+                    work_dir=ar_dir,
+                    mouth_cues=[0, 1, 2, 1, 0],
+                )
+                assert os.path.exists(vars_json_path), f"Missing variables JSON: {vars_json_path}"
+                loaded = json.loads(Path(vars_json_path).read_text(encoding="utf-8"))
+                assert loaded["shot_type"] == shot["shot_type"]
+
+    print(
+        f"verify_2d_payload PASSED: {len(shots)} shots planned, "
+        f"4 HTML compositions + SVG kits verified, 9:16 & 16:9 variables-file JSON generated."
+    )
+
+
+if __name__ == "__main__":
+    main()

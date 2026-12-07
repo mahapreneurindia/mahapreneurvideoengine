@@ -1,0 +1,101 @@
+"""Audio mastering + procedural pop/whoosh micro-SFX mixing for 2D animation mode."""
+
+import os
+import subprocess
+import sys
+import wave
+
+import numpy as np
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+from audio_mixer import master_broadcast_audio
+from make_sfx import ensure_sfx_assets
+
+
+def generate_pop_sfx(output_path: str, duration: float = 0.14, sample_rate: int = 44100) -> str:
+    """Synthesize a crisp UI pop.wav for 2D flowchart node reveals."""
+    n = int(round(duration * sample_rate))
+    t = np.linspace(0.0, duration, n, endpoint=False)
+    freq = 320.0 + 420.0 * np.exp(-t * 35.0)
+    phase = 2.0 * np.pi * np.cumsum(freq) / sample_rate
+    samples = 0.70 * np.sin(phase) * np.exp(-t * 28.0) * np.minimum(1.0, t / 0.004)
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
+    with wave.open(output_path, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return output_path
+
+
+def mix_2d_audio_with_micro_sfx(
+    narration_wav: str,
+    planned_shots: list[dict],
+    theme_name: str,
+    total_duration: float,
+    work_dir: str,
+    out_wav: str,
+    bgm_enabled: bool = True,
+) -> str:
+    """Mix pop.wav on flowchart node reveals, whoosh.wav on transitions, plus loudnorm & BGM."""
+    whoosh_path, _ = ensure_sfx_assets(work_dir)
+    pop_path = os.path.join(work_dir, "pop.wav")
+    generate_pop_sfx(pop_path)
+
+    sfx_events: list[tuple[str, float, float]] = []
+    for idx, shot in enumerate(planned_shots):
+        start_s = float(shot.get("start_sec") or 0.0)
+        end_s = float(shot.get("end_sec") or start_s + 3.0)
+        dur = max(0.5, end_s - start_s)
+
+        if shot.get("shot_type") == "2d_process_flowchart":
+            steps = shot.get("steps") or []
+            n_steps = min(5, max(1, len(steps)))
+            for s_idx in range(n_steps):
+                t_pop = start_s + 0.35 + (s_idx / max(1, n_steps)) * min(3.2, dur * 0.7)
+                sfx_events.append((pop_path, t_pop, 0.16))
+
+        if idx < len(planned_shots) - 1:
+            sfx_events.append((whoosh_path, max(0.0, end_s - 0.35), 0.18))
+
+    if not sfx_events:
+        return master_broadcast_audio(
+            narration_wav, theme_name, total_duration, out_wav, bgm_enabled=bgm_enabled
+        )
+
+    sfx_mixed = os.path.join(work_dir, "narration_plus_2d_sfx.wav")
+    cmd: list[str] = ["ffmpeg", "-i", narration_wav]
+    filters: list[str] = ["[0:a]aresample=44100[voice]"]
+    mix_inputs: list[str] = ["[voice]"]
+
+    # Cap to 24 SFX inputs to keep filtergraph fast
+    for idx, (path, t_sec, vol) in enumerate(sfx_events[:24], start=1):
+        cmd.extend(["-i", path])
+        delay_ms = max(0, int(round(t_sec * 1000.0)))
+        filters.append(f"[{idx}:a]aresample=44100,adelay={delay_ms}|{delay_ms},volume={vol:.2f}[s{idx}]")
+        mix_inputs.append(f"[s{idx}]")
+
+    filters.append(
+        f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=0:normalize=0[outa]"
+    )
+    cmd.extend(
+        [
+            "-filter_complex", ";".join(filters),
+            "-map", "[outa]",
+            "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", "-y", sfx_mixed,
+        ]
+    )
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        src_for_master = sfx_mixed
+    except subprocess.CalledProcessError:
+        src_for_master = narration_wav
+
+    return master_broadcast_audio(
+        src_for_master, theme_name, total_duration, out_wav, bgm_enabled=bgm_enabled
+    )

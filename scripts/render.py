@@ -18,8 +18,14 @@ except ImportError:
     hb = None
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(SCRIPT_DIR)
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
+
+from engine.compositor import render_2d_animation_video
+from engine.shot_planner import resolve_render_style
 
 from audio_mixer import master_broadcast_audio
 from data_cards import (
@@ -1695,6 +1701,7 @@ def main() -> None:
     data, script_data, chapters, video_title = extract_chapters(payload)
     apply_chapter_enhancements(chapters, data, script_data)
     theme_name, theme = resolve_theme(data, script_data, chapters, video_title=video_title)
+    render_style = resolve_render_style(payload, data, script_data)
     raw_ar = (
         args.aspect_ratio
         or script_data.get("aspect_ratio")
@@ -1714,8 +1721,8 @@ def main() -> None:
     default_part = script_data.get("part_number") or data.get("part_number")
     print(f"Normalized data keys: {list(data.keys())}")
     print(
-        f"Using theme: {theme_name} | Style: {style_name or 'default'} | Aspect ratio: {aspect_ratio} ({canvas_w}x{canvas_h}) "
-        f"| Total parsed chapters: {len(chapters)}"
+        f"Using theme: {theme_name} | Style: {style_name or 'default'} | Render style: {render_style} "
+        f"| Aspect ratio: {aspect_ratio} ({canvas_w}x{canvas_h}) | Total parsed chapters: {len(chapters)}"
     )
 
     # 1. Synthesize all chapter audio tracks and build master timeline
@@ -1757,15 +1764,18 @@ def main() -> None:
         duration = get_audio_duration(audio_file)
         audio_files.append(audio_file)
 
-        skia_img = fetch_chapter_image(
-            index=i,
-            custom_image_url=custom_image_url,
-            wiki_query=wiki_query,
-            map_location=map_location,
-            scene_title=scene_title,
-            video_title=video_title,
-            excluded_urls=used_urls,
-        )
+        if render_style == "2d_animation" and not custom_image_url:
+            skia_img = None
+        else:
+            skia_img = fetch_chapter_image(
+                index=i,
+                custom_image_url=custom_image_url,
+                wiki_query=wiki_query,
+                map_location=map_location,
+                scene_title=scene_title,
+                video_title=video_title,
+                excluded_urls=used_urls,
+            )
 
         start_sec = cursor_sec
         end_sec = cursor_sec + duration
@@ -1784,6 +1794,7 @@ def main() -> None:
                 "part_number": chapter.get("part_number") if chapter.get("part_number") is not None else default_part,
                 "series_title": chapter.get("series_title") or default_series,
                 "skia_img": skia_img,
+                "scene_data": chapter,
                 "duration": duration,
                 "start_sec": start_sec,
                 "end_sec": end_sec,
@@ -1805,6 +1816,22 @@ def main() -> None:
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
     bgm_enabled = bool(data.get("bgm_enabled", True))
+    if render_style == "2d_animation":
+        result_2d = render_2d_animation_video(
+            timeline_items=timeline_items,
+            audio_files=audio_files,
+            theme_name=theme_name,
+            theme=theme,
+            canvas_w=canvas_w,
+            canvas_h=canvas_h,
+            work_dir=WORK_DIR,
+            master_audio_path=master_audio_path,
+            output_mp4=args.output,
+            bgm_enabled=bgm_enabled,
+        )
+        print(f"Final 2D Explainer Animation saved to {args.output}: {result_2d}")
+        return
+
     broadcast_audio_path = os.path.join(WORK_DIR, "broadcast_master.wav")
     final_audio_path = master_broadcast_audio(
         final_audio_path, theme_name, cursor_sec, broadcast_audio_path, bgm_enabled=bgm_enabled
