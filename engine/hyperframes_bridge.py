@@ -11,6 +11,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 COMPOSITIONS_2D_DIR = REPO_ROOT / "motion_engine" / "compositions" / "2d"
+COMPOSITIONS_25D_DIR = REPO_ROOT / "motion_engine" / "compositions" / "25d"
 
 COMPOSITION_2D_REGISTRY: dict[str, Path] = {
     "2d_character_presenter": COMPOSITIONS_2D_DIR / "2d_character_presenter.html",
@@ -19,6 +20,10 @@ COMPOSITION_2D_REGISTRY: dict[str, Path] = {
     "2d_parallax_story": COMPOSITIONS_2D_DIR / "2d_parallax_story.html",
     "2d_data_chart": COMPOSITIONS_2D_DIR / "2d_data_chart.html",
     "2d_lottie_spotlight": COMPOSITIONS_2D_DIR / "2d_lottie_spotlight.html",
+    "25d_xray_cutaway": COMPOSITIONS_25D_DIR / "25d_xray_cutaway.html",
+    "25d_zoom_loupe": COMPOSITIONS_25D_DIR / "25d_zoom_loupe.html",
+    "25d_rapid_breakdown": COMPOSITIONS_25D_DIR / "25d_rapid_breakdown.html",
+    "3d_cutaway_stage": COMPOSITIONS_25D_DIR / "3d_cutaway_stage.html",
     "stat_counter_roll": REPO_ROOT / "motion_engine" / "compositions" / "stat_counter_roll.html",
     "cta_endcard": REPO_ROOT / "motion_engine" / "compositions" / "cta_endcard.html",
     "thumbnail_cover": REPO_ROOT / "motion_engine" / "compositions" / "thumbnail_cover.html",
@@ -44,6 +49,7 @@ def build_scene_variables(
     lip_sync_fps: int = 15,
     captions: list[dict[str, Any]] | None = None,
     caption_phrases: list[dict[str, Any]] | None = None,
+    caption_style: str = "lower_third",
     brand_kit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the --variables-file JSON dictionary consumed by 2D HyperFrames compositions."""
@@ -65,6 +71,11 @@ def build_scene_variables(
         "lottie_path": str(shot.get("lottie_path") or ""),
         "lottie_key": str(shot.get("lottie_key") or ""),
         "lottie_loop": bool(shot.get("lottie_loop", True)),
+        "cutaway_subject": str(shot.get("cutaway_subject") or "vault_finance"),
+        "beats": list(shot.get("beats") or []),
+        "model_3d_path": str(shot.get("model_3d_path") or ""),
+        "model_3d_key": str(shot.get("model_3d_key") or ""),
+        "caption_style": str(caption_style or "lower_third"),
         "steps": list(shot.get("steps") or []),
         "highlight_stat": str(shot.get("highlight_stat") or "").strip(),
         "cta_text": str(shot.get("cta_text") or "अधिक माहितीसाठी फॉलो करा").strip(),
@@ -112,7 +123,9 @@ def render_hyperframes_scene(
     lip_sync_fps: int = 15,
     captions: list[dict[str, Any]] | None = None,
     caption_phrases: list[dict[str, Any]] | None = None,
+    caption_style: str = "lower_third",
     brand_kit: dict[str, Any] | None = None,
+    chrome_swiftshader: bool = False,
 ) -> tuple[str | None, str]:
     """Write --variables-file JSON and attempt HyperFrames render; returns (mp4_or_None, vars_json_path)."""
     os.makedirs(work_dir, exist_ok=True)
@@ -128,6 +141,7 @@ def render_hyperframes_scene(
         lip_sync_fps=lip_sync_fps,
         captions=captions,
         caption_phrases=caption_phrases,
+        caption_style=caption_style,
         brand_kit=brand_kit,
     )
     vars_path.write_text(json.dumps(variables, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -156,6 +170,13 @@ def render_hyperframes_scene(
         "--fps",
         "30",
     ]
+    if chrome_swiftshader or shot_type == "3d_cutaway_stage":
+        extra_flags = os.environ.get(
+            "HYPERFRAMES_BROWSER_ARGS",
+            "--use-gl=angle --use-angle=swiftshader --enable-webgl",
+        ).strip()
+        if extra_flags and os.environ.get("HYPERFRAMES_PASS_BROWSER_ARGS", "").lower() in ("1", "true"):
+            cmd.extend(["--browser-args", extra_flags])
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
         if proc.returncode == 0 and os.path.exists(out_mp4) and os.path.getsize(out_mp4) > 1024:

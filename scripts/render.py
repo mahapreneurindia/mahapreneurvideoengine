@@ -28,6 +28,7 @@ from engine.brand_kit import resolve_brand_kit
 from engine.compositor import render_2d_animation_video
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
+    resolve_pacing_preset,
     resolve_render_style,
     resolve_render_style_and_theme,
 )
@@ -46,7 +47,7 @@ from media_fetcher import fetch_scene_broll
 from overlay_renderer import composite_scene_overlays, stitch_scenes_with_xfade
 from prep_assets import prepare_chapter_card
 from themes import BROADCAST_THEME_KEYS, THEMES as BROADCAST_THEMES, select_theme
-from tts_sarvam import sanitize_tts_text, synthesize_marathi_tts
+from tts_sarvam import sanitize_tts_text, synthesize_marathi_tts, tighten_wav_silence
 
 WIDTH = 1920
 HEIGHT = 1080
@@ -1696,6 +1697,7 @@ def main() -> None:
     parser.add_argument("--aspect-ratio", choices=["16:9", "9:16"], default=None)
     parser.add_argument("--render-style", default=None)
     parser.add_argument("--theme", default=None)
+    parser.add_argument("--pacing-preset", default=None)
     args = parser.parse_args()
 
     os.makedirs(WORK_DIR, exist_ok=True)
@@ -1739,6 +1741,14 @@ def main() -> None:
         video_title=video_title,
         explicit_theme_override=None if requested_theme == "auto" else requested_theme,
     )
+    pacing_preset = resolve_pacing_preset(
+        payload=payload,
+        data=data,
+        script_data=script_data,
+        render_style=render_style,
+        cli_pacing_preset=args.pacing_preset,
+        env_pacing_preset=os.environ.get("PACING_PRESET"),
+    )
     raw_ar = (
         args.aspect_ratio
         or script_data.get("aspect_ratio")
@@ -1764,12 +1774,13 @@ def main() -> None:
         script_data.get("speaker") or data.get("speaker") or payload.get("speaker") or ""
     ).strip() or None
     hybrid_charts = detect_hybrid_chart_shots(chapters)
-    print(f"[Engine] Resolved render_style={render_style} theme={theme_name} chart_scenes={list(hybrid_charts.keys())}")
+    print(f"[Engine] Resolved render_style={render_style} theme={theme_name} pacing_preset={pacing_preset} chart_scenes={list(hybrid_charts.keys())}")
     with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
         json.dump(
             {
                 "render_style": render_style,
                 "theme": theme_name,
+                "pacing_preset": pacing_preset,
                 "thumbnail_path": covers.get("thumbnail_path"),
                 "reel_cover_path": covers.get("reel_cover_path"),
             },
@@ -1826,10 +1837,12 @@ def main() -> None:
         )
 
         audio_file = get_sarvam_audio(narration, i, api_key, tts_model=tts_model, speaker=tts_speaker)
+        if pacing_preset == "zack_explainer":
+            audio_file = tighten_wav_silence(audio_file)
         duration = get_audio_duration(audio_file)
         audio_files.append(audio_file)
 
-        if render_style == "2d_animation" and not custom_image_url:
+        if render_style in ("2d_animation", "25d_cutaway") and not custom_image_url:
             skia_img = None
         else:
             skia_img = fetch_chapter_image(
@@ -1881,7 +1894,7 @@ def main() -> None:
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
     bgm_enabled = bool(data.get("bgm_enabled", True))
-    if render_style == "2d_animation":
+    if render_style in ("2d_animation", "25d_cutaway"):
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,
             audio_files=audio_files,
@@ -1894,8 +1907,10 @@ def main() -> None:
             output_mp4=args.output,
             bgm_enabled=bgm_enabled,
             brand_kit=brand_kit,
+            render_style=render_style,
+            pacing_preset=pacing_preset,
         )
-        print(f"Final 2D Explainer Animation saved to {args.output}: {result_2d}")
+        print(f"Final {render_style} video saved to {args.output}: {result_2d}")
         return
 
     broadcast_audio_path = os.path.join(WORK_DIR, "broadcast_master.wav")

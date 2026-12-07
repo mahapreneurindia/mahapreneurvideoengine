@@ -1,0 +1,26 @@
+{
+  "vault_finance": {
+    "glb": "vault_finance.glb",
+    "procedural": "vault_finance"
+  },
+  "agri_farm_shed": {
+    "glb": "agri_farm_shed.glb",
+    "procedural": "agri_farm_shed"
+  },
+  "document_stack": {
+    "glb": "document_stack.glb",
+    "procedural": "document_stack"
+  },
+  "factory_process": {
+    "glb": "factory_process.glb",
+    "procedural": "factory_process"
+  },
+  "bank_flow": {
+    "glb": "bank_flow.glb",
+    "procedural": "bank_flow"
+  },
+  "machine_gear": {
+    "glb": "machine_gear.glb",
+    "procedural": "machine_gear"
+  }
+}

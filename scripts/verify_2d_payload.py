@@ -14,6 +14,7 @@ for p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from engine.audio_mixer import build_beat_sfx_events
 from engine.brand_kit import resolve_brand_kit
 from engine.hyperframes_bridge import (
     COMPOSITION_2D_REGISTRY,
@@ -21,7 +22,14 @@ from engine.hyperframes_bridge import (
     render_hyperframes_scene,
 )
 from engine.lottie_resolver import load_lottie_manifest, resolve_lottie_asset
-from engine.shot_planner import plan_2d_shots, resolve_render_style, resolve_render_style_and_theme
+from engine.model3d_resolver import load_3d_manifest, resolve_model_3d
+from engine.shot_planner import (
+    plan_25d_cutaway_shots,
+    plan_2d_shots,
+    resolve_pacing_preset,
+    resolve_render_style,
+    resolve_render_style_and_theme,
+)
 from engine.thumbnail_generator import generate_job_covers
 from engine.tts_sarvam import resolve_tts_model_and_speaker
 from engine.word_aligner import align_scene_words
@@ -193,9 +201,43 @@ def main() -> None:
     assert res_bad["lottie_path"].endswith("rupee_growth.json")
     assert any(s["shot_type"] == "2d_lottie_spotlight" and s.get("lottie_path") for s in shots)
 
+    # 6. Verify zack_explainer pacing, 25d_cutaway shot planner, 3D resolver, pop captions, & micro-SFX
+    assert resolve_render_style({"render_style": "zack_style"}, {}, {}) == "25d_cutaway"
+    assert resolve_render_style({"render_style": "xray_cutaway"}, {}, {}) == "25d_cutaway"
+    assert resolve_render_style({"render_style": "2.5d_cutaway"}, {}, {}) == "25d_cutaway"
+    assert resolve_pacing_preset({}, {}, {}, render_style="25d_cutaway") == "zack_explainer"
+    assert resolve_pacing_preset({}, {}, {}, render_style="hybrid") == "standard"
+
+    manifest_3d = load_3d_manifest()
+    assert len(manifest_3d) == 6 and "vault_finance" in manifest_3d
+    assert resolve_model_3d("http://bad.example.com/model.glb", cutaway_subject="bank_flow")["model_3d_key"] == "bank_flow"
+
+    shots_25d = plan_25d_cutaway_shots(scenes, "govt_scheme", job_id="verify-25d")
+    assert len(shots_25d) == len(scenes)
+    assert all(isinstance(s.get("beats"), list) and len(s["beats"]) >= 1 for s in shots_25d)
+    assert sum(1 for s in shots_25d if s["shot_type"] == "3d_cutaway_stage") <= 2
+    assert any(s["shot_type"] in ("25d_xray_cutaway", "25d_zoom_loupe", "25d_rapid_breakdown", "3d_cutaway_stage") for s in shots_25d)
+
+    pop_phrases = align_scene_words(
+        "",
+        "महाराष्ट्रातील तरुणांसाठी ३५ टक्के अनुदानासह व्यवसाय कर्ज उपलब्ध आहे.",
+        duration_hint=4.5,
+        caption_style="center_pop",
+    )
+    assert pop_phrases and all(1 <= len(p["words"]) <= 3 for p in pop_phrases)
+
+    for i, s in enumerate(shots_25d):
+        s["start_sec"] = i * 4.0
+        s["end_sec"] = (i + 1) * 4.0
+    sfx_events = build_beat_sfx_events(shots_25d, pacing_preset="zack_explainer")
+    sfx_names = {e["sfx_name"] for e in sfx_events}
+    assert "riser.wav" in sfx_names and "whoosh.wav" in sfx_names
+    for wav_name in ("riser.wav", "scan_hum.wav", "click.wav", "bgm_curiosity.wav"):
+        assert (REPO_ROOT / "assets" / "audio" / wav_name).is_file(), f"Missing {wav_name}"
+
     print(
-        f"verify_2d_payload PASSED: {len(shots)} shots planned (incl. 2d_data_chart & 2d_lottie_spotlight), "
-        f"{len(COMPOSITION_2D_REGISTRY)} HTML compositions + Lottie manifest ({len(manifest)} keys) verified."
+        f"verify_2d_payload PASSED: {len(shots)} 2D shots + {len(shots_25d)} 2.5D/3D shots planned, "
+        f"{len(COMPOSITION_2D_REGISTRY)} HTML compositions, Lottie ({len(manifest)}) & 3D ({len(manifest_3d)}) manifests verified."
     )
 
 

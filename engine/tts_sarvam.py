@@ -19,6 +19,7 @@ from tts_sarvam import (  # noqa: E402
     resolve_tts_model_and_speaker,
     sanitize_tts_text,
     synthesize_marathi_tts,
+    tighten_wav_silence,
 )
 
 __all__ = [
@@ -30,4 +31,5 @@ __all__ = [
     "resolve_tts_model_and_speaker",
     "sanitize_tts_text",
     "synthesize_marathi_tts",
+    "tighten_wav_silence",
 ]

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2.5D X-Ray Cutaway</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="../../assets/svg/cutaways.js"></script>
+  <script src="../../assets/js/caption_overlay.js"></script>
+  <script src="../../lib/popCaptions.js"></script>
+  <style>
+    :root { --theme-primary: #090D16; --theme-accent: #22D3EE; --theme-text: #FFFFFF; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 100vw; height: 100vh; overflow: hidden;
+      font-family: 'Noto Sans Devanagari', sans-serif;
+      background: radial-gradient(circle at 50% 35%, #111D35 0%, #090D16 78%);
+      color: var(--theme-text);
+    }
+    .grid-floor {
+      position: fixed; inset: 45% -20% -20% -20%;
+      background-image: linear-gradient(rgba(34,211,238,0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(34,211,238,0.14) 1px, transparent 1px);
+      background-size: 48px 48px;
+      transform: perspective(700px) rotateX(64deg);
+      pointer-events: none;
+    }
+    .stage {
+      position: relative; width: 100%; height: 100%; padding: 4.5% 5.5%;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    #brand-logo { display: none; height: 40px; border-radius: 8px; }
+    .pill {
+      padding: 8px 20px; border-radius: 999px; border: 2px solid var(--theme-accent);
+      color: var(--theme-accent); font-weight: 800; font-size: 20px;
+    }
+    .headline { margin-top: 10px; font-size: 40px; font-weight: 800; }
+    .xray-viewport {
+      position: relative; margin: auto; width: 520px; height: 420px;
+      perspective: 1100px; transform-style: preserve-3d;
+    }
+    body.portrait .xray-viewport { width: 640px; height: 500px; }
+    .xray-card {
+      position: relative; width: 100%; height: 100%;
+      transform: rotateX(10deg) rotateY(-12deg);
+      transform-style: preserve-3d;
+    }
+    .layer { position: absolute; inset: 0; }
+    #shell-wrap { z-index: 2; clip-path: inset(0% 0% 0% 0%); }
+    #core-wrap { z-index: 1; filter: drop-shadow(0 0 22px rgba(34,211,238,0.45)); }
+    .scanline {
+      position: absolute; left: -6%; right: -6%; top: 0%; height: 6px; z-index: 4;
+      background: linear-gradient(90deg, transparent, #22D3EE, #FFFFFF, #22D3EE, transparent);
+      box-shadow: 0 0 24px #22D3EE, 0 0 48px #22D3EE;
+    }
+    .callout {
+      position: absolute; z-index: 6; padding: 8px 14px; border-radius: 10px;
+      background: rgba(9,13,22,0.9); border: 2px solid var(--theme-accent);
+      font-size: 20px; font-weight: 800; color: #FFFFFF; white-space: nowrap;
+      transform: translate(-50%, -50%); opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="grid-floor"></div>
+  <div class="stage">
+    <div>
+      <div class="header">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img id="brand-logo" alt="Logo" />
+          <span class="pill" id="header-pill">X-RAY CUTAWAY</span>
+        </div>
+        <span id="brand-handle" style="display:none;font-size:20px;font-weight:700;"></span>
+      </div>
+      <div class="headline" id="headline"></div>
+    </div>
+
+    <div class="xray-viewport">
+      <div class="xray-card" id="xray-card">
+        <div class="layer" id="core-wrap"></div>
+        <div class="layer" id="shell-wrap"></div>
+        <div class="scanline" id="scanline"></div>
+        <div id="layer-hotspots"></div>
+      </div>
+    </div>
+
+    <div>
+      <div id="caption"></div>
+      <div id="brand-disclaimer" style="display:none;font-size:15px;opacity:0.75;"></div>
+    </div>
+  </div>
+
+  <script>
+    const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
+    const dur = Math.max(2, Number(VARS.duration || 5));
+    if (window.innerHeight > window.innerWidth) document.body.classList.add("portrait");
+    if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
+    document.getElementById("header-pill").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "X-RAY विश्लेषण";
+    document.getElementById("headline").textContent = VARS.title || VARS.scene || "";
+
+    const asm = window.MahapreneurCutaways.getCutawayAssembly(VARS.cutaway_subject || "vault_finance");
+    document.getElementById("core-wrap").innerHTML = asm.coreSvg;
+    document.getElementById("shell-wrap").innerHTML = asm.shellSvg;
+
+    const hsRoot = document.getElementById("layer-hotspots");
+    const callouts = [];
+    asm.hotspots.forEach((h, i) => {
+      const el = document.createElement("div");
+      el.className = "callout";
+      el.style.left = h.x + "%";
+      el.style.top = h.y + "%";
+      el.textContent = h.label;
+      hsRoot.appendChild(el);
+      callouts.push(el);
+    });
+
+    const tl = gsap.timeline({ paused: true });
+    tl.to("#xray-card", { rotateY: 12, rotateX: 6, duration: dur, ease: "sine.inOut" }, 0);
+    tl.to("#scanline", { top: "95%", duration: dur * 0.72, ease: "power1.inOut" }, 0.25);
+    tl.to("#shell-wrap", { clipPath: "inset(95% 0% 0% 0%)", duration: dur * 0.72, ease: "power1.inOut" }, 0.25);
+
+    const beats = Array.isArray(VARS.beats) && VARS.beats.length ? VARS.beats : [{ start: 0.5 }, { start: dur * 0.4 }, { start: dur * 0.7 }];
+    callouts.forEach((el, idx) => {
+      const tBeat = Number((beats[idx] && beats[idx].start) || (0.4 + idx * (dur * 0.25)));
+      tl.to(el, { opacity: 1, scale: 1.06, duration: 0.25, ease: "back.out(1.6)" }, tBeat);
+    });
+
+    window.seekTo = function (t) {
+      tl.seek(t, false);
+      if (VARS.caption_style === "center_pop" && window.MahapreneurPopCaptions) {
+        window.MahapreneurPopCaptions.renderPopCaptionAt(document.getElementById("caption"), VARS, t);
+      } else if (window.MahapreneurCaptions) {
+        window.MahapreneurCaptions.renderCaptionAt(document.getElementById("caption"), VARS, t);
+      }
+    };
+    window.seekTo(0);
+  </script>
+</body>
+</html>

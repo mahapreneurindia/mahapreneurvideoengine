@@ -64,13 +64,44 @@ def extract_keyterms(script_text: str, extra_terms: list[str] | None = None) -> 
 def _group_words_into_phrases(
     words: list[dict[str, Any]],
     words_per_phrase: int = 4,
+    caption_style: str = "lower_third",
 ) -> list[dict[str, Any]]:
-    """Group timed word tokens into 3-5 word on-screen caption phrases."""
+    """Group timed word tokens into 3-5 word phrases (or 1-3 word / <=18 char center_pop chunks)."""
     if not words:
         return []
     phrases: list[dict[str, Any]] = []
     n = len(words)
     i = 0
+
+    if caption_style == "center_pop":
+        while i < n:
+            chunk = [words[i]]
+            char_len = len(str(words[i]["text"]))
+            i += 1
+            while i < n and len(chunk) < 3:
+                nxt = str(words[i]["text"])
+                if char_len + 1 + len(nxt) > 18:
+                    break
+                chunk.append(words[i])
+                char_len += 1 + len(nxt)
+                i += 1
+            phrases.append(
+                {
+                    "start": round(float(chunk[0]["start"]), 3),
+                    "end": round(float(chunk[-1]["end"]), 3),
+                    "text": " ".join(str(w["text"]) for w in chunk).strip(),
+                    "words": [
+                        {
+                            "text": str(w["text"]),
+                            "start": round(float(w["start"]), 3),
+                            "end": round(float(w["end"]), 3),
+                        }
+                        for w in chunk
+                    ],
+                }
+            )
+        return phrases
+
     while i < n:
         remaining = n - i
         if remaining <= 5:
@@ -97,7 +128,11 @@ def _group_words_into_phrases(
     return phrases
 
 
-def _proportional_fallback(script_text: str, duration: float) -> list[dict[str, Any]]:
+def _proportional_fallback(
+    script_text: str,
+    duration: float,
+    caption_style: str = "lower_third",
+) -> list[dict[str, Any]]:
     """Deterministic proportional word-timing fallback when STT is unavailable."""
     tokens = [t for t in re.split(r"\s+", (script_text or "").strip()) if t]
     if not tokens:
@@ -117,7 +152,7 @@ def _proportional_fallback(script_text: str, duration: float) -> list[dict[str, 
             }
         )
         cursor += span
-    return _group_words_into_phrases(timed_words, words_per_phrase=4)
+    return _group_words_into_phrases(timed_words, words_per_phrase=4, caption_style=caption_style)
 
 
 def align_scene_words(
@@ -125,6 +160,7 @@ def align_scene_words(
     script_text: str,
     keyterms: list[str] | None = None,
     duration_hint: float | None = None,
+    caption_style: str = "lower_third",
 ) -> list[dict[str, Any]]:
     """Return timed 3-5 word caption phrases via Sarvam saaras:v4 (or proportional fallback)."""
     dur = float(duration_hint) if duration_hint and duration_hint > 0 else _get_audio_duration(audio_path)
@@ -174,10 +210,10 @@ def align_scene_words(
                             parsed.append({"text": str(txt).strip(), "start": float(st), "end": float(en)})
 
                 if parsed:
-                    return _group_words_into_phrases(parsed, words_per_phrase=4)
+                    return _group_words_into_phrases(parsed, words_per_phrase=4, caption_style=caption_style)
             else:
                 print(f"Sarvam saaras:v4 STT fallback (HTTP {resp.status_code}): {resp.text[:160]}")
         except Exception as exc:
             print(f"Sarvam saaras:v4 STT fallback ({exc})")
 
-    return _proportional_fallback(script_text, dur)
+    return _proportional_fallback(script_text, dur, caption_style=caption_style)

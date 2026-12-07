@@ -218,6 +218,36 @@ def synthesize_marathi_tts(
     return _create_silence_wav(output_path, seconds=3)
 
 
+def tighten_wav_silence(wav_path: str, out_path: str | None = None) -> str:
+    """Apply gentle FFmpeg silenceremove for zack_explainer pacing without clipping syllables."""
+    if not wav_path or not os.path.isfile(wav_path):
+        return wav_path
+    target = out_path or f"{wav_path}.tight.wav"
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                wav_path,
+                "-af",
+                "silenceremove=stop_periods=-1:stop_duration=0.22:stop_threshold=-42dB",
+                target,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if os.path.isfile(target) and os.path.getsize(target) > 1024:
+            if out_path is None:
+                os.replace(target, wav_path)
+                return wav_path
+            return target
+    except Exception as exc:
+        print(f"Silence tightening skipped ({exc})")
+    return wav_path
+
+
 def generate_audio(text: str, output_path: str, lang_code: str = "mr-IN") -> str:
     """CLI-compatible wrapper for generating Marathi TTS audio."""
     return synthesize_marathi_tts(text, output_path, lang_code=lang_code, label="cli")

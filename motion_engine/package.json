@@ -5,6 +5,7 @@
   "description": "Deterministic HyperFrames + GSAP + Lottie 2D motion sidecar for mahapreneurvideoengine",
   "dependencies": {
     "@lottiefiles/dotlottie-web": "^0.37.0",
-    "lottie-web": "^5.12.2"
+    "lottie-web": "^5.12.2",
+    "three": "^0.170.0"
   }
 }

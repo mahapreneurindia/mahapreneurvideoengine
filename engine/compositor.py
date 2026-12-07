@@ -20,7 +20,7 @@ from overlay_renderer import stitch_scenes_with_xfade  # noqa: E402
 from engine.audio_mixer import mix_2d_audio_with_micro_sfx
 from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
-from engine.shot_planner import plan_2d_shots
+from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots
 from engine.word_aligner import align_scene_words, extract_keyterms
 
 
@@ -237,6 +237,8 @@ def render_2d_animation_video(
     output_mp4: str,
     bgm_enabled: bool = True,
     brand_kit: dict[str, Any] | None = None,
+    render_style: str = "2d_animation",
+    pacing_preset: str = "standard",
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -256,7 +258,12 @@ def render_2d_animation_video(
                 "shot_type": scene_dict.get("shot_type") or "",
             }
         )
-    planned_shots = plan_2d_shots(chapters, theme_name)
+    planned_shots = (
+        plan_25d_cutaway_shots(chapters, theme_name)
+        if render_style == "25d_cutaway"
+        else plan_2d_shots(chapters, theme_name)
+    )
+    caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
 
     scene_mp4s: list[str] = []
     durations: list[float] = []
@@ -282,6 +289,7 @@ def render_2d_animation_video(
             script_text=narration_txt,
             keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
             duration_hint=dur,
+            caption_style=caption_style,
         )
 
         scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
@@ -297,7 +305,9 @@ def render_2d_animation_video(
             lip_sync_fps=15,
             captions=captions,
             caption_phrases=caption_phrases,
+            caption_style=caption_style,
             brand_kit=brand_kit,
+            chrome_swiftshader=(shot.get("shot_type") == "3d_cutaway_stage"),
         )
         if hf_out:
             hf_count += 1
@@ -325,13 +335,16 @@ def render_2d_animation_video(
         work_dir=work_dir,
         out_wav=mixed_audio_path,
         bgm_enabled=bgm_enabled,
+        pacing_preset=pacing_preset,
     )
 
+    fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
     stitch_scenes_with_xfade(
         scene_mp4s=scene_mp4s,
         durations=durations,
         master_audio_wav=final_audio,
         out_mp4=output_mp4,
+        fade_sec=fade_sec,
     )
 
     return {

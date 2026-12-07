@@ -10,7 +10,13 @@ _NUMBER_STAT_RE = re.compile(
 )
 
 
-_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "broll")
+_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "25d_cutaway", "broll")
+_RENDER_STYLE_ALIASES = {
+    "zack_style": "25d_cutaway",
+    "xray_cutaway": "25d_cutaway",
+    "2.5d_cutaway": "25d_cutaway",
+}
+_VALID_PACING_PRESETS = ("standard", "zack_explainer")
 
 
 def _first_non_empty(sources: tuple[dict, ...], keys: tuple[str, ...]) -> str:
@@ -106,7 +112,7 @@ def resolve_render_style_and_theme(
         or (env_render_style or "").strip()
         or "hybrid"
     )
-    render_style = raw_style.strip().lower()
+    render_style = _RENDER_STYLE_ALIASES.get(raw_style.strip().lower(), raw_style.strip().lower())
     if render_style not in _VALID_RENDER_STYLES:
         render_style = "hybrid"
 
@@ -134,6 +140,36 @@ def resolve_render_style_and_theme(
         theme = "auto"
 
     return render_style, theme
+
+
+def resolve_pacing_preset(
+    payload: dict,
+    data: dict,
+    script_data: dict,
+    render_style: str = "hybrid",
+    cli_pacing_preset: str | None = None,
+    env_pacing_preset: str | None = None,
+) -> str:
+    """Resolve pacing_preset ('standard' | 'zack_explainer'), defaulting to 'zack_explainer' for 25d_cutaway."""
+    sources = (script_data, data, payload)
+    explicit = _first_non_empty(sources, ("pacing_preset", "pacingPreset"))
+    if explicit:
+        val = explicit.strip().lower()
+        return val if val in _VALID_PACING_PRESETS else "standard"
+    if cli_pacing_preset and cli_pacing_preset.strip():
+        val = cli_pacing_preset.strip().lower()
+        if val == "zack_explainer":
+            return "zack_explainer"
+        if render_style == "25d_cutaway":
+            return "zack_explainer"
+        return val if val in _VALID_PACING_PRESETS else "standard"
+    if env_pacing_preset and env_pacing_preset.strip():
+        val = env_pacing_preset.strip().lower()
+        if val == "zack_explainer":
+            return "zack_explainer"
+    if render_style == "25d_cutaway":
+        return "zack_explainer"
+    return "standard"
 
 
 def resolve_render_style(
@@ -266,6 +302,172 @@ def plan_2d_shots(chapters: list[dict], theme_name: str, job_id: str = "default"
                 "shot_type": shot_type,
                 "character": character,
                 "prop": prop,
+                "lottie_path": lottie_info.get("lottie_path", ""),
+                "lottie_key": lottie_info.get("lottie_key", ""),
+                "lottie_loop": bool(ch.get("lottie_loop", True)),
+                "chart_data": chart_data,
+                "steps": steps if steps else [heading],
+            }
+        )
+
+    return planned
+
+
+_CUTAWAY_SUBJECTS = (
+    "vault_finance",
+    "agri_farm_shed",
+    "document_stack",
+    "factory_process",
+    "bank_flow",
+    "machine_gear",
+)
+
+
+def select_cutaway_subject(scene_text: str, prop: str = "", theme_name: str = "") -> str:
+    """Auto-select a 2.5D/3D cutaway subject from scene text, prop, and theme."""
+    blob = f"{scene_text or ''} {prop or ''}".lower()
+    if any(k in blob for k in ("farm", "agri", "shed", "dairy", "cow", "crop", "शेत", "कृषी", "गोशाळा", "दूध")) or theme_name == "agri_fresh":
+        return "agri_farm_shed"
+    if any(k in blob for k in ("bank", "rbi", "branch", "account", "बँक", "खाते", "मंजूरी")):
+        return "bank_flow"
+    if any(k in blob for k in ("machine", "gear", "motor", "plant", "यंत्र", "मशीन", "प्रक्रिया")):
+        return "machine_gear"
+    if any(k in blob for k in ("factory", "industry", "msme", "udyog", "कारखाना", "उद्योग", "उत्पादन")):
+        return "factory_process"
+    if any(k in blob for k in ("document", "gr", "form", "aadhaar", "pan", "dpr", "कागदपत्र", "अर्ज", "नियम", "पात्रता")):
+        return "document_stack"
+    return "vault_finance"
+
+
+def build_scene_beats(scene: dict, duration: float, shot_type: str) -> list[dict]:
+    """Divide a scene into rapid 2.0-3.2s visual sub-beats without chopping audio."""
+    explicit_beats = scene.get("beats")
+    if isinstance(explicit_beats, list) and explicit_beats:
+        return explicit_beats
+
+    dur = max(2.0, float(duration or 5.0))
+    step_dur = 2.4 if dur >= 4.8 else max(1.8, dur / 2.0)
+    n_beats = max(1, min(5, int(round(dur / step_dur))))
+    span = dur / n_beats
+
+    action_map = {
+        "3d_cutaway_stage": ["3d_clip_cutaway", "punch_zoom", "callout_pop"],
+        "25d_xray_cutaway": ["xray_peel", "callout_pop", "punch_zoom"],
+        "25d_zoom_loupe": ["loupe_target", "punch_zoom", "callout_pop"],
+        "25d_rapid_breakdown": ["callout_pop", "punch_zoom", "xray_peel"],
+        "2d_data_chart": ["callout_pop", "punch_zoom", "callout_pop"],
+        "cta_endcard": ["punch_zoom", "callout_pop"],
+    }
+    actions = action_map.get(shot_type, ["punch_zoom", "callout_pop"])
+    steps = scene.get("steps") or []
+    heading = str(scene.get("scene") or scene.get("title") or "मुख्य मुद्दा").strip()
+
+    beats: list[dict] = []
+    for i in range(n_beats):
+        st = round(i * span, 3)
+        en = round(dur if i == n_beats - 1 else (i + 1) * span, 3)
+        focus_label = str(steps[i]) if i < len(steps) else heading[:34]
+        beats.append(
+            {
+                "start": st,
+                "end": en,
+                "focus_label": focus_label,
+                "action": actions[i % len(actions)],
+            }
+        )
+    return beats
+
+
+def plan_25d_cutaway_shots(
+    chapters: list[dict],
+    theme_name: str,
+    job_id: str = "default",
+    enable_3d: bool = True,
+) -> list[dict]:
+    """Plan Zack D. style 25d_cutaway + optional 3D cutaway scenes with 2-3s sub-beats."""
+    if not chapters:
+        return []
+
+    try:
+        from engine.model3d_resolver import resolve_model_3d
+    except Exception:
+        resolve_model_3d = None  # type: ignore[assignment]
+
+    n = len(chapters)
+    planned: list[dict] = []
+    used_3d_count = 0
+    currency_alt = 0
+    rot_alt = 0
+
+    for idx, ch in enumerate(chapters):
+        heading = str(ch.get("scene") or ch.get("title") or f"प्रकरण {idx + 1}").strip()
+        narration = str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "").strip()
+        combined = f"{heading} {narration}"
+        low = combined.lower()
+        steps = extract_steps_from_scene(ch)
+        chart_data = extract_chart_data(ch)
+        character = str(ch.get("character") or select_character(combined, theme_name))
+        prop = str(ch.get("prop") or select_prop(combined, theme_name))
+        subject = str(ch.get("cutaway_subject") or select_cutaway_subject(combined, prop=prop, theme_name=theme_name))
+
+        explicit_3d = str(ch.get("model_3d") or "").strip()
+        model_3d_info = (
+            resolve_model_3d(explicit_3d or subject, cutaway_subject=subject, job_id=job_id)
+            if (enable_3d and resolve_model_3d is not None)
+            else {"model_3d_key": "", "model_3d_path": "", "has_glb": False}
+        )
+        can_use_3d = bool(enable_3d and used_3d_count < 2 and (explicit_3d or model_3d_info.get("model_3d_key")))
+
+        if ch.get("shot_type"):
+            shot_type = str(ch["shot_type"]).strip()
+        elif idx == n - 1 and n > 1:
+            shot_type = "cta_endcard"
+        elif idx == 0:
+            shot_type = "3d_cutaway_stage" if can_use_3d else "25d_xray_cutaway"
+        elif explicit_3d and can_use_3d:
+            shot_type = "3d_cutaway_stage"
+        elif chart_data is not None or any(k in low for k in ("₹", "%", "लाख", "कोटी")):
+            shot_type = "2d_data_chart" if (currency_alt % 2 == 0 and chart_data is not None) else "25d_zoom_loupe"
+            currency_alt += 1
+        elif any(k in low for k in ("कसे", "कार्यपद्धती", "आत", "रचना", "mechanism", "inside", "how")):
+            shot_type = "25d_xray_cutaway"
+        elif any(k in low for k in ("कागदपत्र", "पात्रता", "अटी", "नियम", "दस्तऐवज", "document", "eligib", "fine print")):
+            shot_type = "25d_zoom_loupe"
+        elif any(k in low for k in ("पायरी", "टप्पे", "step", "sequence", "breakdown")) or (
+            isinstance(ch.get("steps"), list) and len(ch["steps"]) >= 3
+        ):
+            shot_type = "25d_rapid_breakdown"
+        elif can_use_3d and subject in ("vault_finance", "agri_farm_shed", "bank_flow", "machine_gear"):
+            shot_type = "3d_cutaway_stage"
+        else:
+            cycle = ("25d_xray_cutaway", "25d_zoom_loupe", "25d_rapid_breakdown")
+            shot_type = cycle[rot_alt % len(cycle)]
+            rot_alt += 1
+
+        if idx > 0 and idx < n - 1 and shot_type == planned[-1]["shot_type"]:
+            shot_type = "25d_zoom_loupe" if shot_type != "25d_zoom_loupe" else "25d_rapid_breakdown"
+
+        if shot_type == "3d_cutaway_stage":
+            used_3d_count += 1
+
+        lottie_req = str(ch.get("lottie_asset") or "").strip() or ("subscribe_cta" if shot_type == "cta_endcard" else "")
+        lottie_info = resolve_lottie_asset(lottie_asset=lottie_req or None, prop=prop, job_id=job_id)
+        est_dur = float(ch.get("duration") or max(3.5, min(10.0, len(narration.split()) * 0.42)))
+        beats = build_scene_beats({**ch, "steps": steps or [heading], "scene": heading}, est_dur, shot_type)
+
+        planned.append(
+            {
+                **ch,
+                "index": idx,
+                "scene": heading,
+                "marathi_narration": narration,
+                "shot_type": shot_type,
+                "character": character,
+                "prop": prop,
+                "cutaway_subject": subject,
+                "beats": beats,
+                "model_3d_key": model_3d_info.get("model_3d_key", subject) if shot_type == "3d_cutaway_stage" else "",
+                "model_3d_path": model_3d_info.get("model_3d_path", "") if shot_type == "3d_cutaway_stage" else "",
                 "lottie_path": lottie_info.get("lottie_path", ""),
                 "lottie_key": lottie_info.get("lottie_key", ""),
                 "lottie_loop": bool(ch.get("lottie_loop", True)),

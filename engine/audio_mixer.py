@@ -51,6 +51,34 @@ def generate_ding_sfx(output_path: str, duration: float = 0.28, sample_rate: int
     return output_path
 
 
+ASSETS_AUDIO_DIR = os.path.join(REPO_ROOT, "assets", "audio")
+
+
+def build_beat_sfx_events(
+    planned_shots: list[dict],
+    pacing_preset: str = "standard",
+) -> list[dict]:
+    """Build timed micro-SFX schedule [{time_sec, sfx_name, gain_db}] from scene.beats."""
+    events: list[dict] = []
+    for idx, shot in enumerate(planned_shots):
+        start_s = float(shot.get("start_sec") or 0.0)
+        end_s = float(shot.get("end_sec") or start_s + 3.0)
+        if pacing_preset == "zack_explainer":
+            if idx == 0:
+                events.append({"time_sec": round(start_s, 3), "sfx_name": "riser.wav", "gain_db": -12.0})
+            for beat in (shot.get("beats") or []):
+                t_b = start_s + float(beat.get("start") or 0.0)
+                act = str(beat.get("action") or "callout_pop")
+                if act in ("xray_peel", "3d_clip_cutaway"):
+                    events.append({"time_sec": round(t_b, 3), "sfx_name": "scan_hum.wav", "gain_db": -14.0})
+                elif act in ("loupe_target", "callout_pop", "punch_zoom"):
+                    events.append({"time_sec": round(t_b, 3), "sfx_name": "click.wav", "gain_db": -13.0})
+        if idx < len(planned_shots) - 1:
+            cut_offset = 0.15 if pacing_preset == "zack_explainer" else 0.35
+            events.append({"time_sec": round(max(0.0, end_s - cut_offset), 3), "sfx_name": "whoosh.wav", "gain_db": -15.0})
+    return events
+
+
 def mix_2d_audio_with_micro_sfx(
     narration_wav: str,
     planned_shots: list[dict],
@@ -59,15 +87,31 @@ def mix_2d_audio_with_micro_sfx(
     work_dir: str,
     out_wav: str,
     bgm_enabled: bool = True,
+    pacing_preset: str = "standard",
 ) -> str:
-    """Mix pop.wav on flowchart node reveals, ding.wav on data charts, whoosh.wav on transitions, plus loudnorm & BGM."""
+    """Mix pop/ding/riser/scan_hum/click/whoosh micro-SFX, loudnorm voice, and ducked BGM."""
     whoosh_path, _ = ensure_sfx_assets(work_dir)
     pop_path = os.path.join(work_dir, "pop.wav")
     ding_path = os.path.join(work_dir, "ding.wav")
     generate_pop_sfx(pop_path)
     generate_ding_sfx(ding_path)
 
+    sfx_lookup = {
+        "whoosh.wav": whoosh_path,
+        "pop.wav": pop_path,
+        "ding.wav": ding_path,
+        "riser.wav": os.path.join(ASSETS_AUDIO_DIR, "riser.wav"),
+        "scan_hum.wav": os.path.join(ASSETS_AUDIO_DIR, "scan_hum.wav"),
+        "click.wav": os.path.join(ASSETS_AUDIO_DIR, "click.wav"),
+    }
+
     sfx_events: list[tuple[str, float, float]] = []
+    for ev in build_beat_sfx_events(planned_shots, pacing_preset=pacing_preset):
+        p = sfx_lookup.get(ev["sfx_name"], "")
+        if p and os.path.isfile(p):
+            vol = 10 ** (float(ev["gain_db"]) / 20.0)
+            sfx_events.append((p, float(ev["time_sec"]), vol))
+
     for idx, shot in enumerate(planned_shots):
         start_s = float(shot.get("start_sec") or 0.0)
         end_s = float(shot.get("end_sec") or start_s + 3.0)
@@ -82,9 +126,6 @@ def mix_2d_audio_with_micro_sfx(
         elif shot.get("shot_type") == "2d_data_chart":
             t_ding = start_s + min(2.2, dur * 0.55)
             sfx_events.append((ding_path, t_ding, 0.18))
-
-        if idx < len(planned_shots) - 1:
-            sfx_events.append((whoosh_path, max(0.0, end_s - 0.35), 0.18))
 
     if not sfx_events:
         return master_broadcast_audio(
@@ -118,6 +159,40 @@ def mix_2d_audio_with_micro_sfx(
         src_for_master = sfx_mixed
     except subprocess.CalledProcessError:
         src_for_master = narration_wav
+
+    if pacing_preset == "zack_explainer" and bgm_enabled:
+        curiosity_bgm = os.path.join(ASSETS_AUDIO_DIR, "bgm_curiosity.wav")
+        if os.path.isfile(curiosity_bgm):
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-i",
+                    src_for_master,
+                    "-stream_loop",
+                    "-1",
+                    "-i",
+                    curiosity_bgm,
+                    "-t",
+                    f"{max(1.5, total_duration):.3f}",
+                    "-filter_complex",
+                    "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[vo];"
+                    "[1:a]volume=0.22[bgm];"
+                    "[bgm][vo]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
+                    "[vo][ducked]amix=inputs=2:duration=first:normalize=0[out]",
+                    "-map",
+                    "[out]",
+                    "-ar",
+                    "44100",
+                    "-ac",
+                    "2",
+                    out_wav,
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return out_wav
 
     return master_broadcast_audio(
         src_for_master, theme_name, total_duration, out_wav, bgm_enabled=bgm_enabled
