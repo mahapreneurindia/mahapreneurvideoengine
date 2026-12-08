@@ -139,7 +139,22 @@ def prepare_chapter_card(
                 )
 
     if not fetched:
-        print(f"WARNING: Chapter {index}: no custom or detailed Wikimedia image available.")
-        return None
+        gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+        if gemini_key and wiki_candidates:
+            try:
+                from engine.broll_providers import generate_gemini_scene_still
+
+                ar = "9:16" if target_size[1] > target_size[0] else "16:9"
+                fetched = generate_gemini_scene_still(
+                    wiki_candidates[0], gemini_key, aspect_ratio=ar, out_img=raw_path
+                )
+            except Exception as exc:
+                print(f"Chapter {index}: Gemini fallback skipped ({exc})")
+
+    if not fetched:
+        print(f"Chapter {index}: generating local gradient fallback card.")
+        bg = Image.new("RGB", (target_size[0], target_size[1]), (15, 23, 42))
+        bg.save(raw_path, "PNG")
+        fetched = raw_path
 
     return create_framed_card(fetched, card_path, target_size=target_size)

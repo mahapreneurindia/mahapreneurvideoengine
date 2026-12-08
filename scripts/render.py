@@ -2131,4 +2131,17 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import traceback
+
+    try:
+        main()
+    except subprocess.CalledProcessError as exc:
+        print(f"FATAL subprocess error (rc={exc.returncode}): {exc.cmd}", file=sys.stderr)
+        if exc.stderr:
+            print(f"STDERR:\n{exc.stderr}", file=sys.stderr)
+        traceback.print_exc()
+        sys.exit(1)
+    except Exception as exc:
+        print(f"FATAL render error: {exc}", file=sys.stderr)
+        traceback.print_exc()
+        sys.exit(1)

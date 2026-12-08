@@ -146,6 +146,7 @@ jobs:
         env:
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           SUPABASE_BASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -225,13 +226,14 @@ jobs:
           PYEOF
           )
 
+          SECRET=$(printf '%s' "${VIDEO_WEBHOOK_SECRET:-$WEBHOOK_SECRET}" | tr -d '\r\n' | xargs)
           echo "Posting webhook to: $WEBHOOK_URL"
           HTTP_CODE=$(curl -sS --retry 2 --retry-delay 3 --retry-all-errors \
             -o /tmp/video-job/webhook_response.txt -w "%{http_code}" \
             -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
-            -H "x-webhook-secret: $WEBHOOK_SECRET" \
-            -H "Authorization: Bearer $WEBHOOK_SECRET" \
+            -H "x-webhook-secret: $SECRET" \
+            -H "Authorization: Bearer $SECRET" \
             -d "$WEBHOOK_BODY")
 
           echo "Webhook HTTP status: $HTTP_CODE"

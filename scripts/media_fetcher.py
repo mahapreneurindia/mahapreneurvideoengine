@@ -74,7 +74,7 @@ def _normalize_video_broll(src_mp4: str, dst_mp4: str, width: int, height: int, 
         f"scale={width}:{height}:force_original_aspect_ratio=increase,"
         f"crop={width}:{height},fps=30,format=yuv420p"
     )
-    subprocess.run(
+    proc = subprocess.run(
         [
             "ffmpeg",
             "-stream_loop", "-1",
@@ -89,10 +89,11 @@ def _normalize_video_broll(src_mp4: str, dst_mp4: str, width: int, height: int, 
             "-y",
             dst_mp4,
         ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
     )
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg _normalize_video_broll failed: {proc.stderr[-400:]}")
     return dst_mp4
 
 
@@ -105,7 +106,7 @@ def _ken_burns_photo_broll(src_img: str, dst_mp4: str, width: int, height: int, 
         f"zoompan=z='min(zoom+0.0012,1.18)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps=30,"
         f"format=yuv420p"
     )
-    subprocess.run(
+    proc = subprocess.run(
         [
             "ffmpeg",
             "-i", src_img,
@@ -119,10 +120,11 @@ def _ken_burns_photo_broll(src_img: str, dst_mp4: str, width: int, height: int, 
             "-y",
             dst_mp4,
         ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
     )
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg _ken_burns_photo_broll failed: {proc.stderr[-400:]}")
     return dst_mp4
 
 

@@ -53,16 +53,17 @@ def master_broadcast_audio(
 ) -> str:
     """Apply FFmpeg loudnorm to narration and mix theme-matched BGM at -18dB with afade."""
     if not bgm_enabled:
-        subprocess.run(
+        proc = subprocess.run(
             [
                 "ffmpeg", "-i", narration_wav,
                 "-af", "loudnorm",
                 "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", "-y", out_wav,
             ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
         )
+        if proc.returncode != 0:
+            raise RuntimeError(f"master_broadcast_audio (no-bgm) FFmpeg failed: {proc.stderr[-500:]}")
         return out_wav
 
     bgm_wav = generate_theme_bgm(theme_name, total_duration, f"{out_wav}.bgm.wav")
@@ -73,7 +74,7 @@ def master_broadcast_audio(
         f"afade=t=in:st=0:d=1.2,afade=t=out:st={fade_out_start:.2f}:d=1.5[bgm];"
         f"[voice][bgm]amix=inputs=2:duration=first:normalize=0[outa]"
     )
-    subprocess.run(
+    proc = subprocess.run(
         [
             "ffmpeg",
             "-i", narration_wav,
@@ -82,8 +83,9 @@ def master_broadcast_audio(
             "-map", "[outa]",
             "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", "-y", out_wav,
         ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
     )
+    if proc.returncode != 0:
+        raise RuntimeError(f"master_broadcast_audio FFmpeg failed: {proc.stderr[-500:]}")
     return out_wav
