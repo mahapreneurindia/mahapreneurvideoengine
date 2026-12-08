@@ -32,6 +32,11 @@ from engine.compositor import (
 )
 from engine.course_slates import parse_course_meta, render_lesson_slates
 from engine.doc_stitcher import stitch_documentary_chapters
+from engine.gamma_deck import (
+    generate_gamma_deck_pngs,
+    render_gamma_deck_video,
+    resolve_gamma_api_key,
+)
 from engine.pixabay_client import resolve_pixabay_api_key
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
@@ -1959,7 +1964,7 @@ def main() -> None:
         duration = get_audio_duration(audio_file)
         audio_files.append(audio_file)
 
-        if render_style in ("2d_animation", "25d_cutaway", "ugc_clone") and not custom_image_url:
+        if render_style in ("2d_animation", "25d_cutaway", "ugc_clone", "gamma_deck") and not custom_image_url:
             skia_img = None
         else:
             skia_img = fetch_chapter_image(
@@ -2056,6 +2061,34 @@ def main() -> None:
         )
         _finalize_with_course_slates(args.output)
         print(f"Final ugc_clone video saved to {args.output}: {result_ugc}")
+        return
+
+    if render_style == "gamma_deck":
+        gamma_key = resolve_gamma_api_key(payload)
+        png_cards = generate_gamma_deck_pngs(
+            video_title=video_title,
+            chapters=chapters,
+            aspect_ratio=aspect_ratio,
+            gamma_api_key=gamma_key,
+            work_dir=WORK_DIR,
+            theme=theme,
+            brand_kit=brand_kit,
+        )
+        result_gamma = render_gamma_deck_video(
+            png_cards=png_cards,
+            timeline_items=timeline_items,
+            theme_name=theme_name,
+            theme=theme,
+            canvas_w=canvas_w,
+            canvas_h=canvas_h,
+            work_dir=WORK_DIR,
+            master_audio_path=master_audio_path,
+            output_mp4=args.output,
+            bgm_enabled=bgm_enabled,
+            pacing_preset=pacing_preset,
+        )
+        _finalize_with_course_slates(args.output)
+        print(f"Final gamma_deck video saved to {args.output}: {result_gamma}", flush=True)
         return
 
     if render_style in ("2d_animation", "25d_cutaway"):

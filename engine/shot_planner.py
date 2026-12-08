@@ -10,7 +10,7 @@ _NUMBER_STAT_RE = re.compile(
 )
 
 
-_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "25d_cutaway", "ugc_clone", "broll")
+_VALID_RENDER_STYLES = ("hybrid", "2d_animation", "25d_cutaway", "ugc_clone", "gamma_deck", "broll")
 _RENDER_STYLE_ALIASES = {
     "zack_style": "25d_cutaway",
     "xray_cutaway": "25d_cutaway",
@@ -19,6 +19,7 @@ _RENDER_STYLE_ALIASES = {
     "avatar_ugc": "ugc_clone",
     "cartoon_ugc": "ugc_clone",
     "digital_clone": "ugc_clone",
+    "gamma": "gamma_deck",
 }
 _VALID_PACING_PRESETS = ("standard", "zack_explainer")
 
