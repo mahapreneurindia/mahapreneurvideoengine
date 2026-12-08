@@ -22,6 +22,12 @@ from engine.hyperframes_bridge import (
     render_hyperframes_scene,
 )
 from engine.lottie_resolver import load_lottie_manifest, resolve_lottie_asset
+from engine.broll_providers import (
+    USER_AGENT as BROLL_UA,
+    generate_gemini_scene_still,
+    search_coverr_videos,
+    search_unsplash_photos,
+)
 from engine.model3d_resolver import load_3d_manifest, resolve_model_3d
 from engine.pixabay_client import resolve_pixabay_api_key, select_best_pixabay_video_url
 from engine.shot_planner import (
@@ -257,6 +263,12 @@ def main() -> None:
     }
     assert select_best_pixabay_video_url(pb_hit, 1920, 1080) == "https://cdn.pixabay.com/large.mp4"
     assert select_best_pixabay_video_url(pb_hit, 1280, 720) == "https://cdn.pixabay.com/med.mp4"
+
+    # 9. Verify keyless-first B-roll providers (empty-key safety & User-Agent)
+    assert "MahapreneurVideoEngine/1.0" in BROLL_UA and "contact@mahapreneur.in" in BROLL_UA
+    assert search_coverr_videos("farm", "") == []
+    assert search_unsplash_photos("farm", "") == []
+    assert generate_gemini_scene_still("farm", "", out_img="out.png") is None
 
     print(
         f"verify_2d_payload PASSED: {len(shots)} 2D shots + {len(shots_25d)} 2.5D/3D shots planned, "

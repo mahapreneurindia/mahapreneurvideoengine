@@ -2047,11 +2047,7 @@ def main() -> None:
     use_broadcast_broll = bool(
         str(data.get("render_mode") or "").strip().lower() == "broadcast"
         or render_style == "broll"
-        or (
-            bool(pixabay_key or pexels_key)
-            and not is_data_explainer
-            and not has_explicit_graphics
-        )
+        or (not is_data_explainer and not has_explicit_graphics)
     )
 
     if use_broadcast_broll:
@@ -2079,6 +2075,7 @@ def main() -> None:
                 fallback_title=video_title,
                 pixabay_api_key=pixabay_key,
                 pexels_api_key=pexels_key,
+                brand_kit=brand_kit,
             )
             overlaid_mp4 = os.path.join(WORK_DIR, f"scene_overlaid_{idx}.mp4")
             composite_scene_overlays(

@@ -21,7 +21,15 @@ from engine.pixabay_client import (
 
 PEXELS_VIDEO_API = "https://api.pexels.com/videos/search"
 PEXELS_PHOTO_API = "https://api.pexels.com/v1/search"
-USER_AGENT = "MahapreneurVideoEngine/2.0"
+USER_AGENT = "MahapreneurVideoEngine/1.0 (contact@mahapreneur.in)"
+
+from engine.broll_providers import (
+    generate_gemini_scene_still,
+    search_coverr_videos,
+    search_openverse_images,
+    search_unsplash_photos,
+    search_wikimedia_media,
+)
 
 
 def build_pexels_query(scene: dict, fallback_title: str = "") -> str:
@@ -119,7 +127,13 @@ def _ken_burns_photo_broll(src_img: str, dst_mp4: str, width: int, height: int, 
 
 
 def _procedural_motion_broll(
-    dst_mp4: str, width: int, height: int, duration: float, theme: dict, seed: int = 0
+    dst_mp4: str,
+    width: int,
+    height: int,
+    duration: float,
+    theme: dict,
+    seed: int = 0,
+    brand_kit: dict | None = None,
 ) -> str:
     """Generate a dynamic animated procedural gradient + subtle geometric motion background."""
     total_frames = max(15, int(round(duration * 30)))
@@ -149,6 +163,18 @@ def _procedural_motion_broll(
     bg_top = theme.get("bg_top", (15, 23, 42))
     bg_bottom = theme.get("bg_bottom", (2, 6, 23))
     accent = theme.get("accent", (245, 158, 11))
+    if isinstance(brand_kit, dict):
+        for bk_key, dst_key in (("primary_hex", "bg_top"), ("accent_hex", "accent")):
+            hx = str(brand_kit.get(bk_key) or "").strip().lstrip("#")
+            if len(hx) == 6:
+                try:
+                    rgb = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+                    if dst_key == "bg_top":
+                        bg_top = rgb
+                    else:
+                        accent = rgb
+                except ValueError:
+                    pass
 
     try:
         for f_idx in range(total_frames):
@@ -199,16 +225,87 @@ def fetch_scene_broll(
     fallback_title: str = "",
     pixabay_api_key: str | None = None,
     pexels_api_key: str | None = None,
+    brand_kit: dict | None = None,
 ) -> str:
-    """Fetch deduplicated B-roll: Pixabay (Primary) -> Pexels (Secondary) -> Procedural motion."""
+    """Fetch B-roll: Coverr -> Wikimedia Commons -> Openverse -> Unsplash -> Gemini Still -> Procedural."""
     out_mp4 = os.path.join(work_dir, f"broll_{index}.mp4")
+    coverr_key = (os.environ.get("COVERR_API_KEY") or "").strip()
+    unsplash_key = (os.environ.get("UNSPLASH_ACCESS_KEY") or "").strip()
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
     pixabay_key = (pixabay_api_key or os.environ.get("PIXABAY_API_KEY") or "").strip()
     pexels_key = (pexels_api_key or os.environ.get("PEXELS_API_KEY") or "").strip()
     orientation = "portrait" if height > width else "landscape"
     pb_orientation = "vertical" if height > width else "horizontal"
+    aspect_ratio = "9:16" if height > width else "16:9"
     query = build_pexels_query(scene, fallback_title)
+    cache_dir = os.path.join(work_dir, "broll_cache")
 
-    # 1. Primary: Pixabay Videos API -> Pixabay Images API
+    # Tier 1: Coverr Video API (optional COVERR_API_KEY)
+    if coverr_key:
+        try:
+            for vid in search_coverr_videos(query, coverr_key, orientation=orientation, cache_dir=cache_dir):
+                if vid["id"] in used_ids:
+                    continue
+                raw_mp4 = os.path.join(work_dir, f"coverr_raw_{index}.mp4")
+                if _download_stream(vid["url"], raw_mp4):
+                    used_ids.add(vid["id"])
+                    print(f"Scene {index}: Coverr video '{query}' (id={vid['id']})")
+                    return _normalize_video_broll(raw_mp4, out_mp4, width, height, duration)
+        except Exception as exc:
+            print(f"WARNING: Coverr search failed for '{query}': {exc}")
+
+    # Tier 2: Wikimedia Commons Video & Image API (Zero-Key)
+    try:
+        for item in search_wikimedia_media(query, min_width=800, cache_dir=cache_dir):
+            if item["id"] in used_ids:
+                continue
+            ext = ".webm" if "webm" in str(item.get("mime", "")) else (".mp4" if item["kind"] == "video" else ".jpg")
+            raw_path = os.path.join(work_dir, f"wikimedia_raw_{index}{ext}")
+            if _download_stream(item["url"], raw_path):
+                used_ids.add(item["id"])
+                print(f"Scene {index}: Wikimedia {item['kind']} '{query}' (id={item['id']})")
+                if item["kind"] == "video":
+                    return _normalize_video_broll(raw_path, out_mp4, width, height, duration)
+                return _ken_burns_photo_broll(raw_path, out_mp4, width, height, duration)
+    except Exception as exc:
+        print(f"WARNING: Wikimedia Commons search failed for '{query}': {exc}")
+
+    # Tier 3: Openverse Image API (Zero-Key)
+    try:
+        for item in search_openverse_images(query, min_width=800, cache_dir=cache_dir):
+            if item["id"] in used_ids:
+                continue
+            raw_img = os.path.join(work_dir, f"openverse_img_{index}.jpg")
+            if _download_stream(item["url"], raw_img):
+                used_ids.add(item["id"])
+                print(f"Scene {index}: Openverse photo '{query}' (id={item['id']})")
+                return _ken_burns_photo_broll(raw_img, out_mp4, width, height, duration)
+    except Exception as exc:
+        print(f"WARNING: Openverse search failed for '{query}': {exc}")
+
+    # Tier 4: Unsplash Image API (optional UNSPLASH_ACCESS_KEY)
+    if unsplash_key:
+        try:
+            for item in search_unsplash_photos(query, unsplash_key, orientation=orientation, cache_dir=cache_dir):
+                if item["id"] in used_ids:
+                    continue
+                raw_img = os.path.join(work_dir, f"unsplash_img_{index}.jpg")
+                if _download_stream(item["url"], raw_img):
+                    used_ids.add(item["id"])
+                    print(f"Scene {index}: Unsplash photo '{query}' (id={item['id']})")
+                    return _ken_burns_photo_broll(raw_img, out_mp4, width, height, duration)
+        except Exception as exc:
+            print(f"WARNING: Unsplash search failed for '{query}': {exc}")
+
+    # Tier 5: Gemini Custom Scene Still + FFmpeg Ken Burns (optional GEMINI_API_KEY)
+    if gemini_key:
+        cue = str(scene.get("visual_cue") or query).strip()
+        gem_img = os.path.join(work_dir, f"gemini_still_{index}.png")
+        if generate_gemini_scene_still(cue, gemini_key, aspect_ratio=aspect_ratio, out_img=gem_img):
+            print(f"Scene {index}: Gemini scene still Ken Burns '{cue}'")
+            return _ken_burns_photo_broll(gem_img, out_mp4, width, height, duration)
+
+    # Optional legacy hooks (PIXABAY_API_KEY / PEXELS_API_KEY) if explicitly supplied
     if pixabay_key:
         try:
             for vid in search_pixabay_videos(query, pixabay_key, orientation=pb_orientation, per_page=8):
@@ -297,4 +394,4 @@ def fetch_scene_broll(
             print(f"WARNING: Pexels photo search failed for '{query}': {exc}")
 
     print(f"Scene {index}: generating procedural {theme.get('name')} motion backdrop")
-    return _procedural_motion_broll(out_mp4, width, height, duration, theme, seed=index)
+    return _procedural_motion_broll(out_mp4, width, height, duration, theme, seed=index, brand_kit=brand_kit)
