@@ -33,6 +33,7 @@ from engine.compositor import (
 from engine.course_slates import parse_course_meta, render_lesson_slates
 from engine.doc_stitcher import stitch_documentary_chapters
 from engine.gamma_deck import (
+    extract_gamma_options,
     generate_gamma_deck_pngs,
     render_gamma_deck_video,
     resolve_gamma_api_key,
@@ -2065,6 +2066,7 @@ def main() -> None:
 
     if render_style == "gamma_deck":
         gamma_key = resolve_gamma_api_key(payload)
+        gamma_opts = extract_gamma_options(payload)
         png_cards = generate_gamma_deck_pngs(
             video_title=video_title,
             chapters=chapters,
@@ -2073,6 +2075,9 @@ def main() -> None:
             work_dir=WORK_DIR,
             theme=theme,
             brand_kit=brand_kit,
+            gamma_template_id=gamma_opts["gamma_template_id"],
+            gamma_theme_hint=gamma_opts["gamma_theme_hint"],
+            detected_subject=gamma_opts["detected_subject"],
         )
         result_gamma = render_gamma_deck_video(
             png_cards=png_cards,

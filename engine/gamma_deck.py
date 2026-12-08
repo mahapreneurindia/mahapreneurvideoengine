@@ -139,6 +139,113 @@ def _render_editorial_fallback_cards(
     return out_paths
 
 
+def extract_gamma_template_id(raw: str | None) -> str:
+    """Extract Gamma template ID, stripping any https://gamma.app/docs/...- prefix."""
+    val = str(raw or "").strip()
+    if not val:
+        return ""
+    if "gamma.app/" in val:
+        val = val.rstrip("/").split("/")[-1].split("?")[0]
+        if "-" in val:
+            val = val.rsplit("-", 1)[-1]
+    return val
+
+
+def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, str]:
+    """Extract gamma_template_id, gamma_theme_hint, and detected_subject from payload."""
+    if not isinstance(payload, dict):
+        return {"gamma_template_id": "", "gamma_theme_hint": "", "detected_subject": ""}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    script = payload.get("script") if isinstance(payload.get("script"), dict) else {}
+
+    def _pick(key: str) -> str:
+        for src in (script, data, payload):
+            if isinstance(src, dict) and src.get(key):
+                return str(src[key]).strip()
+        return ""
+
+    return {
+        "gamma_template_id": extract_gamma_template_id(_pick("gamma_template_id")),
+        "gamma_theme_hint": _pick("gamma_theme_hint"),
+        "detected_subject": _pick("detected_subject"),
+    }
+
+
+def _poll_generation(poll_url: str, api_key: str, label: str) -> str:
+    """Poll a Gamma v1.0 generation endpoint every 5s up to 4 minutes and return exportUrl."""
+    deadline = time.monotonic() + POLL_TIMEOUT_SEC
+    headers = {"X-API-KEY": api_key}
+    while time.monotonic() < deadline:
+        time.sleep(POLL_INTERVAL_SEC)
+        poll = requests.get(poll_url, headers=headers, timeout=30)
+        if poll.status_code not in (200, 201):
+            continue
+        pdata = poll.json()
+        status = str(pdata.get("status") or "").lower()
+        print(f"[GammaDeck] {label} poll status: {status}")
+        if status == "completed":
+            export_url = str(pdata.get("exportUrl") or pdata.get("export_url") or "").strip()
+            if not export_url:
+                raise RuntimeError(f"Gamma {label} completed without exportUrl")
+            return export_url
+        if status in ("failed", "error", "cancelled"):
+            raise RuntimeError(f"Gamma {label} failed: {pdata.get('error') or status}")
+    raise TimeoutError(f"Gamma {label} timed out after {POLL_TIMEOUT_SEC}s")
+
+
+def match_gamma_theme_id(
+    api_key: str,
+    gamma_theme_hint: str = "",
+    detected_subject: str = "",
+) -> str | None:
+    """Query GET /v1.0/themes and score theme names/keywords against hint & subject."""
+    if not api_key:
+        return None
+    try:
+        resp = requests.get(f"{GAMMA_API_BASE}/themes", headers={"X-API-KEY": api_key}, timeout=15)
+        if resp.status_code != 200:
+            return None
+        raw = resp.json()
+        themes = raw.get("data") or raw.get("themes") or (raw if isinstance(raw, list) else [])
+        if not isinstance(themes, list) or not themes:
+            return None
+
+        subj_blob = f"{gamma_theme_hint} {detected_subject}".lower()
+        keywords: list[str] = [w for w in re.split(r"[\s,_-]+", subj_blob) if len(w) > 2]
+        if any(k in subj_blob for k in ("history", "documentary", "heritage", "मराठा", "इतिहास")):
+            keywords.extend(["warm", "editorial", "classic", "history", "sepia", "ivory"])
+        elif any(k in subj_blob for k in ("agri", "farm", "dairy", "rural", "शेत", "कृषी")):
+            keywords.extend(["nature", "green", "earth", "leaf", "organic"])
+        else:
+            keywords.extend(["clean", "corporate", "modern", "navy", "slate", "business"])
+
+        best_id: str | None = None
+        best_score = 0
+        for th in themes:
+            if not isinstance(th, dict):
+                continue
+            tid = str(th.get("id") or th.get("themeId") or "").strip()
+            if not tid:
+                continue
+            t_blob = " ".join(
+                [
+                    str(th.get("name") or ""),
+                    str(th.get("description") or ""),
+                    " ".join(str(x) for x in (th.get("keywords") or [])),
+                ]
+            ).lower()
+            score = sum(2 if kw in t_blob else 0 for kw in keywords)
+            if score > best_score:
+                best_score = score
+                best_id = tid
+        if best_id:
+            print(f"[GammaDeck] Matched themeId={best_id} (score={best_score})")
+        return best_id
+    except Exception as exc:
+        print(f"[GammaDeck] Theme lookup skipped ({exc})")
+        return None
+
+
 def generate_gamma_deck_pngs(
     video_title: str,
     chapters: list[dict[str, Any]],
@@ -147,8 +254,11 @@ def generate_gamma_deck_pngs(
     work_dir: str,
     theme: dict[str, Any],
     brand_kit: dict[str, Any],
+    gamma_template_id: str = "",
+    gamma_theme_hint: str = "",
+    detected_subject: str = "",
 ) -> list[str]:
-    """Generate PNG slides via Gamma API v1.0 (exportAs='png') or local editorial fallback."""
+    """Generate PNG slides via Gamma v1.0 (template-first or auto-theme) or local fallback."""
     width, height = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
     cards_dir = os.path.join(work_dir, "gamma_cards")
     os.makedirs(cards_dir, exist_ok=True)
@@ -159,67 +269,102 @@ def generate_gamma_deck_pngs(
         return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
     input_text, num_cards = build_gamma_deck_input(video_title, chapters)
-    req_body = {
-        "inputText": input_text,
-        "textMode": "condense" if len(input_text) > 2500 else "preserve",
-        "format": "social" if aspect_ratio == "9:16" else "presentation",
-        "numCards": num_cards,
-        "cardOptions": {"dimensions": "9x16" if aspect_ratio == "9:16" else "16x9"},
-        "exportAs": "png",
-    }
+    fmt = "social" if aspect_ratio == "9:16" else "presentation"
+    dims = "9x16" if aspect_ratio == "9:16" else "16x9"
     headers = {"X-API-KEY": gamma_api_key, "Content-Type": "application/json"}
+    clean_tpl = extract_gamma_template_id(gamma_template_id)
 
     try:
-        print(f"[GammaDeck] Submitting Gamma v1.0 generation (numCards={num_cards}, format={req_body['format']})...")
-        resp = requests.post(f"{GAMMA_API_BASE}/generations", json=req_body, headers=headers, timeout=30)
-        if resp.status_code not in (200, 201, 202):
-            raise RuntimeError(f"Gamma POST failed (HTTP {resp.status_code}): {resp.text[:200]}")
-        gen_data = resp.json()
-        gen_id = str(gen_data.get("generationId") or gen_data.get("id") or "").strip()
-        if not gen_id:
-            raise RuntimeError("Gamma response missing generationId")
-
-        deadline = time.monotonic() + POLL_TIMEOUT_SEC
         export_url = ""
-        while time.monotonic() < deadline:
-            time.sleep(POLL_INTERVAL_SEC)
-            poll = requests.get(f"{GAMMA_API_BASE}/generations/{gen_id}", headers={"X-API-KEY": gamma_api_key}, timeout=30)
-            if poll.status_code not in (200, 201):
-                continue
-            pdata = poll.json()
-            status = str(pdata.get("status") or "").lower()
-            print(f"[GammaDeck] Poll status: {status}")
-            if status == "completed":
-                export_url = str(pdata.get("exportUrl") or pdata.get("export_url") or "").strip()
-                break
-            if status in ("failed", "error", "cancelled"):
-                raise RuntimeError(f"Gamma generation failed: {pdata.get('error') or status}")
 
+        # Path A: Template-First (Agent generations -> Classic from-template fallback)
+        if clean_tpl:
+            try:
+                print(f"[GammaDeck] Path A1: POST /v1.0/agent/generations (templateId={clean_tpl})...")
+                a_resp = requests.post(
+                    f"{GAMMA_API_BASE}/agent/generations",
+                    json={
+                        "prompt": input_text,
+                        "templateId": clean_tpl,
+                        "format": fmt,
+                        "numCards": num_cards,
+                        "exportAs": "png",
+                    },
+                    headers=headers,
+                    timeout=30,
+                )
+                if a_resp.status_code in (200, 201, 202):
+                    ag_id = str(a_resp.json().get("generationId") or a_resp.json().get("id") or "").strip()
+                    if ag_id:
+                        export_url = _poll_generation(f"{GAMMA_API_BASE}/agent/generations/{ag_id}", gamma_api_key, "agent-template")
+                elif a_resp.status_code in (400, 404):
+                    print(f"[GammaDeck] Path A2: /agent/generations returned {a_resp.status_code}; retrying /generations/from-template...")
+                    c_resp = requests.post(
+                        f"{GAMMA_API_BASE}/generations/from-template",
+                        json={
+                            "gammaId": clean_tpl,
+                            "prompt": input_text,
+                            "exportAs": "png",
+                        },
+                        headers=headers,
+                        timeout=30,
+                    )
+                    if c_resp.status_code in (200, 201, 202):
+                        cg_id = str(c_resp.json().get("generationId") or c_resp.json().get("id") or "").strip()
+                        if cg_id:
+                            export_url = _poll_generation(f"{GAMMA_API_BASE}/generations/{cg_id}", gamma_api_key, "from-template")
+            except Exception as tpl_exc:
+                print(f"[GammaDeck] Template generation fallback to Path B ({tpl_exc})")
+
+        # Path B: Auto-Theme Generation via GET /v1.0/themes -> POST /v1.0/generations
         if not export_url:
-            raise TimeoutError(f"Gamma generation timed out or missing exportUrl after {POLL_TIMEOUT_SEC}s")
+            theme_id = match_gamma_theme_id(gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject)
+            req_body: dict[str, Any] = {
+                "inputText": input_text,
+                "textMode": "condense" if len(input_text) > 2500 else "preserve",
+                "format": fmt,
+                "numCards": num_cards,
+                "cardOptions": {"dimensions": dims},
+                "exportAs": "png",
+            }
+            if theme_id:
+                req_body["themeId"] = theme_id
+            print(f"[GammaDeck] Path B: POST /v1.0/generations (numCards={num_cards}, format={fmt}, themeId={theme_id})...")
+            resp = requests.post(f"{GAMMA_API_BASE}/generations", json=req_body, headers=headers, timeout=30)
+            if resp.status_code not in (200, 201, 202):
+                raise RuntimeError(f"Gamma POST failed (HTTP {resp.status_code}): {resp.text[:200]}")
+            gen_id = str(resp.json().get("generationId") or resp.json().get("id") or "").strip()
+            if not gen_id:
+                raise RuntimeError("Gamma response missing generationId")
+            export_url = _poll_generation(f"{GAMMA_API_BASE}/generations/{gen_id}", gamma_api_key, "auto-theme")
 
-        zip_path = os.path.join(work_dir, "gamma_cards.zip")
+        # Download exportUrl (supports both .zip archive and single .png)
+        dl_path = os.path.join(work_dir, "gamma_export_artifact")
         dl = requests.get(export_url, timeout=120, stream=True)
         dl.raise_for_status()
-        with open(zip_path, "wb") as zf_out:
+        with open(dl_path, "wb") as dl_out:
             for chunk in dl.iter_content(chunk_size=65536):
                 if chunk:
-                    zf_out.write(chunk)
-
-        raw_extract_dir = os.path.join(cards_dir, "raw")
-        os.makedirs(raw_extract_dir, exist_ok=True)
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            zf.extractall(raw_extract_dir)
+                    dl_out.write(chunk)
 
         raw_pngs: list[str] = []
-        for root, _, files in os.walk(raw_extract_dir):
-            for fname in files:
-                if fname.lower().endswith(".png"):
-                    raw_pngs.append(os.path.join(root, fname))
-        raw_pngs.sort(key=_natural_sort_key)
+        if zipfile.is_zipfile(dl_path):
+            raw_extract_dir = os.path.join(cards_dir, "raw")
+            os.makedirs(raw_extract_dir, exist_ok=True)
+            with zipfile.ZipFile(dl_path, "r") as zf:
+                zf.extractall(raw_extract_dir)
+            for root, _, files in os.walk(raw_extract_dir):
+                for fname in files:
+                    if fname.lower().endswith(".png"):
+                        raw_pngs.append(os.path.join(root, fname))
+            raw_pngs.sort(key=_natural_sort_key)
+        else:
+            single_png = os.path.join(cards_dir, "single_export.png")
+            os.replace(dl_path, single_png)
+            raw_pngs = [single_png]
 
         if not raw_pngs:
-            raise RuntimeError("Gamma export zip contained zero PNG files")
+            raise RuntimeError("Gamma export contained zero PNG files")
 
         normalized: list[str] = []
         for idx, rp in enumerate(raw_pngs):
