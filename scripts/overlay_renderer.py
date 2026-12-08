@@ -97,6 +97,8 @@ def composite_scene_overlays(
     stat_bg = theme.get("stat_bg", accent)
     stat_fg = theme.get("stat_fg", (15, 23, 42))
 
+    err_log_path = f"{out_mp4}.ffmpeg.log"
+    err_fh = open(err_log_path, "wb")
     decoder = subprocess.Popen(
         ["ffmpeg", "-i", broll_mp4, "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", "30", "-"],
         stdout=subprocess.PIPE,
@@ -108,7 +110,7 @@ def composite_scene_overlays(
             "-c:v", "libx264", "-preset", "fast", "-crf", "24", "-pix_fmt", "yuv420p", "-y", out_mp4,
         ],
         stdin=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=err_fh,
     )
     assert decoder.stdout is not None and encoder.stdin is not None
 
@@ -220,9 +222,24 @@ def composite_scene_overlays(
             encoder.stdin.write(surface.toarray().tobytes())
 
         encoder.stdin.close()
-        if encoder.wait() != 0:
-            raise RuntimeError(f"FFmpeg overlay failed for scene {scene_index}")
+        rc = encoder.wait()
+        err_fh.close()
+        if rc != 0:
+            err_txt = ""
+            if os.path.isfile(err_log_path):
+                with open(err_log_path, "r", encoding="utf-8", errors="replace") as ef:
+                    err_txt = ef.read()[-500:]
+            raise RuntimeError(f"FFmpeg overlay failed for scene {scene_index}: {err_txt}")
+        if os.path.isfile(err_log_path):
+            try:
+                os.remove(err_log_path)
+            except OSError:
+                pass
     finally:
+        try:
+            err_fh.close()
+        except Exception:
+            pass
         decoder.kill()
         decoder.wait()
         if encoder.poll() is None:

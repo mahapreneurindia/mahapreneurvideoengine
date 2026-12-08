@@ -61,7 +61,7 @@ from tts_sarvam import sanitize_tts_text, synthesize_marathi_tts, tighten_wav_si
 WIDTH = 1920
 HEIGHT = 1080
 FPS = 30
-WORK_DIR = "/tmp/video-job"
+WORK_DIR = os.environ.get("VIDEO_WORK_DIR", "/tmp/video-job")
 TRANSITION_SEC = 0.8
 
 THEMES = {
@@ -1769,10 +1769,23 @@ def main() -> None:
     font_path = os.path.join(WORK_DIR, "Mukta-Bold.ttf")
     if not os.path.isfile(font_path):
         print("Downloading Marathi font...")
-        urllib.request.urlretrieve(
-            "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
-            font_path,
-        )
+        try:
+            urllib.request.urlretrieve(
+                "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
+                font_path,
+            )
+        except Exception as exc:
+            print(f"Font download failed ({exc}); searching local system Devanagari fonts...")
+            for cand in (
+                "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+                "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+                "C:/Windows/Fonts/Nirmala.ttf",
+                "C:/Windows/Fonts/arial.ttf",
+            ):
+                if os.path.isfile(cand):
+                    font_path = cand
+                    break
 
     typeface = skia.Typeface.MakeFromFile(font_path) or skia.Typeface.MakeDefault()
     hb_font, upem = create_hb_font(font_path)
@@ -2136,12 +2149,16 @@ if __name__ == "__main__":
     try:
         main()
     except subprocess.CalledProcessError as exc:
-        print(f"FATAL subprocess error (rc={exc.returncode}): {exc.cmd}", file=sys.stderr)
+        print(f"FATAL subprocess error (rc={exc.returncode}): {exc.cmd}", file=sys.stderr, flush=True)
         if exc.stderr:
-            print(f"STDERR:\n{exc.stderr}", file=sys.stderr)
-        traceback.print_exc()
+            print(f"STDERR:\n{exc.stderr}", file=sys.stderr, flush=True)
+        traceback.print_exc(file=sys.stderr)
+        sys.stdout.flush()
+        sys.stderr.flush()
         sys.exit(1)
     except Exception as exc:
-        print(f"FATAL render error: {exc}", file=sys.stderr)
-        traceback.print_exc()
+        print(f"FATAL render error: {exc}", file=sys.stderr, flush=True)
+        traceback.print_exc(file=sys.stderr)
+        sys.stdout.flush()
+        sys.stderr.flush()
         sys.exit(1)
