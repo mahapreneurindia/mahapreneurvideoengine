@@ -142,6 +142,8 @@ def _procedural_motion_broll(
     info = skia.ImageInfo.Make(width, height, skia.kRGBA_8888_ColorType, skia.kPremul_AlphaType)
     surface = skia.Surface.MakeRaster(info)
 
+    proc_log = f"{dst_mp4}.ffmpeg.log"
+    err_fh = open(proc_log, "wb")
     proc = subprocess.Popen(
         [
             "ffmpeg",
@@ -158,7 +160,7 @@ def _procedural_motion_broll(
             dst_mp4,
         ],
         stdin=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=err_fh,
     )
     assert proc.stdin is not None
 
@@ -206,9 +208,24 @@ def _procedural_motion_broll(
 
             proc.stdin.write(surface.toarray().tobytes())
         proc.stdin.close()
-        if proc.wait() != 0:
-            raise RuntimeError("Procedural motion B-roll FFmpeg failed")
+        rc = proc.wait()
+        err_fh.close()
+        if rc != 0:
+            err_txt = ""
+            if os.path.isfile(proc_log):
+                with open(proc_log, "r", encoding="utf-8", errors="replace") as ef:
+                    err_txt = ef.read()[-500:]
+            raise RuntimeError(f"Procedural motion B-roll FFmpeg failed (rc={rc}): {err_txt}")
+        if os.path.isfile(proc_log):
+            try:
+                os.remove(proc_log)
+            except OSError:
+                pass
     except Exception:
+        try:
+            err_fh.close()
+        except Exception:
+            pass
         proc.kill()
         proc.wait()
         raise

@@ -1775,10 +1775,10 @@ def main() -> None:
                 font_path,
             )
         except Exception as exc:
-            print(f"Font download failed ({exc}); searching local system Devanagari fonts...")
+            print(f"Font download failed ({exc}); searching local system Devanagari fonts...", flush=True)
             for cand in (
-                "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
                 "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
                 "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
                 "C:/Windows/Fonts/Nirmala.ttf",
                 "C:/Windows/Fonts/arial.ttf",
@@ -1786,6 +1786,17 @@ def main() -> None:
                 if os.path.isfile(cand):
                     font_path = cand
                     break
+            else:
+                try:
+                    fc_out = subprocess.check_output(
+                        ["fc-match", "Noto Sans Devanagari", "-f", "%{file}"],
+                        text=True,
+                        timeout=5,
+                    ).strip()
+                    if fc_out and os.path.isfile(fc_out):
+                        font_path = fc_out
+                except Exception:
+                    pass
 
     typeface = skia.Typeface.MakeFromFile(font_path) or skia.Typeface.MakeDefault()
     hb_font, upem = create_hb_font(font_path)
@@ -2149,16 +2160,18 @@ if __name__ == "__main__":
     try:
         main()
     except subprocess.CalledProcessError as exc:
-        print(f"FATAL subprocess error (rc={exc.returncode}): {exc.cmd}", file=sys.stderr, flush=True)
+        print(f"FATAL subprocess error (rc={exc.returncode}): {exc.cmd}", flush=True)
+        if exc.stdout:
+            print(f"STDOUT:\n{exc.stdout}", flush=True)
         if exc.stderr:
-            print(f"STDERR:\n{exc.stderr}", file=sys.stderr, flush=True)
-        traceback.print_exc(file=sys.stderr)
+            print(f"STDERR:\n{exc.stderr}", flush=True)
+        print(traceback.format_exc(), flush=True)
         sys.stdout.flush()
         sys.stderr.flush()
         sys.exit(1)
     except Exception as exc:
-        print(f"FATAL render error: {exc}", file=sys.stderr, flush=True)
-        traceback.print_exc(file=sys.stderr)
+        print(f"FATAL render error: {exc}", flush=True)
+        print(traceback.format_exc(), flush=True)
         sys.stdout.flush()
         sys.stderr.flush()
         sys.exit(1)

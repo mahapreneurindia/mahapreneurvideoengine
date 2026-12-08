@@ -63,7 +63,7 @@ jobs:
             EXTRA_PKGS="ffmpeg"
           fi
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_PKGS fonts-noto-core fonts-lohit-deva fontconfig
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_PKGS fonts-noto-core fonts-noto-extra fonts-lohit-deva fontconfig
           fc-cache -fv
 
       - name: Install Python Requirements
@@ -74,6 +74,7 @@ jobs:
 
       - name: Process Sarvam AI & Render Video
         env:
+          PYTHONUNBUFFERED: "1"
           SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
           COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
@@ -118,11 +119,11 @@ jobs:
           echo "Detected render_mode: $RENDER_MODE"
 
           if [ "$RENDER_MODE" = "ugc_ad" ]; then
-            python3 ugc_engine/render_ugc.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --manifest /tmp/video-job/ugc_manifest.json
+            python3 -u ugc_engine/render_ugc.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --manifest /tmp/video-job/ugc_manifest.json
           elif [ "$RENDER_MODE" = "gamma_course" ] || [ "$RENDER_MODE" = "gamma_carousel" ]; then
-            python3 gamma_engine/render_gamma_course.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --result-out /tmp/video-job/upload_result.json
+            python3 -u gamma_engine/render_gamma_course.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --result-out /tmp/video-job/upload_result.json
           else
-            python3 scripts/render.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --render-style "$RENDER_STYLE" --theme "$VIDEO_THEME" --pacing-preset "$PACING_PRESET" --stitch-mode "$STITCH_MODE" --chapter-manifest-json "$CHAPTER_MANIFEST_JSON"
+            python3 -u scripts/render.py --payload /tmp/video-job/payload.json --output /tmp/video-job/final.mp4 --render-style "$RENDER_STYLE" --theme "$VIDEO_THEME" --pacing-preset "$PACING_PRESET" --stitch-mode "$STITCH_MODE" --chapter-manifest-json "$CHAPTER_MANIFEST_JSON"
           fi
 
       - name: Upload to Supabase Storage
@@ -136,9 +137,9 @@ jobs:
           if [ -f /tmp/video-job/upload_result.json ]; then
             echo "Artifacts already uploaded by engine; skipping duplicate upload."
           elif [ -f /tmp/video-job/ugc_manifest.json ]; then
-            python3 scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --manifest /tmp/video-job/ugc_manifest.json --result-out /tmp/video-job/upload_result.json
+            python3 -u scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --manifest /tmp/video-job/ugc_manifest.json --result-out /tmp/video-job/upload_result.json
           else
-            python3 scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --result-out /tmp/video-job/upload_result.json
+            python3 -u scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --result-out /tmp/video-job/upload_result.json
           fi
 
       - name: Send Webhook to Next.js

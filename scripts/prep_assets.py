@@ -123,6 +123,7 @@ def prepare_chapter_card(
     card_path = os.path.join(work_dir, f"card_bg_{index}.png")
 
     fetched: str | None = None
+    low_detail_fallback: str | None = None
     if custom_image_url:
         fetched = download_custom_image(custom_image_url, raw_path)
 
@@ -137,6 +138,14 @@ def prepare_chapter_card(
                 print(
                     f"Chapter {index}: skipping low-detail/sky fallback image for '{candidate}'."
                 )
+                if not low_detail_fallback and os.path.isfile(candidate_path) and os.path.getsize(candidate_path) > 512:
+                    ld_path = os.path.join(work_dir, f"raw_lowdetail_{index}.png")
+                    try:
+                        import shutil
+                        shutil.copyfile(candidate_path, ld_path)
+                        low_detail_fallback = ld_path
+                    except Exception:
+                        pass
 
     if not fetched:
         gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
@@ -150,6 +159,10 @@ def prepare_chapter_card(
                 )
             except Exception as exc:
                 print(f"Chapter {index}: Gemini fallback skipped ({exc})")
+
+    if not fetched and low_detail_fallback and os.path.isfile(low_detail_fallback):
+        print(f"Chapter {index}: using downloaded Wikimedia photo fallback ({low_detail_fallback}).")
+        fetched = low_detail_fallback
 
     if not fetched:
         print(f"Chapter {index}: generating local gradient fallback card.")

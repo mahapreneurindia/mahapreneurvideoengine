@@ -99,10 +99,12 @@ def composite_scene_overlays(
 
     err_log_path = f"{out_mp4}.ffmpeg.log"
     err_fh = open(err_log_path, "wb")
+    dec_log_path = f"{out_mp4}.dec.log"
+    dec_fh = open(dec_log_path, "wb")
     decoder = subprocess.Popen(
         ["ffmpeg", "-i", broll_mp4, "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", "30", "-"],
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=dec_fh,
     )
     encoder = subprocess.Popen(
         [
@@ -237,6 +239,15 @@ def composite_scene_overlays(
                 pass
     finally:
         try:
+            dec_fh.close()
+        except Exception:
+            pass
+        if os.path.isfile(dec_log_path):
+            try:
+                os.remove(dec_log_path)
+            except OSError:
+                pass
+        try:
             err_fh.close()
         except Exception:
             pass
@@ -259,15 +270,22 @@ def stitch_scenes_with_xfade(
     """Stitch scene MP4s with rotating FFmpeg xfade transitions and mastered audio."""
     os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
     n = len(scene_mp4s)
+    for p in scene_mp4s + [master_audio_wav]:
+        if not p or not os.path.isfile(p) or os.path.getsize(p) <= 0:
+            raise FileNotFoundError(f"Missing or empty media input for xfade stitch: {p}")
+
     if n == 1:
-        subprocess.run(
+        proc = subprocess.run(
             [
                 "ffmpeg", "-i", scene_mp4s[0], "-i", master_audio_wav,
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
                 "-movflags", "+faststart", "-shortest", "-y", out_mp4,
             ],
-            check=True,
+            capture_output=True,
+            text=True,
         )
+        if proc.returncode != 0:
+            raise RuntimeError(f"FFmpeg single-scene stitch failed: {proc.stderr[-500:]}")
         return out_mp4
 
     cmd = ["ffmpeg"]
@@ -299,5 +317,7 @@ def stitch_scenes_with_xfade(
             "-movflags", "+faststart", "-shortest", "-y", out_mp4,
         ]
     )
-    subprocess.run(cmd, check=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"FFmpeg xfade stitch failed: {proc.stderr[-600:]}")
     return out_mp4
