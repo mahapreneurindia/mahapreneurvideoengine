@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from ugc_engine.render_ugc import _synthesize_ugc_tts
 GAMMA_API_BASE = "https://public-api.gamma.app/v1.0"
 WORK_DIR = "/tmp/video-job"
 POLL_INTERVAL_SEC = 5.0
-POLL_TIMEOUT_SEC = 900.0  # 15 minutes
+POLL_TIMEOUT_SEC = 240.0  # 4 minutes cap
 
 
 def _natural_sort_key(path: str) -> list:
@@ -40,6 +41,15 @@ def _poll_gamma_job(endpoint: str, api_key: str, label: str) -> dict:
     headers = {"X-API-KEY": api_key}
     while time.time() < deadline:
         resp = requests.get(endpoint, headers=headers, timeout=30)
+        if resp.status_code == 429:
+            retry_after = resp.headers.get("Retry-After")
+            try:
+                wait_s = max(5.0, min(30.0, float(retry_after))) if retry_after else random.uniform(10.0, 20.0)
+            except (TypeError, ValueError):
+                wait_s = random.uniform(10.0, 20.0)
+            print(f"Gamma poll HTTP 429 for {label}; backing off {wait_s:.1f}s...")
+            time.sleep(wait_s)
+            continue
         if resp.status_code not in (200, 201):
             raise RuntimeError(f"Gamma poll failed for {label} ({resp.status_code}): {resp.text}")
         data = resp.json()

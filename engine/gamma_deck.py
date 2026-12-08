@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 import re
 import subprocess
 import sys
@@ -229,13 +230,36 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _gamma_request_with_backoff(
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    json_body: dict[str, Any] | None = None,
+    timeout: int = 30,
+    max_retries: int = 3,
+) -> requests.Response:
+    """Execute Gamma HTTP request with jittered 429 Retry-After backoff (10-20s, max 3 retries)."""
+    for attempt in range(max_retries + 1):
+        resp = requests.request(method, url, headers=headers, json=json_body, timeout=timeout)
+        if resp.status_code != 429 or attempt >= max_retries:
+            return resp
+        retry_after = resp.headers.get("Retry-After")
+        try:
+            wait_s = max(5.0, min(30.0, float(retry_after))) if retry_after else random.uniform(10.0, 20.0)
+        except (TypeError, ValueError):
+            wait_s = random.uniform(10.0, 20.0)
+        print(f"[GammaDeck] HTTP 429 throttled on {method} {url}; backing off {wait_s:.1f}s (retry {attempt + 1}/{max_retries})...")
+        time.sleep(wait_s)
+    return resp
+
+
 def _poll_generation(poll_url: str, api_key: str, label: str) -> str:
-    """Poll a Gamma v1.0 generation endpoint every 5s up to 4 minutes and return exportUrl."""
+    """Poll a Gamma v1.0 generation endpoint every 5s up to 240s (4m) and return exportUrl."""
     deadline = time.monotonic() + POLL_TIMEOUT_SEC
     headers = {"X-API-KEY": api_key}
     while time.monotonic() < deadline:
         time.sleep(POLL_INTERVAL_SEC)
-        poll = requests.get(poll_url, headers=headers, timeout=30)
+        poll = _gamma_request_with_backoff("GET", poll_url, headers=headers, timeout=30)
         if poll.status_code not in (200, 201):
             continue
         pdata = poll.json()
@@ -248,7 +272,7 @@ def _poll_generation(poll_url: str, api_key: str, label: str) -> str:
             return export_url
         if status in ("failed", "error", "cancelled"):
             raise RuntimeError(f"Gamma {label} failed: {pdata.get('error') or status}")
-    raise TimeoutError(f"Gamma {label} timed out after {POLL_TIMEOUT_SEC}s")
+    raise TimeoutError(f"Gamma {label} polling exceeded {int(POLL_TIMEOUT_SEC)}s cap; falling back to 2D slide renderer")
 
 
 def match_gamma_theme_id(
@@ -430,16 +454,17 @@ def generate_gamma_deck_pngs(
         if clean_tpl:
             try:
                 print(f"[GammaDeck] Path A1: POST /v1.0/agent/generations (templateId={clean_tpl}, lang={language_code})...")
-                a_resp = requests.post(
+                a_resp = _gamma_request_with_backoff(
+                    "POST",
                     f"{GAMMA_API_BASE}/agent/generations",
-                    json={
+                    headers=headers,
+                    json_body={
                         "prompt": input_text,
                         "templateId": clean_tpl,
                         "format": fmt,
                         "numCards": num_cards,
                         "exportAs": "png",
                     },
-                    headers=headers,
                     timeout=30,
                 )
                 if a_resp.status_code in (200, 201, 202):
@@ -448,14 +473,15 @@ def generate_gamma_deck_pngs(
                         export_url = _poll_generation(f"{GAMMA_API_BASE}/agent/generations/{ag_id}", gamma_api_key, "agent-template")
                 elif a_resp.status_code in (400, 404):
                     print(f"[GammaDeck] Path A2: /agent/generations returned {a_resp.status_code}; retrying /generations/from-template...")
-                    c_resp = requests.post(
+                    c_resp = _gamma_request_with_backoff(
+                        "POST",
                         f"{GAMMA_API_BASE}/generations/from-template",
-                        json={
+                        headers=headers,
+                        json_body={
                             "gammaId": clean_tpl,
                             "prompt": input_text,
                             "exportAs": "png",
                         },
-                        headers=headers,
                         timeout=30,
                     )
                     if c_resp.status_code in (200, 201, 202):
@@ -491,7 +517,9 @@ def generate_gamma_deck_pngs(
             if matched_theme_id:
                 req_body["themeId"] = matched_theme_id
             print(f"[GammaDeck] Path B: POST /v1.0/generations (numCards={num_cards}, lang={language_code}, themeId={matched_theme_id})...")
-            resp = requests.post(f"{GAMMA_API_BASE}/generations", json=req_body, headers=headers, timeout=30)
+            resp = _gamma_request_with_backoff(
+                "POST", f"{GAMMA_API_BASE}/generations", headers=headers, json_body=req_body, timeout=30
+            )
             if resp.status_code not in (200, 201, 202):
                 raise RuntimeError(f"Gamma POST failed (HTTP {resp.status_code}): {resp.text[:200]}")
             gen_id = str(resp.json().get("generationId") or resp.json().get("id") or "").strip()
