@@ -1518,7 +1518,9 @@ def render_world_canvas(
     canvas_h: int = HEIGHT,
 ) -> None:
     """Render all chapters on one continuous 2D world canvas piped to FFmpeg."""
-    total_frames = max(1, int(round(total_duration * FPS)))
+    audio_dur = get_audio_duration(master_audio_path) if os.path.isfile(master_audio_path) else 0.0
+    effective_dur = min(total_duration, audio_dur) if audio_dur > 0 else total_duration
+    total_frames = max(1, int(round(effective_dur * FPS)))
     info = skia.ImageInfo.Make(
         canvas_w, canvas_h, skia.kRGBA_8888_ColorType, skia.kPremul_AlphaType
     )
@@ -1604,15 +1606,31 @@ def render_world_canvas(
             # Soft radial spotlight / vignette keeping focus on active card
             canvas.drawRect(skia.Rect.MakeWH(canvas_w, canvas_h), spotlight_paint)
 
-            proc.stdin.write(surface.toarray().tobytes())
+            try:
+                proc.stdin.write(surface.toarray().tobytes())
+            except BrokenPipeError:
+                print(
+                    f"FFmpeg closed stdin early at frame {frame_idx}/{total_frames} "
+                    "(reached target/shortest duration); finalizing output...",
+                    flush=True,
+                )
+                break
 
-        proc.stdin.close()
+        try:
+            proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+        try:
+            proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
         ret = proc.wait()
         if ret != 0:
             raise RuntimeError(f"FFmpeg failed with exit code {ret}")
-        if os.path.isfile(output_path):
-            size_mb = os.path.getsize(output_path) / (1024 * 1024)
-            print(f"Encoded MP4 size: {size_mb:.2f} MB ({output_path})")
+        if not os.path.isfile(output_path) or os.path.getsize(output_path) <= 0:
+            raise RuntimeError(f"FFmpeg produced missing or empty MP4: {output_path}")
+        size_mb = os.path.getsize(output_path) / (1024 * 1024)
+        print(f"Encoded MP4 size: {size_mb:.2f} MB ({output_path})", flush=True)
     except Exception:
         proc.kill()
         proc.wait()
