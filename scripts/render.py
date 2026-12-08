@@ -32,6 +32,7 @@ from engine.compositor import (
 )
 from engine.course_slates import parse_course_meta, render_lesson_slates
 from engine.doc_stitcher import stitch_documentary_chapters
+from engine.pixabay_client import resolve_pixabay_api_key
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
     resolve_pacing_preset,
@@ -2040,11 +2041,14 @@ def main() -> None:
         final_audio_path, theme_name, cursor_sec, broadcast_audio_path, bgm_enabled=bgm_enabled
     )
 
+    pixabay_key = resolve_pixabay_api_key(payload)
+    pexels_key = (os.environ.get("PEXELS_API_KEY") or "").strip()
     has_explicit_graphics = any(ch.get("explicit_graphic") for ch in chapters)
     use_broadcast_broll = bool(
         str(data.get("render_mode") or "").strip().lower() == "broadcast"
+        or render_style == "broll"
         or (
-            (os.environ.get("PEXELS_API_KEY") or "").strip()
+            bool(pixabay_key or pexels_key)
             and not is_data_explainer
             and not has_explicit_graphics
         )
@@ -2073,6 +2077,8 @@ def main() -> None:
                 work_dir=WORK_DIR,
                 used_ids=used_pexels_ids,
                 fallback_title=video_title,
+                pixabay_api_key=pixabay_key,
+                pexels_api_key=pexels_key,
             )
             overlaid_mp4 = os.path.join(WORK_DIR, f"scene_overlaid_{idx}.mp4")
             composite_scene_overlays(

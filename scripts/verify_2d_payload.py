@@ -23,6 +23,7 @@ from engine.hyperframes_bridge import (
 )
 from engine.lottie_resolver import load_lottie_manifest, resolve_lottie_asset
 from engine.model3d_resolver import load_3d_manifest, resolve_model_3d
+from engine.pixabay_client import resolve_pixabay_api_key, select_best_pixabay_video_url
 from engine.shot_planner import (
     plan_25d_cutaway_shots,
     plan_2d_shots,
@@ -244,6 +245,18 @@ def main() -> None:
     assert v_key == f"videos/tenant_1/job-42/{t1}_9x16_25d_cutaway.mp4"
     assert build_unique_object_key("tenant/1", "job-42", t1, ext="png", suffix="reel_cover") == f"videos/tenant_1/job-42/{t1}_reel_cover.png"
     assert build_unique_object_key("tenant/1", "job-42", t1, ext="png", suffix="thumbnail") == f"videos/tenant_1/job-42/{t1}_thumbnail.png"
+
+    # 8. Verify Pixabay key resolver & video rendition selector
+    assert resolve_pixabay_api_key({"api_keys": {"pixabay_api_key": "pb_test_123"}}) == "pb_test_123"
+    pb_hit = {
+        "videos": {
+            "tiny": {"url": "https://cdn.pixabay.com/tiny.mp4", "width": 640, "height": 360},
+            "medium": {"url": "https://cdn.pixabay.com/med.mp4", "width": 1280, "height": 720},
+            "large": {"url": "https://cdn.pixabay.com/large.mp4", "width": 1920, "height": 1080},
+        }
+    }
+    assert select_best_pixabay_video_url(pb_hit, 1920, 1080) == "https://cdn.pixabay.com/large.mp4"
+    assert select_best_pixabay_video_url(pb_hit, 1280, 720) == "https://cdn.pixabay.com/med.mp4"
 
     print(
         f"verify_2d_payload PASSED: {len(shots)} 2D shots + {len(shots_25d)} 2.5D/3D shots planned, "

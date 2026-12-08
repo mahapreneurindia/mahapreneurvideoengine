@@ -1,11 +1,23 @@
-"""Scene-by-scene dynamic Pexels B-roll fetcher with procedural fallback."""
+"""Scene-by-scene dynamic Pixabay (primary) & Pexels (fallback) B-roll fetcher with procedural fallback."""
 
 import math
 import os
 import subprocess
+import sys
 
 import requests
 import skia
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from engine.pixabay_client import (
+    resolve_pixabay_api_key,
+    search_pixabay_images,
+    search_pixabay_videos,
+    select_best_pixabay_video_url,
+)
 
 PEXELS_VIDEO_API = "https://api.pexels.com/videos/search"
 PEXELS_PHOTO_API = "https://api.pexels.com/v1/search"
@@ -185,13 +197,52 @@ def fetch_scene_broll(
     work_dir: str,
     used_ids: set[str],
     fallback_title: str = "",
+    pixabay_api_key: str | None = None,
+    pexels_api_key: str | None = None,
 ) -> str:
-    """Fetch deduplicated Pexels video/photo B-roll or generate themed procedural motion."""
+    """Fetch deduplicated B-roll: Pixabay (Primary) -> Pexels (Secondary) -> Procedural motion."""
     out_mp4 = os.path.join(work_dir, f"broll_{index}.mp4")
-    pexels_key = (os.environ.get("PEXELS_API_KEY") or "").strip()
+    pixabay_key = (pixabay_api_key or os.environ.get("PIXABAY_API_KEY") or "").strip()
+    pexels_key = (pexels_api_key or os.environ.get("PEXELS_API_KEY") or "").strip()
     orientation = "portrait" if height > width else "landscape"
+    pb_orientation = "vertical" if height > width else "horizontal"
     query = build_pexels_query(scene, fallback_title)
 
+    # 1. Primary: Pixabay Videos API -> Pixabay Images API
+    if pixabay_key:
+        try:
+            for vid in search_pixabay_videos(query, pixabay_key, orientation=pb_orientation, per_page=8):
+                vid_id = f"pb_v_{vid.get('id')}"
+                if vid_id in used_ids:
+                    continue
+                mp4_url = select_best_pixabay_video_url(vid, width, height)
+                if not mp4_url:
+                    continue
+                raw_mp4 = os.path.join(work_dir, f"pixabay_raw_{index}.mp4")
+                if _download_stream(mp4_url, raw_mp4):
+                    used_ids.add(vid_id)
+                    print(f"Scene {index}: Pixabay video '{query}' (id={vid_id})")
+                    return _normalize_video_broll(raw_mp4, out_mp4, width, height, duration)
+        except Exception as exc:
+            print(f"WARNING: Pixabay video search failed for '{query}': {exc}")
+
+        try:
+            for ph in search_pixabay_images(query, pixabay_key, orientation=pb_orientation, per_page=8):
+                ph_id = f"pb_p_{ph.get('id')}"
+                if ph_id in used_ids:
+                    continue
+                img_url = str(ph.get("largeImageURL") or ph.get("webformatURL") or "").strip()
+                if not img_url:
+                    continue
+                raw_img = os.path.join(work_dir, f"pixabay_img_{index}.jpg")
+                if _download_stream(img_url, raw_img):
+                    used_ids.add(ph_id)
+                    print(f"Scene {index}: Pixabay photo '{query}' (id={ph_id})")
+                    return _ken_burns_photo_broll(raw_img, out_mp4, width, height, duration)
+        except Exception as exc:
+            print(f"WARNING: Pixabay photo search failed for '{query}': {exc}")
+
+    # 2. Secondary: Pexels Videos API -> Pexels Photos API
     if pexels_key:
         headers = {"Authorization": pexels_key, "User-Agent": USER_AGENT}
         # 1. Try Pexels Videos API
