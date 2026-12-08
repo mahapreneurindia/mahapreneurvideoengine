@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -130,6 +130,69 @@ def _draw_2d_backdrop_layer(
         draw.pieslice([cx - int(r * 0.62), cy + int(r * 0.05), cx + int(r * 0.62), cy + int(r * 1.1)], 180, 360, fill=(*accent, 200))
 
 
+def _resolve_2d_font_paths() -> tuple[str | None, str | None]:
+    """Resolve Noto Sans Devanagari Bold & Regular font paths with explicit logging."""
+    bold_candidates = (
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/tmp/video-job/Mukta-Bold.ttf",
+        "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+        "C:/Windows/Fonts/NirmalaB.ttf",
+        "C:/Windows/Fonts/Nirmala.ttf",
+    )
+    reg_candidates = (
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/tmp/video-job/Mukta-Bold.ttf",
+        "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+        "C:/Windows/Fonts/Nirmala.ttf",
+    )
+    bold_path = next((p for p in bold_candidates if os.path.isfile(p)), None)
+    reg_path = next((p for p in reg_candidates if os.path.isfile(p)), None)
+    if not bold_path or not reg_path:
+        try:
+            fc = subprocess.check_output(
+                ["fc-match", "Noto Sans Devanagari", "-f", "%{file}"], text=True, timeout=5
+            ).strip()
+            if fc and os.path.isfile(fc):
+                bold_path = bold_path or fc
+                reg_path = reg_path or fc
+        except Exception as exc:
+            print(f"[2D Font] fc-match lookup skipped: {exc}")
+    print(f"[2D Font] Resolved bold={bold_path or 'default'} regular={reg_path or 'default'}")
+    return bold_path, reg_path
+
+
+def _load_2d_font(path: str | None, size: int) -> ImageFont.ImageFont:
+    if path and os.path.isfile(path):
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception as exc:
+            print(f"[2D Font] Failed loading {path}: {exc}")
+    return ImageFont.load_default()
+
+
+def _wrap_2d_text(text: str, font: ImageFont.ImageFont, max_width: int, max_lines: int = 3) -> list[str]:
+    words = (text or "").split()
+    if not words:
+        return []
+    dummy = Image.new("RGB", (10, 10))
+    draw = ImageDraw.Draw(dummy)
+    lines: list[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        cand = f"{cur} {w}"
+        bbox = draw.textbbox((0, 0), cand, font=font)
+        if (bbox[2] - bbox[0]) <= max_width:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+            if len(lines) >= max_lines:
+                return lines
+    lines.append(cur)
+    return lines[:max_lines]
+
+
 def _render_fallback_2d_scene_mp4(
     shot: dict[str, Any],
     theme: dict[str, Any],
@@ -139,61 +202,169 @@ def _render_fallback_2d_scene_mp4(
     out_mp4: str,
     work_dir: str,
     skia_img_path: str | None = None,
+    caption_phrases: list[dict[str, Any]] | None = None,
+    brand_kit: dict[str, Any] | None = None,
+    sample_png_out: str | None = None,
 ) -> str:
-    """Render a crisp 2D animated scene MP4 using Pillow + Skia text layer + FFmpeg motion."""
+    """Render animated 2D scene MP4 with Devanagari cards, stat badges, subtitles, and motion."""
     idx = int(shot.get("scene_index", shot.get("index", 0)))
     bg_top = tuple(theme.get("bg_top", (11, 31, 58)))
     bg_bottom = tuple(theme.get("bg_bottom", (7, 20, 40)))
+    accent = tuple(theme.get("accent", (245, 158, 11))[:3])
+    card_bg = tuple(theme.get("card_bg", (15, 39, 72))[:3])
+    stat_bg = tuple(theme.get("stat_bg", accent)[:3])
+    stat_fg = tuple(theme.get("stat_fg", (11, 31, 58))[:3])
+    is_portrait = height > width
 
-    canvas = _draw_theme_gradient(width, height, bg_top, bg_bottom)
-    _draw_2d_backdrop_layer(canvas, shot, theme)
+    bold_path, reg_path = _resolve_2d_font_paths()
+    pill_font = _load_2d_font(bold_path, 24 if is_portrait else 26)
+    title_font = _load_2d_font(bold_path, 44 if is_portrait else 48)
+    body_font = _load_2d_font(reg_path, 30 if is_portrait else 32)
+    cap_font = _load_2d_font(bold_path, 32 if is_portrait else 34)
+
+    title_txt = str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {idx + 1}").strip()
+    stat_txt = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
+    header_txt = str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "माहिती अपडेट").strip()
+    raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
+    if not raw_bullets and shot.get("narration"):
+        raw_bullets = [s.strip() for s in str(shot["narration"]).split("।") if s.strip()][:3]
+    bullets = [str(b).strip() for b in raw_bullets if str(b).strip()][:3]
+
+    base_bg = _draw_theme_gradient(width, height, bg_top, bg_bottom)
+    _draw_2d_backdrop_layer(base_bg, shot, theme)
 
     if skia_img_path and os.path.exists(skia_img_path):
         try:
             fg = Image.open(skia_img_path).convert("RGBA")
             if fg.size != (width, height):
                 fg = fg.resize((width, height), Image.Resampling.LANCZOS)
-            canvas = Image.alpha_composite(canvas, fg)
+            base_bg = Image.alpha_composite(base_bg, fg)
         except Exception as exc:
             print(f"Skia composite warning on 2D scene {idx}: {exc}")
 
-    frame_png = os.path.join(work_dir, f"scene_{idx:02d}_2d_frame.png")
-    canvas.convert("RGB").save(frame_png, "PNG")
+    # Card region layout
+    if is_portrait:
+        card_x, card_y, card_w, card_h = int(width * 0.07), int(height * 0.50), int(width * 0.86), int(height * 0.28)
+    else:
+        card_x, card_y, card_w, card_h = int(width * 0.38), int(height * 0.16), int(width * 0.56), int(height * 0.62)
 
     fps = 30
     total_frames = max(45, int(round(max(1.5, duration) * fps)))
-    # Subtle 2D camera push-in (1.0 -> 1.05) using zoompan
-    vf = (
-        f"scale={width * 2}:{height * 2},"
-        f"zoompan=z='min(zoom+0.0008,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={total_frames}:s={width}x{height}:fps={fps},"
-        f"format=yuv420p"
+    err_log = f"{out_mp4}.ffmpeg.log"
+    err_fh = open(err_log, "wb")
+    proc = subprocess.Popen(
+        [
+            "ffmpeg", "-y",
+            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
+        ],
+        stdin=subprocess.PIPE,
+        stderr=err_fh,
     )
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-loop",
-        "1",
-        "-i",
-        frame_png,
-        "-t",
-        f"{max(1.5, duration):.3f}",
-        "-vf",
-        vf,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "20",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        "-an",
-        out_mp4,
-    ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert proc.stdin is not None
+
+    try:
+        for f_idx in range(total_frames):
+            t_sec = f_idx / float(fps)
+            enter_t = min(1.0, t_sec / 0.45)
+            y_slide = int((1.0 - (1.0 - enter_t) ** 3) * 0 + (1.0 - enter_t) * 28)
+
+            frame = base_bg.copy()
+            draw = ImageDraw.Draw(frame, "RGBA")
+
+            # Top progress bar
+            prog_w = int(width * min(1.0, (f_idx + 1) / float(total_frames)))
+            draw.rectangle([0, 0, width, 6], fill=(255, 255, 255, 45))
+            draw.rectangle([0, 0, prog_w, 6], fill=(*accent, 255))
+
+            # Top-left header pill
+            hx, hy = int(width * 0.06), 34
+            hb = draw.textbbox((0, 0), header_txt, font=pill_font)
+            hw = (hb[2] - hb[0]) + 44
+            draw.rounded_rectangle([hx, hy, hx + hw, hy + 48], radius=24, fill=(15, 23, 42, 220), outline=(*accent, 230), width=2)
+            draw.text((hx + 22, hy + 10), header_txt, fill=(255, 255, 255, 255), font=pill_font)
+
+            # Main info card
+            cy = card_y + y_slide
+            draw.rounded_rectangle([card_x, cy, card_x + card_w, cy + card_h], radius=24, fill=(*card_bg, 235), outline=(*accent, 220), width=3)
+            tx = card_x + 32
+            ty = cy + 28
+            inner_w = card_w - 64
+
+            if stat_txt:
+                sb = draw.textbbox((0, 0), stat_txt, font=pill_font)
+                sw = (sb[2] - sb[0]) + 36
+                draw.rounded_rectangle([tx, ty, tx + sw, ty + 42], radius=21, fill=(*stat_bg, 255))
+                draw.text((tx + 18, ty + 8), stat_txt, fill=(*stat_fg, 255), font=pill_font)
+                ty += 56
+
+            for ln in _wrap_2d_text(title_txt, title_font, inner_w, max_lines=2):
+                draw.text((tx, ty), ln, fill=(255, 255, 255, 255), font=title_font)
+                ty += 54 if is_portrait else 58
+
+            ty += 12
+            for b_idx, b_txt in enumerate(bullets):
+                if t_sec < b_idx * 0.35:
+                    continue
+                for ln in _wrap_2d_text(f"• {b_txt}", body_font, inner_w, max_lines=2):
+                    if ty + 38 < cy + card_h - 16:
+                        draw.text((tx, ty), ln, fill=(226, 232, 240, 245), font=body_font)
+                        ty += 38 if is_portrait else 42
+
+            # Bottom synchronized subtitle bar
+            active_cap = ""
+            if caption_phrases:
+                for p in caption_phrases:
+                    if float(p.get("start", 0)) <= t_sec <= float(p.get("end", 9999)):
+                        active_cap = str(p.get("text") or "").strip()
+                        break
+                if not active_cap:
+                    active_cap = str(caption_phrases[-1].get("text") or "").strip()
+            elif shot.get("narration"):
+                active_cap = str(shot["narration"]).strip()
+
+            if active_cap:
+                cap_lines = _wrap_2d_text(active_cap, cap_font, int(width * 0.82), max_lines=2)
+                if cap_lines:
+                    max_lw = max((draw.textbbox((0, 0), ln, font=cap_font)[2] - draw.textbbox((0, 0), ln, font=cap_font)[0]) for ln in cap_lines)
+                    box_w = min(int(width * 0.88), max_lw + 56)
+                    box_h = len(cap_lines) * 44 + 28
+                    bx = (width - box_w) // 2
+                    by = int(height * 0.84) if is_portrait else (height - box_h - 44)
+                    draw.rounded_rectangle([bx, by, bx + box_w, by + box_h], radius=18, fill=(10, 15, 28, 225), outline=(*accent, 160), width=2)
+                    for li, ln in enumerate(cap_lines):
+                        lw = draw.textbbox((0, 0), ln, font=cap_font)[2] - draw.textbbox((0, 0), ln, font=cap_font)[0]
+                        draw.text(((width - lw) // 2, by + 12 + li * 44), ln, fill=(255, 255, 255, 255), font=cap_font)
+
+            if sample_png_out and f_idx == min(total_frames - 1, 20):
+                frame.convert("RGB").save(sample_png_out, "PNG")
+
+            try:
+                proc.stdin.write(frame.tobytes())
+            except BrokenPipeError:
+                break
+
+        try:
+            proc.stdin.flush()
+            proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        rc = proc.wait()
+        err_fh.close()
+        if rc != 0:
+            err_txt = Path(err_log).read_text(encoding="utf-8", errors="replace")[-500:] if os.path.isfile(err_log) else ""
+            raise RuntimeError(f"2D fallback FFmpeg failed (rc={rc}): {err_txt}")
+        if os.path.isfile(err_log):
+            try:
+                os.remove(err_log)
+            except OSError:
+                pass
+    finally:
+        try:
+            err_fh.close()
+        except Exception:
+            pass
     return out_mp4
 
 
@@ -410,7 +581,9 @@ def render_ugc_clone_video(
             durations.append(dur)
 
             audio_path = audio_files[idx] if idx < len(audio_files) else ""
-            narration_txt = str(item.get("narration") or "")
+            narration_txt = str(
+            item.get("narration_script") or item.get("narration") or item.get("text") or ""
+        )
             mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
             captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
             extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
@@ -842,7 +1015,9 @@ def render_ugc_clone_video(
             durations.append(dur)
 
             audio_path = audio_files[idx] if idx < len(audio_files) else ""
-            narration_txt = str(item.get("narration") or "")
+            narration_txt = str(
+            item.get("narration_script") or item.get("narration") or item.get("text") or ""
+        )
             mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
             captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
             extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
@@ -1047,14 +1222,32 @@ def render_2d_animation_video(
     for item in timeline_items:
         scene_raw = item.get("scene")
         scene_dict = scene_raw if isinstance(scene_raw, dict) else (item.get("scene_data") or {})
-        scene_title = scene_raw if isinstance(scene_raw, str) else scene_dict.get("title", "")
+        scene_title = (
+            item.get("scene_title")
+            or item.get("title")
+            or (scene_raw if isinstance(scene_raw, str) else scene_dict.get("scene_title") or scene_dict.get("title") or "")
+        )
+        narration_val = (
+            item.get("narration_script")
+            or item.get("narration")
+            or item.get("text")
+            or scene_dict.get("narration_script")
+            or scene_dict.get("marathi_narration")
+            or scene_dict.get("narration")
+            or scene_dict.get("text")
+            or ""
+        )
+        stat_val = item.get("highlight_stat") or item.get("stat") or scene_dict.get("highlight_stat") or scene_dict.get("stat") or ""
+        bullets_val = item.get("bullets") or item.get("points") or scene_dict.get("bullets") or scene_dict.get("points") or scene_dict.get("steps") or []
         chapters.append(
             {
-                "narration": item.get("narration", ""),
-                "title": item.get("title") or scene_title or "",
+                "narration": narration_val,
+                "title": scene_title,
+                "scene_title": scene_title,
                 "subtitle": scene_dict.get("subtitle", ""),
-                "highlight_stat": item.get("highlight_stat") or "",
-                "steps": scene_dict.get("steps") or [],
+                "highlight_stat": stat_val,
+                "bullets": bullets_val,
+                "steps": scene_dict.get("steps") or bullets_val,
                 "cta_text": scene_dict.get("cta_text") or "",
                 "shot_type": scene_dict.get("shot_type") or "",
             }
@@ -1082,7 +1275,9 @@ def render_2d_animation_video(
 
         audio_path = audio_files[idx] if idx < len(audio_files) else ""
         mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
-        narration_txt = str(item.get("narration") or "")
+        narration_txt = str(
+            item.get("narration_script") or item.get("narration") or item.get("text") or ""
+        )
         captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
         extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
         caption_phrases = align_scene_words(
@@ -1124,6 +1319,8 @@ def render_2d_animation_video(
                 out_mp4=scene_mp4,
                 work_dir=work_dir,
                 skia_img_path=item.get("skia_img"),
+                caption_phrases=caption_phrases,
+                brand_kit=brand_kit,
             )
             scene_mp4s.append(fb_out)
 

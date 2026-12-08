@@ -87,10 +87,16 @@ def composite_scene_overlays(
     badge_font = skia.Font(typeface, 24 if is_portrait else 26)
     cap_font = skia.Font(typeface, 32 if is_portrait else 34)
 
-    heading = str(scene.get("scene") or scene.get("heading") or f"प्रकरण {scene_index + 1}").strip()
+    raw_narration = str(scene.get("marathi_narration") or scene.get("narration") or "").strip()
+    raw_heading = str(scene.get("scene") or scene.get("heading") or scene.get("title") or f"प्रकरण {scene_index + 1}").strip()
+    if raw_narration and (raw_heading == raw_narration or len(raw_heading) > 72):
+        # Summarize concise callout instead of repeating full narration verbatim
+        heading = raw_heading.split("।")[0].split(",")[0].strip()[:60]
+    else:
+        heading = raw_heading
     heading_lines = _wrap_text(heading, head_font, safe_w - 40.0, hb_font, upem)[:2]
     stat_pill = _extract_numeric_stat(scene)
-    captions = _phrase_captions(str(scene.get("marathi_narration") or ""), duration, words_per_chunk=5)
+    captions = _phrase_captions(raw_narration, duration, words_per_chunk=5)
 
     header_label = brand_name.strip() or str(theme.get("header_pill") or "")
     accent = theme.get("accent", (245, 158, 11))

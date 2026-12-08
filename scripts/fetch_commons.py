@@ -38,6 +38,23 @@ EXCLUDED_TITLE_TERMS = (
     "skeletal_formula",
     "stamp",
     "postage",
+    "ceremony",
+    "president",
+    "minister",
+    "inauguration",
+    "parade",
+    "military",
+    "army",
+    "embassy",
+    "parliament",
+    "speech",
+    "conference",
+    "summit",
+    "treaty",
+    "signing",
+    "monument",
+    "statue",
+    "portrait_of",
 )
 
 PENALIZED_ART_ARCHIVE_TERMS = (

@@ -63,7 +63,7 @@ jobs:
             EXTRA_PKGS="ffmpeg"
           fi
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_PKGS fonts-noto-core fonts-noto-extra fonts-lohit-deva fontconfig
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_PKGS fonts-noto-core fonts-noto-extra fonts-lohit-deva fontconfig libraqm0 libharfbuzz0b
           fc-cache -fv
 
       - name: Install Python Requirements

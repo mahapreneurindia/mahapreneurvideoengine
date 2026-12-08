@@ -18,7 +18,11 @@ COVERR_API_URL = "https://api.coverr.co/videos"
 UNSPLASH_API_URL = "https://api.unsplash.com/search/photos"
 GEMINI_IMAGE_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
 
-_BAD_COMMONS_TERMS = ("svg", "icon", "logo", "diagram", "chart", "flag_of", "coat_of_arms", "locator", "map_of")
+_BAD_COMMONS_TERMS = (
+    "svg", "icon", "logo", "diagram", "chart", "flag_of", "coat_of_arms", "locator", "map_of",
+    "ceremony", "president", "minister", "inauguration", "parade", "military", "army",
+    "embassy", "parliament", "speech", "conference", "summit", "treaty", "signing", "monument", "statue",
+)
 
 
 def _cached_json_get(
