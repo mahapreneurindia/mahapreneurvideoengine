@@ -50,26 +50,49 @@ def resolve_gamma_api_key(payload: dict[str, Any] | None = None) -> str:
     return key
 
 
-def build_gamma_deck_input(video_title: str, chapters: list[dict[str, Any]]) -> tuple[str, int]:
-    """Build structured inputText separated by \\n---\\n and numCards clamped to [4, 40]."""
+def build_gamma_deck_input(
+    video_title: str,
+    chapters: list[dict[str, Any]],
+    language: str = "Marathi",
+    language_code: str = "mr",
+) -> tuple[str, int]:
+    """Build structured inputText with strict language rule and per-card visual directives."""
     blocks: list[str] = []
     for idx, ch in enumerate(chapters):
         heading = str(ch.get("scene") or ch.get("title") or f"Slide {idx + 1}").strip()
         narration = str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "").strip()
         stat = str(ch.get("highlight_stat") or "").strip()
-        part = f"# {heading}"
+        low = f"{heading} {narration}".lower()
+
+        if ch.get("chart_data") or any(tok in low for tok in ("₹", "%", "लाख", "कोटी", "टक्के")):
+            directive = "[VISUAL DIRECTIVE: Render a Data Comparison Table or Bar Breakdown chart with exact figures]"
+        elif stat:
+            directive = f'[VISUAL DIRECTIVE: Render a Big Stat Callout Card spotlighting "{stat}"]'
+        elif ch.get("steps") or any(tok in low for tok in ("पायरी", "टप्पे", "प्रक्रिया", "अर्ज", "step")):
+            directive = "[VISUAL DIRECTIVE: Render a Numbered Process Flowchart / Timeline]"
+        else:
+            directive = "[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]"
+
+        part = f"# {heading}\n{directive}"
         if stat:
-            part += f"\nKey Highlight: {stat}"
+            part += f"\nKey Stat: {stat}"
         if narration:
             part += f"\n{narration}"
         blocks.append(part)
 
     if not blocks:
-        blocks.append(f"# {video_title or 'Overview'}")
+        blocks.append(f"# {video_title or 'Overview'}\n[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]")
     elif video_title:
         blocks[0] = f"# {video_title}\n" + blocks[0]
 
-    input_text = "\n---\n".join(blocks)
+    lang_rule = ""
+    if language_code != "en":
+        lang_rule = (
+            f"CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
+            f"and body text strictly in {language} ({language_code}). "
+            f"Do NOT write English headings or English body text.\n\n"
+        )
+    input_text = lang_rule + "\n---\n".join(blocks)
     num_cards = max(4, min(40, len(chapters) or 4))
     return input_text, num_cards
 
@@ -151,10 +174,32 @@ def extract_gamma_template_id(raw: str | None) -> str:
     return val
 
 
-def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, str]:
-    """Extract gamma_template_id, gamma_theme_hint, and detected_subject from payload."""
+def _normalize_language(raw_lang: str, raw_code: str, chapters: list[dict[str, Any]] | None = None, title: str = "") -> tuple[str, str]:
+    """Normalize (language, language_code) to ('Marathi'|'Hindi'|'English', 'mr'|'hi'|'en')."""
+    blob = f"{raw_lang} {raw_code}".strip().lower()
+    if any(k in blob for k in ("mr", "marathi", "मराठी")):
+        return "Marathi", "mr"
+    if any(k in blob for k in ("hi", "hindi", "हिंदी", "हिन्दी")):
+        return "Hindi", "hi"
+    if any(k in blob for k in ("en", "english")):
+        return "English", "en"
+    sample = f"{title} " + " ".join(str(ch.get("marathi_narration") or ch.get("narration") or "") for ch in (chapters or [])[:2])
+    if any("\u0900" <= ch <= "\u097F" for ch in sample):
+        return "Marathi", "mr"
+    return "Marathi", "mr"
+
+
+def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """Extract gamma_template_id, theme_hint, detected_subject, subject_config, and language."""
     if not isinstance(payload, dict):
-        return {"gamma_template_id": "", "gamma_theme_hint": "", "detected_subject": ""}
+        return {
+            "gamma_template_id": "",
+            "gamma_theme_hint": "",
+            "detected_subject": "",
+            "gamma_subject_config": {},
+            "language": "Marathi",
+            "language_code": "mr",
+        }
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     script = payload.get("script") if isinstance(payload.get("script"), dict) else {}
 
@@ -164,10 +209,23 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, str]:
                 return str(src[key]).strip()
         return ""
 
+    subj_cfg = {}
+    for src in (script, data, payload):
+        if isinstance(src, dict) and isinstance(src.get("gamma_subject_config"), dict):
+            subj_cfg = src["gamma_subject_config"]
+            break
+
+    lang_name, lang_code = _normalize_language(
+        _pick("language"), _pick("language_code"), script.get("scenes") or data.get("chapters"), _pick("title")
+    )
+
     return {
         "gamma_template_id": extract_gamma_template_id(_pick("gamma_template_id")),
         "gamma_theme_hint": _pick("gamma_theme_hint"),
         "detected_subject": _pick("detected_subject"),
+        "gamma_subject_config": subj_cfg,
+        "language": lang_name,
+        "language_code": lang_code,
     }
 
 
@@ -246,6 +304,75 @@ def match_gamma_theme_id(
         return None
 
 
+def search_gamma_explore_template(
+    api_key: str,
+    gamma_theme_hint: str = "",
+    detected_subject: str = "",
+    subject_config: dict[str, Any] | None = None,
+) -> str | None:
+    """Query GET /v1.0/templates/search (exploreTemplates & workspaceTemplates) for best templateId."""
+    if not api_key:
+        return None
+    try:
+        cfg_kw = (subject_config or {}).get("searchKeywords") or []
+        kw_list = [str(k).strip() for k in cfg_kw if str(k).strip()]
+        subj_blob = f"{gamma_theme_hint} {detected_subject} {' '.join(kw_list)}".lower()
+
+        if any(k in subj_blob for k in ("history", "documentary", "heritage", "मराठा", "इतिहास")):
+            kw_list.extend(["caravan", "warm", "editorial", "classic", "history", "ivory"])
+        elif any(k in subj_blob for k in ("agri", "farm", "dairy", "rural", "शेत", "कृषी")):
+            kw_list.extend(["nature", "green", "earth", "organic", "leaf"])
+        elif any(k in subj_blob for k in ("govt", "scheme", "yojana", "योजना", "शासन")):
+            kw_list.extend(["emerald", "modern", "navy", "official", "clean"])
+        else:
+            kw_list.extend(["dark", "executive", "charcoal", "slate", "finance", "corporate"])
+
+        params: dict[str, str] = {}
+        if cfg_kw:
+            params["query"] = str(cfg_kw[0])
+
+        resp = requests.get(
+            f"{GAMMA_API_BASE}/templates/search",
+            params=params,
+            headers={"X-API-KEY": api_key},
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return None
+        raw = resp.json()
+        pool = list(raw.get("workspaceTemplates") or []) + list(raw.get("exploreTemplates") or [])
+        if not pool and isinstance(raw.get("data"), list):
+            pool = list(raw["data"])
+        if not pool:
+            return None
+
+        best_id: str | None = None
+        best_score = -1
+        for tpl in pool:
+            if not isinstance(tpl, dict):
+                continue
+            tid = str(tpl.get("id") or tpl.get("templateId") or tpl.get("gammaId") or "").strip()
+            if not tid:
+                continue
+            t_blob = " ".join(
+                [
+                    str(tpl.get("name") or tpl.get("title") or ""),
+                    str(tpl.get("description") or ""),
+                    " ".join(str(x) for x in (tpl.get("keywords") or tpl.get("tags") or [])),
+                ]
+            ).lower()
+            score = sum(2 if kw.lower() in t_blob else 0 for kw in kw_list)
+            if score > best_score:
+                best_score = score
+                best_id = tid
+        if best_id:
+            print(f"[GammaDeck] Selected exploreTemplateId={best_id} (score={best_score})")
+        return best_id
+    except Exception as exc:
+        print(f"[GammaDeck] templates/search skipped ({exc})")
+        return None
+
+
 def generate_gamma_deck_pngs(
     video_title: str,
     chapters: list[dict[str, Any]],
@@ -257,8 +384,11 @@ def generate_gamma_deck_pngs(
     gamma_template_id: str = "",
     gamma_theme_hint: str = "",
     detected_subject: str = "",
+    gamma_subject_config: dict[str, Any] | None = None,
+    language: str = "Marathi",
+    language_code: str = "mr",
 ) -> list[str]:
-    """Generate PNG slides via Gamma v1.0 (template-first or auto-theme) or local fallback."""
+    """Generate PNG slides via Gamma v1.0 (template-first or auto-theme, never both) or fallback."""
     width, height = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
     cards_dir = os.path.join(work_dir, "gamma_cards")
     os.makedirs(cards_dir, exist_ok=True)
@@ -268,7 +398,9 @@ def generate_gamma_deck_pngs(
         print("[GammaDeck] GAMMA_API_KEY missing; using local Noto Devanagari editorial fallback.")
         return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
-    input_text, num_cards = build_gamma_deck_input(video_title, chapters)
+    input_text, num_cards = build_gamma_deck_input(
+        video_title, chapters, language=language, language_code=language_code
+    )
     fmt = "social" if aspect_ratio == "9:16" else "presentation"
     dims = "9x16" if aspect_ratio == "9:16" else "16x9"
     headers = {"X-API-KEY": gamma_api_key, "Content-Type": "application/json"}
@@ -276,11 +408,28 @@ def generate_gamma_deck_pngs(
 
     try:
         export_url = ""
+        matched_theme_id: str | None = None
 
-        # Path A: Template-First (Agent generations -> Classic from-template fallback)
+        # If no explicit templateId: check custom workspace themes first, else search exploreTemplates
+        if not clean_tpl:
+            matched_theme_id = match_gamma_theme_id(
+                gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject
+            )
+            if not matched_theme_id:
+                clean_tpl = (
+                    search_gamma_explore_template(
+                        gamma_api_key,
+                        gamma_theme_hint=gamma_theme_hint,
+                        detected_subject=detected_subject,
+                        subject_config=gamma_subject_config,
+                    )
+                    or ""
+                )
+
+        # Path A: Template generation (never send themeId alongside templateId)
         if clean_tpl:
             try:
-                print(f"[GammaDeck] Path A1: POST /v1.0/agent/generations (templateId={clean_tpl})...")
+                print(f"[GammaDeck] Path A1: POST /v1.0/agent/generations (templateId={clean_tpl}, lang={language_code})...")
                 a_resp = requests.post(
                     f"{GAMMA_API_BASE}/agent/generations",
                     json={
@@ -316,20 +465,32 @@ def generate_gamma_deck_pngs(
             except Exception as tpl_exc:
                 print(f"[GammaDeck] Template generation fallback to Path B ({tpl_exc})")
 
-        # Path B: Auto-Theme Generation via GET /v1.0/themes -> POST /v1.0/generations
+        # Path B: Standard /v1.0/generations with textOptions, imageOptions & optional themeId (no templateId)
         if not export_url:
-            theme_id = match_gamma_theme_id(gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject)
+            if not matched_theme_id:
+                matched_theme_id = match_gamma_theme_id(
+                    gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject
+                )
             req_body: dict[str, Any] = {
                 "inputText": input_text,
                 "textMode": "condense" if len(input_text) > 2500 else "preserve",
                 "format": fmt,
                 "numCards": num_cards,
                 "cardOptions": {"dimensions": dims},
+                "textOptions": {
+                    "language": language_code,
+                    "amount": "medium",
+                    "tone": "authoritative, engaging",
+                },
+                "imageOptions": {
+                    "source": "aiGenerated",
+                    "style": "2D flat vector editorial infographic illustration, clean bold colors, no garbled text",
+                },
                 "exportAs": "png",
             }
-            if theme_id:
-                req_body["themeId"] = theme_id
-            print(f"[GammaDeck] Path B: POST /v1.0/generations (numCards={num_cards}, format={fmt}, themeId={theme_id})...")
+            if matched_theme_id:
+                req_body["themeId"] = matched_theme_id
+            print(f"[GammaDeck] Path B: POST /v1.0/generations (numCards={num_cards}, lang={language_code}, themeId={matched_theme_id})...")
             resp = requests.post(f"{GAMMA_API_BASE}/generations", json=req_body, headers=headers, timeout=30)
             if resp.status_code not in (200, 201, 202):
                 raise RuntimeError(f"Gamma POST failed (HTTP {resp.status_code}): {resp.text[:200]}")

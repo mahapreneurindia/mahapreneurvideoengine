@@ -2078,6 +2078,9 @@ def main() -> None:
             gamma_template_id=gamma_opts["gamma_template_id"],
             gamma_theme_hint=gamma_opts["gamma_theme_hint"],
             detected_subject=gamma_opts["detected_subject"],
+            gamma_subject_config=gamma_opts["gamma_subject_config"],
+            language=gamma_opts["language"],
+            language_code=gamma_opts["language_code"],
         )
         result_gamma = render_gamma_deck_video(
             png_cards=png_cards,
