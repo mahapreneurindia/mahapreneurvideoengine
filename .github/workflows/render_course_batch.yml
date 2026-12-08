@@ -46,17 +46,17 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'requirements.txt'
+          cache-dependency-path: '**/requirements.txt'
 
       - name: Install System Dependencies & Fonts
         run: |
-          EXTRA_PKGS=""
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig fonts-inter libraqm0 libharfbuzz0b
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-devanagari || true
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            EXTRA_PKGS="ffmpeg"
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
           fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 $EXTRA_PKGS fonts-noto-core fonts-noto-extra fonts-lohit-deva fontconfig fonts-inter libraqm0 libharfbuzz0b
-          fc-cache -fv
+          sudo fc-cache -f
 
       - name: Install Python Packages
         run: pip install skia-python uharfbuzz edge-tts requests numpy Pillow
