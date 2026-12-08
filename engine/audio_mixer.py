@@ -155,33 +155,58 @@ def mix_2d_audio_with_micro_sfx(
         ]
     )
     try:
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
         src_for_master = sfx_mixed
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError as exc:
+        print(f"SFX amix warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
         src_for_master = narration_wav
 
     if pacing_preset == "zack_explainer" and bgm_enabled:
         curiosity_bgm = os.path.join(ASSETS_AUDIO_DIR, "bgm_curiosity.wav")
-        if os.path.isfile(curiosity_bgm):
+        if os.path.isfile(curiosity_bgm) and os.path.getsize(curiosity_bgm) > 0:
+            try:
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-i",
+                        src_for_master,
+                        "-stream_loop",
+                        "-1",
+                        "-i",
+                        curiosity_bgm,
+                        "-t",
+                        f"{max(1.5, total_duration):.3f}",
+                        "-filter_complex",
+                        "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,asplit=2[vo_sc][vo_mix];"
+                        "[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[bgm];"
+                        "[bgm][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
+                        "[vo_mix][ducked]amix=inputs=2:duration=first:normalize=0[out]",
+                        "-map",
+                        "[out]",
+                        "-ar",
+                        "44100",
+                        "-ac",
+                        "2",
+                        out_wav,
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                return out_wav
+            except subprocess.CalledProcessError as exc:
+                print(f"zack_explainer BGM ducking failed (rc={exc.returncode}): {(exc.stderr or '')[-400:]}")
+        # Fallback cleanly to loudnorm-normalized voiceover
+        try:
             subprocess.run(
                 [
                     "ffmpeg",
                     "-y",
                     "-i",
                     src_for_master,
-                    "-stream_loop",
-                    "-1",
-                    "-i",
-                    curiosity_bgm,
-                    "-t",
-                    f"{max(1.5, total_duration):.3f}",
-                    "-filter_complex",
-                    "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[vo];"
-                    "[1:a]volume=0.22[bgm];"
-                    "[bgm][vo]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
-                    "[vo][ducked]amix=inputs=2:duration=first:normalize=0[out]",
-                    "-map",
-                    "[out]",
+                    "-af",
+                    "loudnorm=I=-16:TP=-1.5:LRA=11",
                     "-ar",
                     "44100",
                     "-ac",
@@ -189,10 +214,12 @@ def mix_2d_audio_with_micro_sfx(
                     out_wav,
                 ],
                 check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
             )
             return out_wav
+        except subprocess.CalledProcessError as exc:
+            print(f"Voiceover loudnorm fallback warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
 
     return master_broadcast_audio(
         src_for_master, theme_name, total_duration, out_wav, bgm_enabled=bgm_enabled

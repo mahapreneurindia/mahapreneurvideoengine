@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -176,8 +177,9 @@ def align_scene_words(
                 ("timestamp_granularity", "word"),
                 ("with_timestamps", "true"),
             ]
-            for kt in terms[:50]:
-                data.append(("keyterms", kt))
+            clean_terms = [str(k).strip() for k in terms[:50] if str(k).strip()]
+            if clean_terms:
+                data.append(("keyterms", json.dumps(clean_terms, ensure_ascii=False)))
 
             mime = "audio/wav" if audio_path.lower().endswith(".wav") else "audio/mpeg"
             with open(audio_path, "rb") as af:
