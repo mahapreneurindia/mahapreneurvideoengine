@@ -22,6 +22,13 @@ VISUAL_PRESETS = (
     "aurora_glass",
 )
 CHOREOGRAPHY_MODES = ("slide_up", "zoom_pop", "lateral_reveal", "card_tilt_in")
+VALID_PLATFORM_TARGETS = ("universal", "meta", "youtube")
+
+
+def resolve_platform_target(requested: str | None = None) -> str:
+    """Resolve platform_target ('universal' | 'meta' | 'youtube'), defaulting to 'universal'."""
+    norm = str(requested or "").strip().lower()
+    return norm if norm in VALID_PLATFORM_TARGETS else "universal"
 
 
 def resolve_visual_preset(requested: str | None = None, job_id: str = "") -> str:
@@ -698,6 +705,7 @@ def build_scene_html(
     character_pose: str = "explaining",
     character_framing: str = "",
     seamless_loop: bool = False,
+    platform_target: str = "universal",
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -814,8 +822,22 @@ def build_scene_html(
     fallback_cap_json = json.dumps(transliterate_marathi_text(str(shot.get("narration") or "").strip()), ensure_ascii=False)
     font_css = _font_face_css()
 
-    stage_layout_css = (
+    active_platform = resolve_platform_target(platform_target)
+    if is_portrait and active_platform in ("universal", "meta"):
+        stage_layout_css = """
+        .stage { flex-direction: column; padding: 150px 128px 430px 54px; gap: 20px; justify-content: space-between; }
+        .hero-box { width: 100%; height: 42%; min-height: 400px; }
+        .card-box { width: 100%; height: 46%; min-height: 460px; padding: 30px 34px; }
+        .headline { font-size: 42px; line-height: 1.26; }
+        .bullet-item { font-size: 28px; line-height: 1.38; }
+        .caption-wrap { bottom: 332px; left: 54px; right: 128px; }
+        .caption-pill { font-size: 31px; padding: 14px 24px; }
+        .top-pill { top: 136px; left: 54px; }
+        .corner-wm { top: 136px; right: 132px; }
+        .speaker-badge { top: 196px; left: 54px; }
         """
+    elif is_portrait:
+        stage_layout_css = """
         .stage { flex-direction: column; padding: 145px 56px 395px 56px; gap: 20px; justify-content: space-between; }
         .hero-box { width: 100%; height: 42%; min-height: 410px; }
         .card-box { width: 100%; height: 46%; min-height: 480px; padding: 32px 36px; }
@@ -825,8 +847,8 @@ def build_scene_html(
         .caption-pill { font-size: 32px; padding: 14px 26px; }
         .corner-wm { right: 152px; }
         """
-        if is_portrait
-        else """
+    else:
+        stage_layout_css = """
         .stage { flex-direction: row; align-items: center; padding: 92px 68px 150px 68px; gap: 44px; }
         .hero-box { width: 45%; height: 540px; }
         .card-box { width: 55%; min-height: 540px; padding: 40px 44px; }
@@ -835,7 +857,6 @@ def build_scene_html(
         .caption-wrap { bottom: 38px; left: 120px; right: 120px; }
         .caption-pill { font-size: 30px; padding: 14px 28px; }
         """
-    )
 
     return f"""<!DOCTYPE html>
 <html lang="mr">

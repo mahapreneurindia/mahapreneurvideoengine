@@ -2128,6 +2128,12 @@ def main() -> None:
             or data.get("seamless_loop")
             or payload.get("seamless_loop")
         )
+        platform_target = str(
+            script_data.get("platform_target")
+            or data.get("platform_target")
+            or payload.get("platform_target")
+            or "universal"
+        ).strip().lower()
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,
             audio_files=audio_files,
@@ -2146,6 +2152,7 @@ def main() -> None:
             job_id=job_id,
             characters_cfg=characters_cfg if isinstance(characters_cfg, dict) else None,
             seamless_loop=seamless_loop,
+            platform_target=platform_target,
         )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()

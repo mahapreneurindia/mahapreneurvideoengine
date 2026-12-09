@@ -25,6 +25,7 @@ from engine.playwright_2d_renderer import (
     Playwright2DSession,
     build_outro_html,
     build_scene_html,
+    resolve_platform_target,
     resolve_visual_preset,
 )
 from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots, plan_ugc_clone_shots
@@ -1296,6 +1297,7 @@ def render_2d_animation_video(
     job_id: str = "",
     characters_cfg: dict[str, Any] | None = None,
     seamless_loop: bool = False,
+    platform_target: str = "universal",
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1348,7 +1350,12 @@ def render_2d_animation_video(
     caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
     fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
     active_visual_preset = resolve_visual_preset(visual_preset, job_id=job_id)
-    print(f"[2D-Preset] visual_preset={active_visual_preset} (requested={visual_preset!r}, job_id={job_id!r})", flush=True)
+    active_platform = resolve_platform_target(platform_target)
+    print(
+        f"[2D-Preset] visual_preset={active_visual_preset} platform_target={active_platform} "
+        f"(requested={visual_preset!r}, job_id={job_id!r})",
+        flush=True,
+    )
 
     # Lock total video duration to exact Sarvam AI audio length + 0.6s tail hold (or + 2.2s Branded Outro),
     # compensating for xfade overlap ((N - 1) * fade_sec) so speech is never cut off.
@@ -1513,6 +1520,7 @@ def render_2d_animation_video(
                         character_pose=char_pose,
                         character_framing=char_framing,
                         seamless_loop=seamless_loop,
+                        platform_target=active_platform,
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1
