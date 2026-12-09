@@ -18,6 +18,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 from overlay_renderer import stitch_scenes_with_xfade  # noqa: E402
 
 from engine.audio_mixer import mix_2d_audio_with_micro_sfx
+from engine.character_rig import resolve_character_dna
 from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
 from engine.playwright_2d_renderer import (
@@ -1269,6 +1270,7 @@ def render_2d_animation_video(
     pacing_preset: str = "standard",
     visual_preset: str = "auto",
     job_id: str = "",
+    characters_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1446,6 +1448,12 @@ def render_2d_animation_video(
                             os.path.join(work_dir, f"site_snap_{idx:02d}.png"),
                             aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
                         )
+                    sp_role = str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower()
+                    chars_on = isinstance(characters_cfg, dict) and bool(characters_cfg.get("enabled", False))
+                    char_dna = resolve_character_dna(characters_cfg, speaker_role=sp_role or "host") if chars_on else None
+                    char_pose = str(item.get("character_pose") or sc_data.get("character_pose") or "explaining").strip()
+                    char_framing = str(item.get("character_framing") or sc_data.get("character_framing") or "").strip()
+
                     html_doc = build_scene_html(
                         shot=shot,
                         theme=theme,
@@ -1459,9 +1467,13 @@ def render_2d_animation_video(
                         caption_phrases=caption_phrases,
                         brand_kit=brand_kit,
                         website_snapshot=site_snap,
-                        speaker_role=str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower(),
+                        speaker_role=sp_role,
                         show_speaker_badge=has_multi_speaker,
                         visual_preset=active_visual_preset,
+                        characters_enabled=chars_on,
+                        character_dna=char_dna,
+                        character_pose=char_pose,
+                        character_framing=char_framing,
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1

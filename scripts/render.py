@@ -2118,6 +2118,11 @@ def main() -> None:
             or payload.get("visual_preset")
             or "auto"
         ).strip()
+        characters_cfg = (
+            script_data.get("characters")
+            or data.get("characters")
+            or payload.get("characters")
+        )
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,
             audio_files=audio_files,
@@ -2134,6 +2139,7 @@ def main() -> None:
             pacing_preset=pacing_preset,
             visual_preset=requested_visual_preset,
             job_id=job_id,
+            characters_cfg=characters_cfg if isinstance(characters_cfg, dict) else None,
         )
         _finalize_with_course_slates(args.output)
         print(f"Final {render_style} video saved to {args.output}: {result_2d}")

@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from engine.character_rig import VALID_FRAMINGS, render_character_svg
 from tts_sarvam import transliterate_marathi_text
 
 VISUAL_PRESETS = (
@@ -665,6 +666,17 @@ def _preset_css_block(
     return css, ""
 
 
+def resolve_character_framing(requested: str | None, scene_index: int, total_scenes: int) -> str:
+    """Resolve explicit character_framing or rotate framing across scenes to avoid talking-head fatigue."""
+    norm = str(requested or "").strip().lower()
+    if norm in VALID_FRAMINGS:
+        return norm
+    if scene_index == 0 or (total_scenes > 1 and scene_index == total_scenes - 1):
+        return "presenter_spotlight"
+    cycle = ("split_with_chart", "chart_cutaway", "corner_pip")
+    return cycle[(scene_index - 1) % len(cycle)]
+
+
 def build_scene_html(
     shot: dict[str, Any],
     theme: dict[str, Any],
@@ -681,6 +693,10 @@ def build_scene_html(
     speaker_role: str = "",
     show_speaker_badge: bool = False,
     visual_preset: str = "obsidian_mesh",
+    characters_enabled: bool = False,
+    character_dna: dict[str, Any] | None = None,
+    character_pose: str = "explaining",
+    character_framing: str = "",
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -717,10 +733,42 @@ def build_scene_html(
     bullets = [transliterate_marathi_text(str(b).strip()) for b in raw_bullets if str(b).strip()][:3]
 
     if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
-        hero_inner_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
+        base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
     else:
         svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
-        hero_inner_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot)
+        base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot)
+
+    active_framing = resolve_character_framing(character_framing, scene_index, total_scenes) if characters_enabled else "chart_cutaway"
+    if characters_enabled and active_framing != "chart_cutaway":
+        char_svg = render_character_svg(
+            character_dna=character_dna,
+            mouth_shape="rest",
+            is_blinking=False,
+            pose=character_pose or "explaining",
+            is_speaking=True,
+            include_all_visemes=True,
+        )
+        c_name = html.escape(str((character_dna or {}).get("name") or "").strip())
+        c_role = html.escape(str((character_dna or {}).get("role_label") or "").strip())
+        c_tag = f'<div class="char-tag">{c_name}{f" · {c_role}" if c_role else ""}</div>' if (c_name or c_role) else ""
+        if active_framing == "presenter_spotlight":
+            hero_inner_markup = f'<div class="char-spotlight" data-framing="presenter_spotlight">{char_svg}{c_tag}</div>'
+        elif active_framing == "split_with_chart":
+            hero_inner_markup = (
+                f'<div class="char-split" data-framing="split_with_chart">'
+                f'<div class="char-split-left">{char_svg}{c_tag}</div>'
+                f'<div class="char-split-right">{base_visual_markup}</div>'
+                f'</div>'
+            )
+        else:  # corner_pip
+            hero_inner_markup = (
+                f'<div class="char-pip-stage" data-framing="corner_pip">'
+                f'{base_visual_markup}'
+                f'<div class="char-pip-box">{char_svg}</div>'
+                f'</div>'
+            )
+    else:
+        hero_inner_markup = base_visual_markup
 
     # Scale bullet reveal times cleanly so even short scenes show all bullets before ending
     b_times = [0.50, 1.10, 1.70]
@@ -833,6 +881,29 @@ html, body {{
 .speaker-expert {{
   background: var(--brand-accent); color: var(--brand-primary); border: 2px solid #FFFFFF;
 }}
+.char-spotlight {{
+  width: 100%; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; position: relative; padding: 12px;
+}}
+.char-spotlight .char-svg {{ width: 76%; height: 82%; }}
+.char-tag {{
+  margin-top: 6px; padding: 6px 16px; border-radius: 999px;
+  background: rgba(15,23,42,0.86); border: 1.5px solid var(--brand-accent);
+  color: #FFFFFF; font-size: 18px; font-weight: 700;
+}}
+.char-split {{ width: 100%; height: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; }}
+.char-split-left {{ width: 38%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }}
+.char-split-left .char-svg {{ width: 100%; height: 82%; }}
+.char-split-right {{ width: 62%; height: 100%; display: flex; align-items: center; justify-content: center; }}
+.char-pip-stage {{ position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }}
+.char-pip-box {{
+  position: absolute; right: 14px; bottom: 14px; width: 132px; height: 132px;
+  border-radius: 22px; background: rgba(15,23,42,0.92);
+  border: 2.5px solid var(--brand-accent); overflow: hidden;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.5);
+  display: flex; align-items: flex-end; justify-content: center;
+}}
+.char-pip-box .char-svg {{ width: 100%; height: 100%; }}
 .dot-grid {{
   position: absolute; inset: 0;
   background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px);
@@ -1052,6 +1123,40 @@ window.__setTime = function(t) {{
     const ent = parseFloat(el.getAttribute('data-enter') || '0.5');
     setAnim(el, t, ent, 0.35, -18, 10);
   }});
+
+  // Character Rig Lip-Sync (faster-whisper word intervals), Eye Blinks (120ms every ~3.4s), & Idle Breathing
+  const charRoot = document.getElementById('char-rig-root');
+  if (charRoot) {{
+    const breathY = Math.sin(t * 2.2) * 3.0;
+    charRoot.style.transform = `translateY(${{breathY.toFixed(2)}}px)`;
+
+    const blink = (t % 3.4) < 0.12;
+    const eOpen = document.getElementById('char-eyes-open');
+    const eBlink = document.getElementById('char-eyes-blink');
+    if (eOpen) eOpen.style.display = blink ? 'none' : 'inline';
+    if (eBlink) eBlink.style.display = blink ? 'inline' : 'none';
+
+    const tMs = t * 1000.0;
+    let isSpeaking = false;
+    for (const p of PHRASES) {{
+      const words = p.words || [];
+      for (const w of words) {{
+        const stMs = (w.start_ms !== undefined) ? w.start_ms : ((w.start || 0) * 1000.0);
+        const enMs = (w.end_ms !== undefined) ? w.end_ms : ((w.end || 0) * 1000.0);
+        if (tMs >= stMs && tMs <= enMs) {{ isSpeaking = true; break; }}
+      }}
+      if (isSpeaking) break;
+    }}
+    if (!isSpeaking && PHRASES.length === 0 && FALLBACK_CAP) {{
+      isSpeaking = t < Math.max(0.5, SCENE_DUR - 0.5);
+    }}
+    const visCycle = ['open_mid', 'open_wide', 'open_mid', 'smile'];
+    const activeVis = isSpeaking ? visCycle[Math.floor(tMs / 110) % 4] : 'rest';
+    ['rest', 'open_mid', 'open_wide', 'smile'].forEach((m) => {{
+      const el = document.getElementById(`char-mouth-${{m}}`);
+      if (el) el.style.display = (m === activeVis) ? 'inline' : 'none';
+    }});
+  }}
 
   // Live website scroll-pan + 1.00 -> 1.03 zoom (cubic-bezier(0.25, 0.1, 0.25, 1) curve)
   const webShot = document.getElementById('website-shot');
