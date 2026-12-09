@@ -706,6 +706,7 @@ def build_scene_html(
     character_framing: str = "",
     seamless_loop: bool = False,
     platform_target: str = "universal",
+    custom_image_path: str | None = None,
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -743,6 +744,9 @@ def build_scene_html(
 
     if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
         base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
+    elif custom_image_path and os.path.isfile(str(custom_image_path)):
+        img_uri = Path(str(custom_image_path)).resolve().as_uri()
+        base_visual_markup = f'<div class="custom-img-wrap"><img src="{img_uri}" class="custom-img" alt="scene"/></div>'
     else:
         svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
         base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot)
@@ -787,7 +791,7 @@ def build_scene_html(
 
     bullets_html = "\n".join(
         f'<li class="bullet-item" data-enter="{b_times[i] if i < len(b_times) else 1.70}">'
-        f'<span class="bullet-dot"></span><span>{_highlight_numbers_html(b)}</span></li>'
+        f'<span class="bullet-check">✓</span><span>{_highlight_numbers_html(b)}</span></li>'
         for i, b in enumerate(bullets)
     )
 
@@ -825,37 +829,37 @@ def build_scene_html(
     active_platform = resolve_platform_target(platform_target)
     if is_portrait and active_platform in ("universal", "meta"):
         stage_layout_css = """
-        .stage { flex-direction: column; padding: 150px 128px 430px 54px; gap: 20px; justify-content: space-between; }
+        .stage { flex-direction: column; padding: 150px 128px 440px 54px; gap: 20px; justify-content: space-between; }
         .hero-box { width: 100%; height: 42%; min-height: 400px; }
         .card-box { width: 100%; height: 46%; min-height: 460px; padding: 30px 34px; }
         .headline { font-size: 42px; line-height: 1.26; }
         .bullet-item { font-size: 28px; line-height: 1.38; }
-        .caption-wrap { bottom: 332px; left: 54px; right: 128px; }
-        .caption-pill { font-size: 31px; padding: 14px 24px; }
+        .caption-wrap { bottom: 332px; left: 0; right: 0; }
+        .caption-pill { width: 88%; font-size: 38px; padding: 16px 28px; }
         .top-pill { top: 136px; left: 54px; }
         .corner-wm { top: 136px; right: 132px; }
         .speaker-badge { top: 196px; left: 54px; }
         """
     elif is_portrait:
         stage_layout_css = """
-        .stage { flex-direction: column; padding: 145px 56px 395px 56px; gap: 20px; justify-content: space-between; }
+        .stage { flex-direction: column; padding: 145px 56px 410px 56px; gap: 20px; justify-content: space-between; }
         .hero-box { width: 100%; height: 42%; min-height: 410px; }
         .card-box { width: 100%; height: 46%; min-height: 480px; padding: 32px 36px; }
         .headline { font-size: 44px; line-height: 1.26; }
         .bullet-item { font-size: 29px; line-height: 1.40; }
-        .caption-wrap { bottom: 296px; left: 54px; right: 54px; }
-        .caption-pill { font-size: 32px; padding: 14px 26px; }
+        .caption-wrap { bottom: 296px; left: 0; right: 0; }
+        .caption-pill { width: 88%; font-size: 38px; padding: 16px 28px; }
         .corner-wm { right: 152px; }
         """
     else:
         stage_layout_css = """
-        .stage { flex-direction: row; align-items: center; padding: 92px 68px 150px 68px; gap: 44px; }
+        .stage { flex-direction: row; align-items: center; padding: 92px 68px 160px 68px; gap: 44px; }
         .hero-box { width: 45%; height: 540px; }
         .card-box { width: 55%; min-height: 540px; padding: 40px 44px; }
         .headline { font-size: 44px; line-height: 1.26; }
         .bullet-item { font-size: 29px; line-height: 1.42; }
-        .caption-wrap { bottom: 38px; left: 120px; right: 120px; }
-        .caption-pill { font-size: 30px; padding: 14px 28px; }
+        .caption-wrap { bottom: 38px; left: 0; right: 0; }
+        .caption-pill { width: 88%; max-width: 1480px; font-size: 38px; padding: 16px 32px; }
         """
 
     return f"""<!DOCTYPE html>
@@ -963,6 +967,8 @@ html, body {{
   overflow: hidden;
 }}
 .hero-svg {{ width: 92%; height: 92%; }}
+.custom-img-wrap {{ width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; }}
+.custom-img {{ width: 100%; height: 100%; object-fit: cover; }}
 .device-frame {{
   width: 100%; height: 100%; display: flex; flex-direction: column;
   background: #0B1220; border-radius: 22px; overflow: hidden;
@@ -1031,9 +1037,11 @@ html, body {{
   display: flex; align-items: flex-start; gap: 14px;
   color: #E2E8F0; font-weight: 500;
 }}
-.bullet-dot {{
-  flex: 0 0 12px; height: 12px; border-radius: 99px;
-  background: {accent}; margin-top: 14px;
+.bullet-check {{
+  flex: 0 0 28px; height: 28px; border-radius: 99px;
+  background: var(--brand-accent); color: var(--brand-primary);
+  font-size: 18px; font-weight: 900; margin-top: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
 }}
 .num-hl {{ color: {accent}; font-weight: 800; }}
 .caption-wrap {{

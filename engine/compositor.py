@@ -1495,7 +1495,7 @@ def render_2d_animation_video(
                         )
                     sp_role = str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower()
                     char_id = str(item.get("character_id") or sc_data.get("character_id") or "").strip()
-                    chars_on = isinstance(characters_cfg, dict) and bool(characters_cfg.get("enabled", False))
+                    chars_on = isinstance(characters_cfg, dict) and bool(characters_cfg) and bool(characters_cfg.get("enabled", True))
                     char_dna = resolve_character_dna(characters_cfg, speaker_role=sp_role or "host", character_id=char_id) if chars_on else None
                     char_pose = str(item.get("character_pose") or sc_data.get("character_pose") or "explaining").strip()
                     char_framing = str(item.get("character_framing") or sc_data.get("character_framing") or "").strip()
@@ -1522,6 +1522,7 @@ def render_2d_animation_video(
                         character_framing=char_framing,
                         seamless_loop=seamless_loop,
                         platform_target=active_platform,
+                        custom_image_path=item.get("skia_img"),
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1

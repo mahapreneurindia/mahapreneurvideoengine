@@ -1927,6 +1927,11 @@ def main() -> None:
     used_urls: set[str] = set()
     cursor_sec = 0.0
 
+    use_stock_broll = bool(
+        script_data.get("use_stock_broll")
+        or data.get("use_stock_broll")
+        or payload.get("use_stock_broll")
+    )
     for i, chapter in enumerate(chapters):
         scene_title = str(
             chapter.get("scene") or chapter.get("title") or f"प्रकरण {i + 1}"
@@ -1976,9 +1981,15 @@ def main() -> None:
         duration = get_audio_duration(audio_file)
         audio_files.append(audio_file)
 
-        if render_style in ("2d_animation", "25d_cutaway", "ugc_clone", "gamma_deck") and not custom_image_url:
-            skia_img = None
-        else:
+        has_structured_scene = bool(
+            chapter.get("visual_type")
+            or chapter.get("visual_icon_type")
+            or chapter.get("bullets")
+            or chapter.get("points")
+            or chapter.get("website_url")
+            or chapter.get("snapshot_url")
+        )
+        if custom_image_url:
             skia_img = fetch_chapter_image(
                 index=i,
                 custom_image_url=custom_image_url,
@@ -1988,6 +1999,18 @@ def main() -> None:
                 video_title=video_title,
                 excluded_urls=used_urls,
             )
+        elif use_stock_broll and not has_structured_scene and render_style not in ("2d_animation", "25d_cutaway", "ugc_clone", "gamma_deck"):
+            skia_img = fetch_chapter_image(
+                index=i,
+                custom_image_url=None,
+                wiki_query=wiki_query,
+                map_location=map_location,
+                scene_title=scene_title,
+                video_title=video_title,
+                excluded_urls=used_urls,
+            )
+        else:
+            skia_img = None
 
         start_sec = cursor_sec
         end_sec = cursor_sec + duration
@@ -2111,7 +2134,8 @@ def main() -> None:
         print(f"Final gamma_deck video saved to {args.output}: {result_gamma}", flush=True)
         return
 
-    if render_style in ("2d_animation", "25d_cutaway"):
+    if render_style in ("2d_animation", "25d_cutaway") or (render_style == "hybrid" and not use_stock_broll):
+        effective_render_style = "25d_cutaway" if render_style == "25d_cutaway" else "2d_animation"
         requested_visual_preset = str(
             script_data.get("visual_preset")
             or data.get("visual_preset")
@@ -2146,7 +2170,7 @@ def main() -> None:
             output_mp4=args.output,
             bgm_enabled=bgm_enabled,
             brand_kit=brand_kit,
-            render_style=render_style,
+            render_style=effective_render_style,
             pacing_preset=pacing_preset,
             visual_preset=requested_visual_preset,
             job_id=job_id,
