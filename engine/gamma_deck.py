@@ -429,6 +429,21 @@ def generate_gamma_deck_pngs(
     dims = "9x16" if aspect_ratio == "9:16" else "16x9"
     headers = {"X-API-KEY": gamma_api_key, "Content-Type": "application/json"}
     clean_tpl = extract_gamma_template_id(gamma_template_id)
+    image_options = {
+        "source": "aiGenerated",
+        "style": (
+            "clean minimalist 2D flat vector editorial illustration, modern corporate palette, "
+            "strictly NO text, NO letters, NO words, NO numbers, NO signboards inside the image"
+        ),
+    }
+    consistency_instructions = (
+        f"VISUAL CONSISTENCY & NO-TEXT IMAGE RULE: Maintain one uniform background color palette and "
+        f"typography style across EVERY slide in this deck—do NOT alternate between dark navy slides "
+        f"and white slides. Never generate text, labels, or signboards inside AI illustrations. "
+        f"Use clean native Gamma tables, donut/bar charts, big stat callouts, and 3-step cards for all "
+        f"text and numbers. Write 100% of slide headings, chart labels, and body copy strictly in "
+        f"{language} ({language_code}) with zero English words."
+    )
 
     try:
         export_url = ""
@@ -459,10 +474,12 @@ def generate_gamma_deck_pngs(
                     f"{GAMMA_API_BASE}/agent/generations",
                     headers=headers,
                     json_body={
-                        "prompt": input_text,
+                        "prompt": f"{input_text}\n\n{consistency_instructions}",
                         "templateId": clean_tpl,
                         "format": fmt,
                         "numCards": num_cards,
+                        "imageOptions": image_options,
+                        "additionalInstructions": consistency_instructions,
                         "exportAs": "png",
                     },
                     timeout=30,
@@ -479,7 +496,9 @@ def generate_gamma_deck_pngs(
                         headers=headers,
                         json_body={
                             "gammaId": clean_tpl,
-                            "prompt": input_text,
+                            "prompt": f"{input_text}\n\n{consistency_instructions}",
+                            "imageOptions": image_options,
+                            "additionalInstructions": consistency_instructions,
                             "exportAs": "png",
                         },
                         timeout=30,
@@ -508,10 +527,8 @@ def generate_gamma_deck_pngs(
                     "amount": "medium",
                     "tone": "authoritative, engaging",
                 },
-                "imageOptions": {
-                    "source": "aiGenerated",
-                    "style": "2D flat vector editorial infographic illustration, clean bold colors, no garbled text",
-                },
+                "imageOptions": image_options,
+                "additionalInstructions": consistency_instructions,
                 "exportAs": "png",
             }
             if matched_theme_id:
