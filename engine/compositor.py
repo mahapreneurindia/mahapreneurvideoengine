@@ -36,7 +36,7 @@ from engine.ugc_clone import (
     resolve_avatar_for_scene,
     stage_audio_to_supabase,
 )
-from engine.word_aligner import align_scene_words, extract_keyterms
+from engine.word_aligner import align_scene_words, align_words_to_audio, extract_keyterms, export_words_to_srt
 
 
 def _draw_theme_gradient(width: int, height: int, bg_top: tuple, bg_bottom: tuple) -> Image.Image:
@@ -613,6 +613,18 @@ def render_ugc_clone_video(
                 duration_hint=dur,
                 caption_style=caption_style,
             )
+            offset_ms = int(round(scene_start_sec * 1000.0))
+            for ph in caption_phrases:
+                for w in (ph.get("words") or []):
+                    st_w = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
+                    en_w = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
+                    global_srt_words.append(
+                        {
+                            "word": str(w.get("word") or w.get("text") or "").strip(),
+                            "start_ms": offset_ms + st_w,
+                            "end_ms": offset_ms + max(st_w + 40, en_w),
+                        }
+                    )
 
             layout = shot.get("ugc_layout", "proof_only")
             avatar_mp4: str | None = None
@@ -1057,6 +1069,18 @@ def render_ugc_clone_video(
                 duration_hint=dur,
                 caption_style=caption_style,
             )
+            offset_ms = int(round(scene_start_sec * 1000.0))
+            for ph in caption_phrases:
+                for w in (ph.get("words") or []):
+                    st_w = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
+                    en_w = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
+                    global_srt_words.append(
+                        {
+                            "word": str(w.get("word") or w.get("text") or "").strip(),
+                            "start_ms": offset_ms + st_w,
+                            "end_ms": offset_ms + max(st_w + 40, en_w),
+                        }
+                    )
 
             layout = shot.get("ugc_layout", "proof_only")
             avatar_mp4: str | None = None
@@ -1271,6 +1295,7 @@ def render_2d_animation_video(
     visual_preset: str = "auto",
     job_id: str = "",
     characters_cfg: dict[str, Any] | None = None,
+    seamless_loop: bool = False,
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1358,6 +1383,7 @@ def render_2d_animation_video(
     has_multi_speaker = len(scene_roles & {"host", "expert"}) >= 2
 
     scene_mp4s: list[str] = []
+    global_srt_words: list[dict[str, Any]] = []
     hf_count = 0
     pw_count = 0
     fb_count = 0
@@ -1393,6 +1419,18 @@ def render_2d_animation_video(
                 duration_hint=dur,
                 caption_style=caption_style,
             )
+            offset_ms = int(round(scene_start_sec * 1000.0))
+            for ph in caption_phrases:
+                for w in (ph.get("words") or []):
+                    st_w = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
+                    en_w = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
+                    global_srt_words.append(
+                        {
+                            "word": str(w.get("word") or w.get("text") or "").strip(),
+                            "start_ms": offset_ms + st_w,
+                            "end_ms": offset_ms + max(st_w + 40, en_w),
+                        }
+                    )
 
             scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
             hf_out, _vars_path = render_hyperframes_scene(
@@ -1474,6 +1512,7 @@ def render_2d_animation_video(
                         character_dna=char_dna,
                         character_pose=char_pose,
                         character_framing=char_framing,
+                        seamless_loop=seamless_loop,
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1
@@ -1550,6 +1589,21 @@ def render_2d_animation_video(
         )
         final_audio = padded_audio
 
+    if seamless_loop and target_video_dur > 0.6:
+        loop_audio = os.path.join(work_dir, "master_2d_loop.wav")
+        fade_st = max(0.2, target_video_dur - 0.35)
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", final_audio,
+                "-af", f"afade=t=out:st={fade_st:.3f}:d=0.35",
+                "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", loop_audio,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        final_audio = loop_audio
+
     stitch_scenes_with_xfade(
         scene_mp4s=scene_mp4s,
         durations=durations,
@@ -1558,6 +1612,11 @@ def render_2d_animation_video(
         fade_sec=fade_sec,
     )
 
+    out_dir = os.path.dirname(os.path.abspath(output_mp4))
+    srt_name = f"{job_id or 'final'}.srt"
+    srt_path = os.path.join(out_dir, srt_name)
+    srt_content = export_words_to_srt(global_srt_words, srt_path, max_words_per_cue=7) if global_srt_words else ""
+
     return {
         "output_mp4": output_mp4,
         "shots": len(planned_shots),
@@ -1565,4 +1624,6 @@ def render_2d_animation_video(
         "playwright_scenes": pw_count,
         "fallback_scenes": fb_count,
         "total_duration": round(target_video_dur, 2),
+        "srt_path": srt_path if srt_content else "",
+        "srt_content": srt_content,
     }

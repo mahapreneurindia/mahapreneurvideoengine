@@ -697,6 +697,7 @@ def build_scene_html(
     character_dna: dict[str, Any] | None = None,
     character_pose: str = "explaining",
     character_framing: str = "",
+    seamless_loop: bool = False,
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -815,13 +816,14 @@ def build_scene_html(
 
     stage_layout_css = (
         """
-        .stage { flex-direction: column; padding: 86px 56px 210px 56px; gap: 24px; justify-content: space-between; }
-        .hero-box { width: 100%; height: 45%; min-height: 440px; }
-        .card-box { width: 100%; height: 45%; min-height: 520px; padding: 36px 38px; }
-        .headline { font-size: 45px; line-height: 1.28; }
-        .bullet-item { font-size: 30px; line-height: 1.42; }
-        .caption-wrap { bottom: 112px; left: 54px; right: 54px; }
+        .stage { flex-direction: column; padding: 145px 56px 395px 56px; gap: 20px; justify-content: space-between; }
+        .hero-box { width: 100%; height: 42%; min-height: 410px; }
+        .card-box { width: 100%; height: 46%; min-height: 480px; padding: 32px 36px; }
+        .headline { font-size: 44px; line-height: 1.26; }
+        .bullet-item { font-size: 29px; line-height: 1.40; }
+        .caption-wrap { bottom: 296px; left: 54px; right: 54px; }
         .caption-pill { font-size: 32px; padding: 14px 26px; }
+        .corner-wm { right: 152px; }
         """
         if is_portrait
         else """
@@ -1038,6 +1040,10 @@ html, body {{
 .progress-fill {{
   height: 100%; width: 0%; background: var(--brand-accent);
 }}
+.loop-bridge {{
+  position: absolute; inset: 0; z-index: 45; pointer-events: none; opacity: 0;
+  background: linear-gradient(165deg, var(--brand-primary) 0%, {bg_bottom} 100%);
+}}
 {preset_css}
 </style>
 </head>
@@ -1061,6 +1067,7 @@ html, body {{
   </div>
   <div class="caption-wrap"><div class="caption-pill" id="caption-pill"></div></div>
   <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+  <div class="loop-bridge" id="loop-bridge"></div>
 
 <script>
 const PHRASES = {phrases_json};
@@ -1069,6 +1076,7 @@ const SCENE_DUR = {max(1.0, float(duration)):.4f};
 const SCENE_START = {max(0.0, float(scene_start)):.4f};
 const TOTAL_DUR = {max(1.0, float(total_video_duration)):.4f};
 const CHOREO = {json.dumps(choreo_mode)};
+const LOOP_BRIDGE = {json.dumps(bool(seamless_loop and scene_index == max(0, total_scenes - 1)))};
 
 function easeOut(x) {{
   const c = Math.max(0, Math.min(1, x));
@@ -1266,6 +1274,11 @@ window.__setTime = function(t) {{
   if (pf) {{
     const globalPct = Math.max(0, Math.min(100, ((SCENE_START + t) / TOTAL_DUR) * 100));
     pf.style.width = globalPct.toFixed(2) + '%';
+  }}
+  const lb = document.getElementById('loop-bridge');
+  if (lb && LOOP_BRIDGE) {{
+    const rem = SCENE_DUR - t;
+    lb.style.opacity = (rem < 0.35 ? Math.min(0.92, (0.35 - rem) / 0.35) : 0).toFixed(3);
   }}
 }};
 window.__setTime(0);

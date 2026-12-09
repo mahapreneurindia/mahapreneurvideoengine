@@ -303,3 +303,47 @@ def align_scene_words(
             return _group_words_into_phrases(sec_words, words_per_phrase=5, caption_style=caption_style)
 
     return _proportional_fallback(script_text, dur, caption_style=caption_style)
+
+
+def _format_srt_timestamp(ms: int) -> str:
+    """Format milliseconds as standard SRT timestamp HH:MM:SS,mmm."""
+    clamped = max(0, int(ms))
+    hours, rem = divmod(clamped, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    seconds, millis = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d},{millis:03d}"
+
+
+def export_words_to_srt(
+    aligned_words: list[dict[str, Any]],
+    out_srt_path: str,
+    max_words_per_cue: int = 7,
+) -> str:
+    """Group millisecond-aligned words into standard UTF-8 .srt cues and write to out_srt_path."""
+    norm_words: list[dict[str, Any]] = []
+    for w in aligned_words or []:
+        if not isinstance(w, dict):
+            continue
+        txt = str(w.get("word") or w.get("text") or "").strip()
+        if not txt:
+            continue
+        st_ms = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
+        en_ms = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
+        en_ms = max(st_ms + 40, en_ms)
+        norm_words.append({"word": txt, "start_ms": max(0, st_ms), "end_ms": en_ms})
+
+    cues: list[str] = []
+    step = max(1, int(max_words_per_cue))
+    for cue_idx, i in enumerate(range(0, len(norm_words), step), start=1):
+        chunk = norm_words[i : i + step]
+        st_str = _format_srt_timestamp(chunk[0]["start_ms"])
+        en_str = _format_srt_timestamp(chunk[-1]["end_ms"])
+        line = " ".join(c["word"] for c in chunk)
+        cues.append(f"{cue_idx}\n{st_str} --> {en_str}\n{line}\n")
+
+    srt_content = "\n".join(cues).strip() + ("\n" if cues else "")
+    if out_srt_path:
+        os.makedirs(os.path.dirname(os.path.abspath(out_srt_path)), exist_ok=True)
+        with open(out_srt_path, "w", encoding="utf-8") as sf:
+            sf.write(srt_content)
+    return srt_content

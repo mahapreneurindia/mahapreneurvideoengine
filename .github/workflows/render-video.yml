@@ -163,6 +163,15 @@ jobs:
             python3 -u scripts/upload_to_supabase.py /tmp/video-job/final.mp4 "$JOB_ID" --result-out /tmp/video-job/upload_result.json
           fi
 
+      - name: Upload SRT Caption Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: srt-captions
+          path: /tmp/video-job/*.srt
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Send Webhook to Next.js
         if: always()
         env:
@@ -243,6 +252,15 @@ jobs:
           for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations", "thumbnail_url", "reel_cover_url", "stitched_video_url", "is_stitched_master", "chapter_count", "total_duration_sec", "stitched_cover_url"):
               if k in res and res[k] is not None:
                   body[k] = res[k]
+
+          srt_candidate = str(meta.get("srt_path") or (f"/tmp/video-job/{job_id}.srt" if job_id else "") or "/tmp/video-job/final.srt")
+          if srt_candidate and os.path.isfile(srt_candidate):
+              try:
+                  srt_txt = open(srt_candidate, "r", encoding="utf-8").read().strip()
+                  if srt_txt:
+                      body["srt_content"] = srt_txt
+              except Exception:
+                  pass
 
           print(json.dumps(body))
           PYEOF

@@ -2123,6 +2123,11 @@ def main() -> None:
             or data.get("characters")
             or payload.get("characters")
         )
+        seamless_loop = bool(
+            script_data.get("seamless_loop")
+            or data.get("seamless_loop")
+            or payload.get("seamless_loop")
+        )
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,
             audio_files=audio_files,
@@ -2140,9 +2145,19 @@ def main() -> None:
             visual_preset=requested_visual_preset,
             job_id=job_id,
             characters_cfg=characters_cfg if isinstance(characters_cfg, dict) else None,
+            seamless_loop=seamless_loop,
         )
         _finalize_with_course_slates(args.output)
-        print(f"Final {render_style} video saved to {args.output}: {result_2d}")
+        srt_out = str(result_2d.get("srt_path") or "").strip()
+        if srt_out and os.path.isfile(srt_out):
+            meta_file = os.path.join(WORK_DIR, "render_meta.json")
+            try:
+                meta_d = json.load(open(meta_file, encoding="utf-8")) if os.path.isfile(meta_file) else {}
+                meta_d["srt_path"] = srt_out
+                json.dump(meta_d, open(meta_file, "w", encoding="utf-8"))
+            except Exception:
+                pass
+        print(f"Final {render_style} video saved to {args.output}: { {k: v for k, v in result_2d.items() if k != 'srt_content'} }")
         return
 
     broadcast_audio_path = os.path.join(WORK_DIR, "broadcast_master.wav")
