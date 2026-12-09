@@ -565,6 +565,8 @@ def build_scene_html(
     caption_phrases: list[dict[str, Any]] | None = None,
     brand_kit: dict[str, Any] | None = None,
     website_snapshot: dict[str, Any] | None = None,
+    speaker_role: str = "",
+    show_speaker_badge: bool = False,
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -619,6 +621,12 @@ def build_scene_html(
         if stat_txt
         else ""
     )
+    role_norm = str(speaker_role or "").strip().lower()
+    speaker_badge_html = ""
+    if show_speaker_badge and role_norm in ("host", "expert"):
+        sp_lbl = "🎙️ सूत्रधार" if role_norm == "host" else "💡 तज्ज्ञ"
+        sp_cls = "speaker-host" if role_norm == "host" else "speaker-expert"
+        speaker_badge_html = f'<div class="speaker-badge {sp_cls}" id="speaker-badge">{sp_lbl}</div>'
 
     trans_phrases: list[dict[str, Any]] = []
     for p in (caption_phrases or []):
@@ -694,6 +702,19 @@ html, body {{
   font-size: 16px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;
 }}
 .wm-name {{ font-size: 20px; font-weight: 700; color: #F8FAFC; }}
+.speaker-badge {{
+  position: absolute; top: 96px; left: 58px; z-index: 24;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 20px; border-radius: 999px;
+  font-size: 22px; font-weight: 800;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+}}
+.speaker-host {{
+  background: var(--brand-primary); color: #FFFFFF; border: 2px solid var(--brand-accent);
+}}
+.speaker-expert {{
+  background: var(--brand-accent); color: var(--brand-primary); border: 2px solid #FFFFFF;
+}}
 .dot-grid {{
   position: absolute; inset: 0;
   background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px);
@@ -837,6 +858,7 @@ html, body {{
     <div class="glow-b" id="glow-b"></div>
   </div>
   <div class="top-pill" id="top-pill">{html.escape(header_txt)}</div>
+  {speaker_badge_html}
   {watermark_html}
   <div class="stage">
     <div class="hero-box" id="hero-box">{hero_inner_markup}</div>
@@ -877,6 +899,7 @@ window.__setTime = function(t) {{
   if (dg) dg.style.backgroundPosition = `${{(t * 14).toFixed(1)}}px ${{(t * 9).toFixed(1)}}px`;
 
   setAnim(document.getElementById('top-pill'), t, 0.0, 0.30, -20, 0);
+  setAnim(document.getElementById('speaker-badge'), t, 0.08, 0.32, 0, -14, 0.92);
   setAnim(document.getElementById('hero-box'), t, 0.05, 0.42, 0, 22, 0.96);
   setAnim(document.getElementById('card-box'), t, 0.10, 0.40, 0, 28, 0.98);
   setAnim(document.getElementById('headline'), t, 0.15, 0.35, 0, 18);

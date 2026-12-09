@@ -566,6 +566,16 @@ def render_ugc_clone_video(
     accent_hex = (brand_kit or {}).get("accent_hex") or "#F59E0B"
     split_ratio = float(ugc_config.get("split_ratio") or (0.45 if canvas_h > canvas_w else 0.42))
 
+    scene_roles = {
+        str(
+            it.get("speaker_role")
+            or (it.get("scene_data") or {}).get("speaker")
+            or ""
+        ).strip().lower()
+        for it in timeline_items
+    }
+    has_multi_speaker = len(scene_roles & {"host", "expert"}) >= 2
+
     scene_mp4s: list[str] = []
     durations: list[float] = []
     staged_objects: list[str] = []
@@ -1000,6 +1010,16 @@ def render_ugc_clone_video(
     accent_hex = (brand_kit or {}).get("accent_hex") or "#F59E0B"
     split_ratio = float(ugc_config.get("split_ratio") or (0.45 if canvas_h > canvas_w else 0.42))
 
+    scene_roles = {
+        str(
+            it.get("speaker_role")
+            or (it.get("scene_data") or {}).get("speaker")
+            or ""
+        ).strip().lower()
+        for it in timeline_items
+    }
+    has_multi_speaker = len(scene_roles & {"host", "expert"}) >= 2
+
     scene_mp4s: list[str] = []
     durations: list[float] = []
     staged_objects: list[str] = []
@@ -1316,6 +1336,16 @@ def render_2d_animation_video(
         flush=True,
     )
 
+    scene_roles = {
+        str(
+            it.get("speaker_role")
+            or (it.get("scene_data") or {}).get("speaker")
+            or ""
+        ).strip().lower()
+        for it in timeline_items
+    }
+    has_multi_speaker = len(scene_roles & {"host", "expert"}) >= 2
+
     scene_mp4s: list[str] = []
     hf_count = 0
     pw_count = 0
@@ -1420,6 +1450,8 @@ def render_2d_animation_video(
                         caption_phrases=caption_phrases,
                         brand_kit=brand_kit,
                         website_snapshot=site_snap,
+                        speaker_role=str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower(),
+                        show_speaker_badge=has_multi_speaker,
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1

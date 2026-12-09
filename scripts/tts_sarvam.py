@@ -15,6 +15,29 @@ V4_SARVAM_MODEL = "bulbul:v4-flash"
 CLASSIC_V3_SPEAKERS = {"shubh", "priya", "kavya", "meera", "pavithra", "maitreyi", "arvind", "amol", "amartya", "diya", "neel", "misha", "vian", "arjun", "maya", "anushka", "abhilash", "manisha", "vidya", "arya", "karun", "hitesh"}
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
 MAX_SARVAM_CHUNK_CHARS = 420
+DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "abhilash", "expert": "anushka"}
+
+
+def resolve_scene_speaker(
+    scene_speaker: str | None = None,
+    speaker_voices: dict | None = None,
+    fallback_speaker: str | None = None,
+) -> tuple[str, str]:
+    """Map scene speaker role ('host' | 'expert') or explicit name to (role, sarvam_speaker)."""
+    raw = str(scene_speaker or "").strip()
+    role_key = raw.lower()
+    voices = dict(DEFAULT_SPEAKER_VOICES)
+    if isinstance(speaker_voices, dict):
+        for k, v in speaker_voices.items():
+            if str(k).strip() and str(v or "").strip():
+                voices[str(k).strip().lower()] = str(v).strip()
+    if role_key in ("host", "expert"):
+        return role_key, voices.get(role_key, DEFAULT_SPEAKER_VOICES[role_key])
+    if raw:
+        return "", raw
+    return "host" if isinstance(speaker_voices, dict) and speaker_voices else "", (
+        fallback_speaker or os.environ.get("SARVAM_SPEAKER") or DEFAULT_SARVAM_SPEAKER
+    )
 
 _MARATHI_LATIN_MAP: dict[str, str] = {
     "agro": "ॲग्रो",

@@ -62,7 +62,7 @@ from media_fetcher import fetch_scene_broll
 from overlay_renderer import composite_scene_overlays, stitch_scenes_with_xfade
 from prep_assets import prepare_chapter_card
 from themes import BROADCAST_THEME_KEYS, THEMES as BROADCAST_THEMES, select_theme
-from tts_sarvam import sanitize_tts_text, synthesize_marathi_tts, tighten_wav_silence
+from tts_sarvam import resolve_scene_speaker, sanitize_tts_text, synthesize_marathi_tts, tighten_wav_silence
 
 WIDTH = 1920
 HEIGHT = 1080
@@ -1885,6 +1885,11 @@ def main() -> None:
     tts_speaker = str(
         script_data.get("speaker") or data.get("speaker") or payload.get("speaker") or ""
     ).strip() or None
+    speaker_voices = (
+        script_data.get("speaker_voices")
+        or data.get("speaker_voices")
+        or payload.get("speaker_voices")
+    )
     hybrid_charts = detect_hybrid_chart_shots(chapters)
     tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or data.get("tenant_id") or "default").strip()
     print(f"[Engine] Resolved render_style={render_style} theme={theme_name} pacing_preset={pacing_preset} chart_scenes={list(hybrid_charts.keys())}")
@@ -1951,12 +1956,18 @@ def main() -> None:
             f"wiki_image_search={wiki_query!r}, map_location={map_location!r}"
         )
 
+        raw_scene_speaker = str(chapter.get("speaker") or chapter.get("voice_speaker") or "").strip()
+        speaker_role, resolved_voice = resolve_scene_speaker(
+            scene_speaker=raw_scene_speaker,
+            speaker_voices=speaker_voices if isinstance(speaker_voices, dict) else None,
+            fallback_speaker=tts_speaker,
+        )
         audio_file = get_sarvam_audio(
             narration,
             i,
             api_key,
             tts_model=tts_model,
-            speaker=chapter.get("voice_speaker") or tts_speaker,
+            speaker=resolved_voice,
             speaker_slot=str(chapter.get("speaker_slot") or "primary"),
             ugc_config=ugc_config if render_style == "ugc_clone" else None,
         )
@@ -1996,6 +2007,7 @@ def main() -> None:
                 "series_title": chapter.get("series_title") or default_series,
                 "skia_img": skia_img,
                 "scene_data": chapter,
+                "speaker_role": speaker_role,
                 "duration": duration,
                 "start_sec": start_sec,
                 "end_sec": end_sec,
