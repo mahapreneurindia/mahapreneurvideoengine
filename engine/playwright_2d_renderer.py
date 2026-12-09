@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import os
@@ -11,6 +12,24 @@ from pathlib import Path
 from typing import Any
 
 from tts_sarvam import transliterate_marathi_text
+
+VISUAL_PRESETS = (
+    "obsidian_mesh",
+    "editorial_light",
+    "blueprint_grid",
+    "spotlight_stage",
+    "aurora_glass",
+)
+CHOREOGRAPHY_MODES = ("slide_up", "zoom_pop", "lateral_reveal", "card_tilt_in")
+
+
+def resolve_visual_preset(requested: str | None = None, job_id: str = "") -> str:
+    """Resolve explicit visual_preset or deterministically rotate by job_id hash."""
+    norm = str(requested or "").strip().lower()
+    if norm in VISUAL_PRESETS:
+        return norm
+    digest = hashlib.sha256((job_id or "default").encode("utf-8")).hexdigest()
+    return VISUAL_PRESETS[int(digest[:8], 16) % len(VISUAL_PRESETS)]
 
 
 def _rgb_to_hex(color: Any, fallback: str = "#0B1F3A") -> str:
@@ -552,6 +571,100 @@ window.__setTime(0);
 </html>"""
 
 
+def _preset_css_block(
+    visual_preset: str,
+    brand_primary: str,
+    bg_bottom: str,
+    accent: str,
+    card_bg: str,
+) -> tuple[str, str]:
+    """Return (preset_css, extra_bg_markup) harmonized with --brand-primary & --brand-accent."""
+    if visual_preset == "editorial_light":
+        css = f"""
+        html, body {{ background: linear-gradient(165deg, #F8FAFC 0%, #E2E8F0 100%); color: var(--brand-primary); }}
+        .bg-zoom {{ background: linear-gradient(165deg, #F8FAFC 0%, #E2E8F0 100%); }}
+        .dot-grid {{ background-image: radial-gradient(rgba(15,23,42,0.10) 1.5px, transparent 1.5px); opacity: 0.55; }}
+        .card-box {{
+          background: #FFFFFF; border: 2px solid rgba(15,23,42,0.10);
+          border-left: 10px solid var(--brand-accent);
+          box-shadow: 0 22px 48px rgba(15,23,42,0.10);
+        }}
+        .headline {{ color: var(--brand-primary); text-shadow: none; }}
+        .bullet-item {{ color: #334155; }}
+        .hero-box {{ background: rgba(15,23,42,0.92); border: 2px solid var(--brand-accent); }}
+        .top-pill {{ background: var(--brand-primary); color: #FFFFFF; }}
+        .caption-pill {{ background: rgba(15,23,42,0.92); color: #F8FAFC; }}
+        """
+        return css, ""
+
+    if visual_preset == "blueprint_grid":
+        css = f"""
+        html, body {{ background: linear-gradient(165deg, #071326 0%, var(--brand-primary) 100%); color: #FFFFFF; }}
+        .bg-zoom {{ background: linear-gradient(165deg, #071326 0%, var(--brand-primary) 100%); }}
+        .dot-grid {{
+          background-image:
+            linear-gradient(rgba(56,189,248,0.10) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(56,189,248,0.10) 1px, transparent 1px);
+          background-size: 40px 40px; opacity: 0.75;
+        }}
+        .card-box {{
+          background: rgba(10, 22, 44, 0.88);
+          border: 2px solid rgba(56,189,248,0.45);
+          border-radius: 14px;
+        }}
+        .stat-badge {{ border-radius: 8px; border: 1.5px solid #FFFFFF66; }}
+        .bp-tick {{ position: absolute; width: 22px; height: 22px; border-color: var(--brand-accent); border-style: solid; z-index: 15; opacity: 0.85; }}
+        .bp-tl {{ top: 22px; left: 22px; border-width: 3px 0 0 3px; }}
+        .bp-tr {{ top: 22px; right: 22px; border-width: 3px 3px 0 0; }}
+        .bp-bl {{ bottom: 22px; left: 22px; border-width: 0 0 3px 3px; }}
+        .bp-br {{ bottom: 22px; right: 22px; border-width: 0 3px 3px 0; }}
+        """
+        ticks = '<div class="bp-tick bp-tl"></div><div class="bp-tick bp-tr"></div><div class="bp-tick bp-bl"></div><div class="bp-tick bp-br"></div>'
+        return css, ticks
+
+    if visual_preset == "spotlight_stage":
+        css = f"""
+        html, body {{ background: #050811; color: #FFFFFF; }}
+        .bg-zoom {{
+          background: radial-gradient(ellipse at 50% 14%, {brand_primary} 0%, #090D1A 52%, #03050B 100%);
+        }}
+        .stage {{ box-shadow: inset 0 0 120px rgba(0,0,0,0.72); }}
+        .card-box {{
+          background: rgba(12, 18, 34, 0.90);
+          border: 2.5px solid var(--brand-accent);
+          box-shadow: 0 28px 64px rgba(0,0,0,0.65);
+        }}
+        .stat-badge {{ align-self: center; font-size: 28px; padding: 12px 28px; }}
+        """
+        return css, ""
+
+    if visual_preset == "aurora_glass":
+        css = f"""
+        html, body {{ background: var(--brand-primary); color: #FFFFFF; }}
+        .bg-zoom {{
+          background: linear-gradient(135deg, var(--brand-primary) 0%, #0F766E 48%, #312E81 100%);
+        }}
+        .card-box {{
+          background: rgba(15, 23, 42, 0.54);
+          backdrop-filter: blur(18px);
+          border: 2px solid rgba(255,255,255,0.24);
+        }}
+        .bullet-item {{
+          background: rgba(255,255,255,0.06);
+          padding: 10px 16px; border-radius: 14px;
+        }}
+        """
+        return css, ""
+
+    # Default: obsidian_mesh
+    css = f"""
+    html, body {{ background: linear-gradient(165deg, var(--brand-primary) 0%, {bg_bottom} 100%); color: #FFFFFF; }}
+    .bg-zoom {{ background: radial-gradient(circle at 20% 20%, var(--brand-primary) 0%, {bg_bottom} 100%); }}
+    .card-box {{ background: {card_bg}D8; border: 2.5px solid var(--brand-accent); }}
+    """
+    return css, ""
+
+
 def build_scene_html(
     shot: dict[str, Any],
     theme: dict[str, Any],
@@ -567,6 +680,7 @@ def build_scene_html(
     website_snapshot: dict[str, Any] | None = None,
     speaker_role: str = "",
     show_speaker_badge: bool = False,
+    visual_preset: str = "obsidian_mesh",
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -579,6 +693,10 @@ def build_scene_html(
     stat_bg = _rgb_to_hex(theme.get("stat_bg"), accent)
     stat_fg = _rgb_to_hex(theme.get("stat_fg"), "#0F172A")
     watermark_html = _corner_watermark_html(bk, fallback_name="")
+    active_preset = resolve_visual_preset(visual_preset)
+    preset_offset = VISUAL_PRESETS.index(active_preset)
+    choreo_mode = CHOREOGRAPHY_MODES[(scene_index + preset_offset) % len(CHOREOGRAPHY_MODES)]
+    preset_css, preset_bg_extra = _preset_css_block(active_preset, brand_primary, bg_bottom, accent, card_bg)
 
     title_txt = transliterate_marathi_text(
         str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {scene_index + 1}").strip()
@@ -847,16 +965,18 @@ html, body {{
   background: rgba(255,255,255,0.14); z-index: 40;
 }}
 .progress-fill {{
-  height: 100%; width: 0%; background: {accent};
+  height: 100%; width: 0%; background: var(--brand-accent);
 }}
+{preset_css}
 </style>
 </head>
-<body>
+<body data-visual-preset="{active_preset}" data-choreography="{choreo_mode}">
   <div class="bg-zoom" id="bg-zoom">
     <div class="dot-grid" id="dot-grid"></div>
     <div class="glow-a" id="glow-a"></div>
     <div class="glow-b" id="glow-b"></div>
   </div>
+  {preset_bg_extra}
   <div class="top-pill" id="top-pill">{html.escape(header_txt)}</div>
   {speaker_badge_html}
   {watermark_html}
@@ -877,6 +997,7 @@ const FALLBACK_CAP = {fallback_cap_json};
 const SCENE_DUR = {max(1.0, float(duration)):.4f};
 const SCENE_START = {max(0.0, float(scene_start)):.4f};
 const TOTAL_DUR = {max(1.0, float(total_video_duration)):.4f};
+const CHOREO = {json.dumps(choreo_mode)};
 
 function easeOut(x) {{
   const c = Math.max(0, Math.min(1, x));
@@ -891,17 +1012,39 @@ function setAnim(el, t, start, dur, dx=0, dy=24, scaleFrom=1.0) {{
   el.style.transform = `translate(${{(1-p)*dx}}px, ${{(1-p)*dy}}px) scale(${{s.toFixed(4)}})`;
 }}
 
+function setAnimChoreo(el, t, start, dur) {{
+  if (!el) return;
+  const p = easeOut((t - start) / Math.max(0.08, dur));
+  el.style.opacity = p.toFixed(3);
+  if (CHOREO === 'zoom_pop') {{
+    const s = 0.88 + 0.12 * p;
+    el.style.transform = `scale(${{s.toFixed(4)}})`;
+  }} else if (CHOREO === 'lateral_reveal') {{
+    el.style.transform = `translateX(${{((1 - p) * 36).toFixed(1)}}px)`;
+  }} else if (CHOREO === 'card_tilt_in') {{
+    const rx = (1 - p) * 6.0;
+    const ty = (1 - p) * 20.0;
+    el.style.transform = `perspective(900px) rotateX(${{rx.toFixed(2)}}deg) translateY(${{ty.toFixed(1)}}px)`;
+  }} else {{
+    el.style.transform = `translateY(${{((1 - p) * 32).toFixed(1)}}px)`;
+  }}
+}}
+
 window.__setTime = function(t) {{
   const prog = Math.max(0, Math.min(1, t / SCENE_DUR));
   const bg = document.getElementById('bg-zoom');
-  if (bg) bg.style.transform = `scale(${{(1 + 0.04 * prog).toFixed(4)}})`;
+  if (bg) bg.style.transform = `scale(${{(1 + 0.035 * prog).toFixed(4)}})`;
+  const ga = document.getElementById('glow-a');
+  if (ga) ga.style.transform = `translate(${{(prog * -18).toFixed(1)}}px, ${{(prog * 14).toFixed(1)}}px)`;
+  const gb = document.getElementById('glow-b');
+  if (gb) gb.style.transform = `translate(${{(prog * 16).toFixed(1)}}px, ${{(prog * -14).toFixed(1)}}px)`;
   const dg = document.getElementById('dot-grid');
   if (dg) dg.style.backgroundPosition = `${{(t * 14).toFixed(1)}}px ${{(t * 9).toFixed(1)}}px`;
 
   setAnim(document.getElementById('top-pill'), t, 0.0, 0.30, -20, 0);
   setAnim(document.getElementById('speaker-badge'), t, 0.08, 0.32, 0, -14, 0.92);
-  setAnim(document.getElementById('hero-box'), t, 0.05, 0.42, 0, 22, 0.96);
-  setAnim(document.getElementById('card-box'), t, 0.10, 0.40, 0, 28, 0.98);
+  setAnimChoreo(document.getElementById('hero-box'), t, 0.04, 0.42);
+  setAnimChoreo(document.getElementById('card-box'), t, 0.10, 0.42);
   setAnim(document.getElementById('headline'), t, 0.15, 0.35, 0, 18);
   setAnim(document.getElementById('stat-badge'), t, 0.30, 0.32, 0, 14, 0.90);
 

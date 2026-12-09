@@ -2112,6 +2112,12 @@ def main() -> None:
         return
 
     if render_style in ("2d_animation", "25d_cutaway"):
+        requested_visual_preset = str(
+            script_data.get("visual_preset")
+            or data.get("visual_preset")
+            or payload.get("visual_preset")
+            or "auto"
+        ).strip()
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,
             audio_files=audio_files,
@@ -2126,6 +2132,8 @@ def main() -> None:
             brand_kit=brand_kit,
             render_style=render_style,
             pacing_preset=pacing_preset,
+            visual_preset=requested_visual_preset,
+            job_id=job_id,
         )
         _finalize_with_course_slates(args.output)
         print(f"Final {render_style} video saved to {args.output}: {result_2d}")

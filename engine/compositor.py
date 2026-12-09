@@ -20,7 +20,12 @@ from overlay_renderer import stitch_scenes_with_xfade  # noqa: E402
 from engine.audio_mixer import mix_2d_audio_with_micro_sfx
 from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
-from engine.playwright_2d_renderer import Playwright2DSession, build_outro_html, build_scene_html
+from engine.playwright_2d_renderer import (
+    Playwright2DSession,
+    build_outro_html,
+    build_scene_html,
+    resolve_visual_preset,
+)
 from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots, plan_ugc_clone_shots
 from engine.website_snapshot import capture_website_snapshot
 from engine.ugc_clone import (
@@ -1262,6 +1267,8 @@ def render_2d_animation_video(
     brand_kit: dict[str, Any] | None = None,
     render_style: str = "2d_animation",
     pacing_preset: str = "standard",
+    visual_preset: str = "auto",
+    job_id: str = "",
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1313,6 +1320,8 @@ def render_2d_animation_video(
     )
     caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
     fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
+    active_visual_preset = resolve_visual_preset(visual_preset, job_id=job_id)
+    print(f"[2D-Preset] visual_preset={active_visual_preset} (requested={visual_preset!r}, job_id={job_id!r})", flush=True)
 
     # Lock total video duration to exact Sarvam AI audio length + 0.6s tail hold (or + 2.2s Branded Outro),
     # compensating for xfade overlap ((N - 1) * fade_sec) so speech is never cut off.
@@ -1452,6 +1461,7 @@ def render_2d_animation_video(
                         website_snapshot=site_snap,
                         speaker_role=str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower(),
                         show_speaker_badge=has_multi_speaker,
+                        visual_preset=active_visual_preset,
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1
