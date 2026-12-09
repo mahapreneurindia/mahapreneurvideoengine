@@ -517,7 +517,14 @@ html, body {{
   color: #F8FAFC; font-weight: 700; text-align: center; line-height: 1.4;
   box-shadow: 0 12px 30px rgba(0,0,0,0.45);
 }}
-.cap-active {{ color: {accent}; }}
+.cap-active {{
+  color: {accent};
+  background: {accent}33;
+  border-radius: 8px;
+  padding: 2px 8px;
+  display: inline-block;
+  transform: scale(1.08);
+}}
 .progress-track {{
   position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
   background: rgba(255,255,255,0.14); z-index: 40;
@@ -633,9 +640,12 @@ window.__setTime = function(t) {{
     }}
     if (!active && PHRASES.length) active = PHRASES[PHRASES.length - 1];
     if (active && active.words && active.words.length) {{
+      const tMs = t * 1000.0;
       capEl.innerHTML = active.words.map((w) => {{
-        const isHit = t >= (w.start || 0) && t <= (w.end || 0);
-        const safe = String(w.text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+        const stMs = (w.start_ms !== undefined) ? w.start_ms : ((w.start || 0) * 1000.0);
+        const enMs = (w.end_ms !== undefined) ? w.end_ms : ((w.end || 0) * 1000.0);
+        const isHit = tMs >= stMs && tMs <= enMs;
+        const safe = String(w.text || w.word || '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
         return isHit ? `<span class="cap-active">${{safe}}</span>` : safe;
       }}).join(' ');
       capEl.style.display = 'inline-block';

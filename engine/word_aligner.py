@@ -15,6 +15,81 @@ SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 _KEYTERM_RE = re.compile(
     r"(₹\s*[\d,.\u0966-\u096F]+|\b[A-Z]{2,10}\b|[\d,.\u0966-\u096F]+\s*(?:%|टक्के|लाख|कोटी))",
 )
+_WHISPER_MODEL: Any = None
+
+
+def _get_whisper_model() -> Any:
+    """Lazy-load and cache faster-whisper small int8 CPU model."""
+    global _WHISPER_MODEL
+    if _WHISPER_MODEL is None:
+        from faster_whisper import WhisperModel
+
+        _WHISPER_MODEL = WhisperModel("small", device="cpu", compute_type="int8")
+    return _WHISPER_MODEL
+
+
+def align_words_to_audio(
+    audio_path: str,
+    script_text: str,
+    language: str = "mr",
+) -> list[dict[str, Any]]:
+    """Align script_text words to audio via faster-whisper word timestamps (with proportional fallback)."""
+    tokens = [t for t in re.split(r"\s+", (script_text or "").strip()) if t]
+    if not tokens:
+        return []
+
+    dur_sec = _get_audio_duration(audio_path)
+    asr_intervals: list[tuple[int, int]] = []
+    if audio_path and os.path.isfile(audio_path):
+        try:
+            lang_short = (language or "mr").split("-")[0].strip().lower() or "mr"
+            model = _get_whisper_model()
+            segments, _info = model.transcribe(audio_path, language=lang_short, word_timestamps=True)
+            for seg in segments:
+                for w in (getattr(seg, "words", None) or []):
+                    st_ms = max(0, int(round(float(w.start) * 1000.0)))
+                    en_ms = max(st_ms + 40, int(round(float(w.end) * 1000.0)))
+                    asr_intervals.append((st_ms, en_ms))
+        except Exception as exc:
+            print(f"[WordAligner] faster-whisper fallback ({exc})", flush=True)
+
+    if asr_intervals:
+        n_tok = len(tokens)
+        n_asr = len(asr_intervals)
+        if n_tok == n_asr:
+            return [
+                {"word": tok, "start_ms": st, "end_ms": en}
+                for tok, (st, en) in zip(tokens, asr_intervals)
+            ]
+        # Map recognized ASR timeline onto exact script words preserving Devanagari spelling
+        first_ms = asr_intervals[0][0]
+        last_ms = max(first_ms + 200, asr_intervals[-1][1])
+        weights = [max(1, len(t)) for t in tokens]
+        total_w = float(sum(weights))
+        span_ms = float(last_ms - first_ms)
+        cursor = float(first_ms)
+        mapped: list[dict[str, Any]] = []
+        for tok, w in zip(tokens, weights):
+            w_ms = span_ms * (w / total_w)
+            st_ms = int(round(cursor))
+            en_ms = max(st_ms + 40, int(round(cursor + w_ms)))
+            mapped.append({"word": tok, "start_ms": st_ms, "end_ms": en_ms})
+            cursor += w_ms
+        return mapped
+
+    # Character-weighted proportional fallback
+    total_ms = max(1500.0, dur_sec * 1000.0) if dur_sec > 0 else float(len(tokens) * 350)
+    weights = [max(1, len(tok)) for tok in tokens]
+    total_w = float(sum(weights))
+    cursor = 0.0
+    fallback: list[dict[str, Any]] = []
+    for tok, w in zip(tokens, weights):
+        span = total_ms * (w / total_w)
+        st_ms = int(round(cursor))
+        en_ms = max(st_ms + 40, int(round(cursor + span)))
+        fallback.append({"word": tok, "start_ms": st_ms, "end_ms": en_ms})
+        cursor += span
+    return fallback
 
 
 def _get_audio_duration(audio_path: str) -> float:
@@ -212,10 +287,19 @@ def align_scene_words(
                             parsed.append({"text": str(txt).strip(), "start": float(st), "end": float(en)})
 
                 if parsed:
-                    return _group_words_into_phrases(parsed, words_per_phrase=4, caption_style=caption_style)
+                    return _group_words_into_phrases(parsed, words_per_phrase=5, caption_style=caption_style)
             else:
                 print(f"Sarvam saaras:v4 STT fallback (HTTP {resp.status_code}): {resp.text[:160]}")
         except Exception as exc:
             print(f"Sarvam saaras:v4 STT fallback ({exc})")
+
+    if audio_path and os.path.isfile(audio_path):
+        aligned = align_words_to_audio(audio_path, script_text)
+        if aligned:
+            sec_words = [
+                {"text": w["word"], "start": round(w["start_ms"] / 1000.0, 3), "end": round(w["end_ms"] / 1000.0, 3)}
+                for w in aligned
+            ]
+            return _group_words_into_phrases(sec_words, words_per_phrase=5, caption_style=caption_style)
 
     return _proportional_fallback(script_text, dur, caption_style=caption_style)

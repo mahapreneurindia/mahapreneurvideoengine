@@ -54,15 +54,41 @@ def generate_ding_sfx(output_path: str, duration: float = 0.28, sample_rate: int
 ASSETS_AUDIO_DIR = os.path.join(REPO_ROOT, "assets", "audio")
 
 
+def _ensure_lavfi_bgm(out_path: str, duration: float = 12.0) -> str:
+    """Synthesize a subtle ambient corporate/documentary pad WAV via ffmpeg lavfi if absent."""
+    if os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
+        return out_path
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi",
+            "-i", f"sine=frequency=110:duration={duration:.1f}:sample_rate=44100",
+            "-f", "lavfi",
+            "-i", f"sine=frequency=164.81:duration={duration:.1f}:sample_rate=44100",
+            "-f", "lavfi",
+            "-i", f"sine=frequency=220:duration={duration:.1f}:sample_rate=44100",
+            "-filter_complex",
+            "[0:a][1:a][2:a]amix=inputs=3:normalize=1,lowpass=f=420,afade=t=in:st=0:d=1.0,afade=t=out:st=10.5:d=1.5[out]",
+            "-map", "[out]", "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", out_path,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return out_path
+
+
 def build_beat_sfx_events(
     planned_shots: list[dict],
     pacing_preset: str = "standard",
 ) -> list[dict]:
-    """Build timed micro-SFX schedule [{time_sec, sfx_name, gain_db}] from scene.beats."""
+    """Build timed micro-SFX schedule [{time_sec, sfx_name, gain_db}] from scene.beats & hero_stat reveals."""
     events: list[dict] = []
     for idx, shot in enumerate(planned_shots):
         start_s = float(shot.get("start_sec") or 0.0)
         end_s = float(shot.get("end_sec") or start_s + 3.0)
+        if str(shot.get("highlight_stat") or shot.get("stat") or "").strip():
+            events.append({"time_sec": round(start_s + 0.30, 3), "sfx_name": "pop.wav", "gain_db": -15.0})
         if pacing_preset == "zack_explainer":
             if idx == 0:
                 events.append({"time_sec": round(start_s, 3), "sfx_name": "riser.wav", "gain_db": -12.0})
@@ -161,9 +187,11 @@ def mix_2d_audio_with_micro_sfx(
         print(f"SFX amix warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
         src_for_master = narration_wav
 
-    if pacing_preset == "zack_explainer" and bgm_enabled:
-        curiosity_bgm = os.path.join(ASSETS_AUDIO_DIR, "bgm_curiosity.wav")
-        if os.path.isfile(curiosity_bgm) and os.path.getsize(curiosity_bgm) > 0:
+    if bgm_enabled:
+        bgm_src = os.path.join(ASSETS_AUDIO_DIR, "bgm_curiosity.wav")
+        if not (os.path.isfile(bgm_src) and os.path.getsize(bgm_src) > 1024):
+            bgm_src = _ensure_lavfi_bgm(os.path.join(work_dir, "ambient_bgm.wav"))
+        if os.path.isfile(bgm_src) and os.path.getsize(bgm_src) > 0:
             try:
                 subprocess.run(
                     [
@@ -174,14 +202,14 @@ def mix_2d_audio_with_micro_sfx(
                         "-stream_loop",
                         "-1",
                         "-i",
-                        curiosity_bgm,
+                        bgm_src,
                         "-t",
                         f"{max(1.5, total_duration):.3f}",
                         "-filter_complex",
-                        "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,asplit=2[vo_sc][vo_mix];"
-                        "[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=0.22[bgm];"
+                        "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11,asplit=2[vo_sc][vo_mix];"
+                        "[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=-24dB[bgm];"
                         "[bgm][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
-                        "[vo_mix][ducked]amix=inputs=2:duration=first:normalize=0[out]",
+                        "[vo_mix][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]",
                         "-map",
                         "[out]",
                         "-ar",
@@ -196,7 +224,7 @@ def mix_2d_audio_with_micro_sfx(
                 )
                 return out_wav
             except subprocess.CalledProcessError as exc:
-                print(f"zack_explainer BGM ducking failed (rc={exc.returncode}): {(exc.stderr or '')[-400:]}")
+                print(f"BGM ducking failed (rc={exc.returncode}): {(exc.stderr or '')[-400:]}")
         # Fallback cleanly to loudnorm-normalized voiceover
         try:
             subprocess.run(
@@ -206,7 +234,7 @@ def mix_2d_audio_with_micro_sfx(
                     "-i",
                     src_for_master,
                     "-af",
-                    "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    "loudnorm=I=-14:TP=-1.5:LRA=11",
                     "-ar",
                     "44100",
                     "-ac",
