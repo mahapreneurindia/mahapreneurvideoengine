@@ -1,0 +1,59 @@
+name: Watch URLs (Scheduled Change Detection)
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      monitor_id:
+        description: 'Optional specific monitor ID to run immediately'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: '**/requirements.txt'
+
+      - name: Install Fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-devanagari || true
+          sudo fc-cache -f
+
+      - name: Install Python Dependencies
+        run: pip install playwright requests
+
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('requirements.txt') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            python -m playwright install chromium
+          fi
+          sudo python -m playwright install-deps chromium || python -m playwright install-deps chromium
+
+      - name: Poll Due Monitors & Scrape
+        env:
+          PYTHONUNBUFFERED: "1"
+          APP_BASE_URL: ${{ secrets.APP_BASE_URL || vars.APP_BASE_URL }}
+          WEB_INGEST_SECRET: ${{ secrets.WEB_INGEST_SECRET }}
+        run: |
+          python3 -u -m engine.web_scraper --watch-due --monitor-id "${{ inputs.monitor_id }}" --out-dir ./scraped
