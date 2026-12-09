@@ -14,6 +14,97 @@ DEFAULT_SARVAM_MODEL = "bulbul:v3"
 V4_SARVAM_MODEL = "bulbul:v4-flash"
 CLASSIC_V3_SPEAKERS = {"shubh", "priya", "kavya", "meera", "pavithra", "maitreyi", "arvind", "amol", "amartya", "diya", "neel", "misha", "vian", "arjun", "maya", "anushka", "abhilash", "manisha", "vidya", "arya", "karun", "hitesh"}
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
+MAX_SARVAM_CHUNK_CHARS = 420
+
+_MARATHI_LATIN_MAP: dict[str, str] = {
+    "agro": "ॲग्रो",
+    "cmegp": "सीएमईजीपी",
+    "pmegp": "पीएमईजीपी",
+    "dpr": "डीपीआर",
+    "msme": "एमएसएमई",
+    "udyam": "उद्यम",
+    "pan": "पॅन",
+    "aadhaar": "आधार",
+    "aadhar": "आधार",
+    "online": "ऑनलाइन",
+    "portal": "पोर्टल",
+    "bank": "बँक",
+    "loan": "लोन",
+    "subsidy": "सबसिडी",
+    "mahapreneur": "महाप्रेन्युअर",
+    "nizerna": "निझर्ना",
+    "gst": "जीएसटी",
+    "kyc": "केवायसी",
+    "emi": "ईएमआय",
+    "roi": "आरओआय",
+}
+_MARATHI_LATIN_RE = re.compile(
+    r"\b(" + "|".join(re.escape(k) for k in _MARATHI_LATIN_MAP) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def transliterate_marathi_text(text: str) -> str:
+    """Transliterate common English/Latin brand and scheme words into Devanagari for Marathi."""
+    if not text:
+        return ""
+    return _MARATHI_LATIN_RE.sub(lambda m: _MARATHI_LATIN_MAP.get(m.group(1).lower(), m.group(0)), text)
+
+
+def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> list[str]:
+    """Split text on sentence boundaries (।, ., ?, !) into chunks <= max_chars without truncation."""
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    sentences = [s.strip() for s in re.split(r"(?<=[।.!?])\s+", cleaned) if s.strip()]
+    chunks: list[str] = []
+    buf = ""
+    for sent in sentences:
+        if len(sent) > max_chars:
+            if buf:
+                chunks.append(buf)
+                buf = ""
+            # Split long sentence on word boundaries without losing trailing words
+            words = sent.split(" ")
+            sub = ""
+            for w in words:
+                if len(sub) + len(w) + 1 <= max_chars:
+                    sub = f"{sub} {w}".strip()
+                else:
+                    if sub:
+                        chunks.append(sub)
+                    sub = w
+            if sub:
+                buf = sub
+            continue
+
+        if len(buf) + len(sent) + 1 <= max_chars:
+            buf = f"{buf} {sent}".strip()
+        else:
+            if buf:
+                chunks.append(buf)
+            buf = sent
+    if buf:
+        chunks.append(buf)
+    return chunks
+
+
+def _probe_wav_duration(path: str) -> float:
+    """Measure WAV duration via ffprobe."""
+    if not path or not os.path.isfile(path):
+        return 0.0
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return max(0.0, float(out))
+    except Exception:
+        return 0.0
 
 _JSON_TECH_KEYS_RE = re.compile(
     r'\b(?:video_title|marathi_narration|narration|wiki_image_search|map_location|custom_image_url|chapters|branding|theme|scene|null)\b',
@@ -181,7 +272,8 @@ def _request_sarvam_chunks(
                 ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", "-y", output_path],
                 check=True,
             )
-        print(f"Generated Sarvam TTS for {label} ({model}/{speaker}) -> {output_path}")
+        dur = _probe_wav_duration(output_path)
+        print(f"Generated Sarvam TTS for {label} ({model}/{speaker}, chunks={len(chunk_paths)}, dur={dur:.2f}s) -> {output_path}")
         return True
     return False
 
@@ -201,6 +293,8 @@ def synthesize_marathi_tts(
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
     cleaned_input = sanitize_tts_text(text or "")
+    if (lang_code or "mr-IN").lower().startswith("mr"):
+        cleaned_input = transliterate_marathi_text(cleaned_input)
     if not cleaned_input:
         print(f"WARNING: Empty narration for {label}; using 3s fallback silence.")
         return _create_silence_wav(output_path, seconds=3)
@@ -215,22 +309,7 @@ def synthesize_marathi_tts(
     model, resolved_speaker = resolve_tts_model_and_speaker(tts_model=tts_model, speaker=effective_speaker)
 
     if key:
-        cleaned = text.strip()
-        chunks: list[str] = []
-        if len(cleaned) <= 450:
-            chunks = [cleaned]
-        else:
-            sentences = [s.strip() for s in re.split(r"(?<=[।.!?])\s+", cleaned) if s.strip()]
-            buf = ""
-            for sent in sentences:
-                if len(buf) + len(sent) + 1 <= 450:
-                    buf = f"{buf} {sent}".strip()
-                else:
-                    if buf:
-                        chunks.append(buf)
-                    buf = sent[:450]
-            if buf:
-                chunks.append(buf)
+        chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)
 
         if _request_sarvam_chunks(chunks, output_path, key, lang_code, resolved_speaker, model, label):
             return output_path

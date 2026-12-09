@@ -12,6 +12,11 @@ _NUMBER_STAT_RE = re.compile(
 
 _VALID_RENDER_STYLES = ("hybrid", "2d_animation", "25d_cutaway", "ugc_clone", "gamma_deck", "broll")
 _RENDER_STYLE_ALIASES = {
+    "2d": "2d_animation",
+    "2d_explainer": "2d_animation",
+    "explainer": "2d_animation",
+    "illustrated_explainer": "2d_animation",
+    "2d_illustrated": "2d_animation",
     "zack_style": "25d_cutaway",
     "xray_cutaway": "25d_cutaway",
     "2.5d_cutaway": "25d_cutaway",
@@ -140,7 +145,7 @@ def resolve_render_style_and_theme(
     )
     theme = raw_theme.strip().lower() or "auto"
 
-    if theme == "2d_explainer":
+    if theme in ("2d_explainer", "2d", "explainer", "illustrated_explainer"):
         render_style = "2d_animation"
         theme = "auto"
 

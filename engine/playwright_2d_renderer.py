@@ -10,6 +10,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from tts_sarvam import transliterate_marathi_text
+
 
 def _rgb_to_hex(color: Any, fallback: str = "#0B1F3A") -> str:
     if isinstance(color, str) and color.startswith("#"):
@@ -42,7 +44,7 @@ def _font_face_css() -> str:
 
 
 def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scenes: int = 1) -> str:
-    """Pick a topic-matched animated SVG scene type (never blank)."""
+    """Pick a topic-matched animated SVG scene type (never blank or generic silhouette)."""
     shot_type = str(shot.get("shot_type") or "").strip().lower()
     if shot_type == "cta_endcard" or (total_scenes > 1 and scene_index == total_scenes - 1 and shot.get("cta_text")):
         cta_blob = f"{shot.get('title', '')} {shot.get('narration', '')}".lower()
@@ -59,21 +61,25 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
         ]
     ).lower()
 
+    if any(k in blob for k in ("कागदपत्र", "दस्तऐवज", "आधार", "पॅन", "aadhaar", "pan", "dpr", "project report", "document", "प्रकल्प अहवाल")):
+        return "documents_checklist"
+    if any(k in blob for k in ("पोर्टल", "ऑनलाइन", "अर्ज", "portal", "online", "website", "apply", "नोंदणी")):
+        return "portal_apply"
     if any(k in blob for k in ("18+", "१८", "वय", "age", "पात्रता", "eligib", "मर्यादा")):
         return "eligibility_age"
     if any(k in blob for k in ("७वी", "१०वी", "१२वी", "7th", "10th", "12th", "शिक्षण", "इयत्ता", "पदवी", "पास", "education", "graduate")):
         return "education"
     if any(k in blob for k in ("महाराष्ट्र", "रहिवासी", "domicile", "नागरिक", "जिल्हा", "maharashtra", "resident")):
         return "domicile_maharashtra"
+    if any(k in blob for k in ("पुरवठा", "साखळी", "supply", "ग्राहक", "बाजार", "मार्केट", "विक्री", "प्रक्रिया", "टप्पे", "step", "process")):
+        return "supply_chain"
     if any(k in blob for k in ("₹", "%", "लाख", "कोटी", "अनुदान", "कर्ज", "सबसिडी", "subsidy", "loan", "margin", "व्याज", "रक्कम", "rupee")):
-        return "finance_subsidy"
+        return "subsidy_chart"
     if any(k in blob for k in ("शेती", "दूध", "डेअरी", "कुक्कुट", "बकरी", "मत्स्य", "पीक", "कृषि", "farm", "dairy", "agri")):
         return "agriculture_dairy"
-    if any(k in blob for k in ("अर्ज", "प्रक्रिया", "टप्पे", "ऑनलाइन", "दस्तऐवज", "कागदपत्रे", "पोर्टल", "step", "process", "apply", "document")):
-        return "business_process"
     if shot_type == "cta_endcard":
         return "cta_outro"
-    return "finance_subsidy" if scene_index % 2 == 0 else "business_process"
+    return "subsidy_chart" if scene_index % 2 == 0 else "portal_apply"
 
 
 _NUM_RE = re.compile(r"(₹\s*[\d०-९.,–-]+(?:\s*(?:लाख|कोटी|हजार|%))?|[\d०-९]+(?:[.,–-][\d०-९]+)*\s*(?:%|लाख|कोटी|हजार|\+))")
@@ -96,6 +102,51 @@ def _highlight_numbers_html(text: str) -> str:
 def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str) -> str:
     """Return self-contained animated SVG vector scene markup driven by JS __setTime(t)."""
     stat_short = html.escape((stat_txt or "")[:18])
+    if svg_type == "portal_apply":
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="portal_apply">
+          <rect x="48" y="34" width="324" height="192" rx="16" fill="#0F172A" stroke="{accent}" stroke-width="2.5"/>
+          <rect x="48" y="34" width="324" height="34" rx="16" fill="rgba(255,255,255,0.08)"/>
+          <circle cx="72" cy="51" r="5" fill="#EF4444"/><circle cx="90" cy="51" r="5" fill="#F59E0B"/><circle cx="108" cy="51" r="5" fill="#22C55E"/>
+          <rect x="132" y="42" width="180" height="18" rx="9" fill="rgba(255,255,255,0.12)"/>
+          <rect x="76" y="88" width="268" height="22" rx="8" fill="rgba(255,255,255,0.10)"/>
+          <rect x="76" y="122" width="190" height="18" rx="8" fill="rgba(255,255,255,0.08)"/>
+          <g id="svg-portal-btn" transform="translate(135, 160)">
+            <rect width="150" height="44" rx="12" fill="{accent}"/>
+            <text x="75" y="29" text-anchor="middle" fill="#0F172A" font-size="18" font-weight="800">ऑनलाइन अर्ज</text>
+          </g>
+          <g id="svg-cursor" transform="translate(260, 195)">
+            <polygon points="0,0 0,28 8,21 15,32 20,29 13,18 23,18" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
+          </g>
+          <g id="svg-portal-ok" transform="translate(322, 22)" opacity="0">
+            <circle cx="24" cy="24" r="22" fill="#22C55E" stroke="#FFFFFF" stroke-width="2.5"/>
+            <path d="M13 24 L21 32 L36 16" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>"""
+
+    if svg_type == "documents_checklist":
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="documents_checklist">
+          <g id="doc-card-1" transform="translate(64, 34)">
+            <rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
+            <circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-1" opacity="0.2"/>
+            <path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="64" y="34" fill="#FFFFFF" font-size="20" font-weight="700">आधार व पॅन कार्ड</text>
+          </g>
+          <g id="doc-card-2" transform="translate(64, 102)">
+            <rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
+            <circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-2" opacity="0.2"/>
+            <path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="64" y="34" fill="#FFFFFF" font-size="20" font-weight="700">प्रकल्प अहवाल (DPR)</text>
+          </g>
+          <g id="doc-card-3" transform="translate(64, 170)">
+            <rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
+            <circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-3" opacity="0.2"/>
+            <path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="64" y="34" fill="#FFFFFF" font-size="20" font-weight="700">बँक पासबुक व रहिवासी</text>
+          </g>
+        </svg>"""
+
     if svg_type == "eligibility_age":
         badge_val = stat_short or "18+"
         return f"""
@@ -165,26 +216,26 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str) -> str:
           </g>
         </svg>"""
 
-    if svg_type == "business_process":
+    if svg_type == "supply_chain":
         return f"""
-        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="business_process">
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="supply_chain">
           <line x1="82" y1="125" x2="338" y2="125" stroke="rgba(255,255,255,0.22)" stroke-width="5" stroke-linecap="round"/>
           <line id="svg-flow-line" x1="82" y1="125" x2="338" y2="125" stroke="{accent}" stroke-width="5"
                 stroke-dasharray="14 10" stroke-dashoffset="0" stroke-linecap="round"/>
           <g id="svg-node-1" transform="translate(82, 125)">
             <circle r="36" fill="#0F172A" stroke="{accent}" stroke-width="3.5"/>
             <text y="8" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800">१</text>
-            <text y="62" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="600">अर्ज</text>
+            <text y="62" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="600">शेतकरी / अर्ज</text>
           </g>
           <g id="svg-node-2" transform="translate(210, 125)">
             <circle r="36" fill="#0F172A" stroke="{accent}" stroke-width="3.5"/>
             <text y="8" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800">२</text>
-            <text y="62" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="600">तपासणी</text>
+            <text y="62" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="600">प्रक्रिया / तपासणी</text>
           </g>
           <g id="svg-node-3" transform="translate(338, 125)">
             <circle r="36" fill="#22C55E" stroke="#FFFFFF" stroke-width="3"/>
             <path d="M-12,0 L-3,9 L14,-9" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <text y="62" text-anchor="middle" fill="#86EFAC" font-size="16" font-weight="700">मंजुरी</text>
+            <text y="62" text-anchor="middle" fill="#86EFAC" font-size="16" font-weight="700">ग्राहक / मंजुरी</text>
           </g>
         </svg>"""
 
@@ -198,9 +249,9 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str) -> str:
           <circle cx="210" cy="166" r="8" fill="#0F172A"/>
         </svg>"""
 
-    # Default & finance_subsidy: animated Rupee coins + percentage donut chart
+    # Default & subsidy_chart: animated Rupee coins + percentage radial gauge
     return f"""
-    <svg viewBox="0 0 420 260" class="hero-svg" data-kind="finance_subsidy">
+    <svg viewBox="0 0 420 260" class="hero-svg" data-kind="subsidy_chart">
       <g id="svg-coins" transform="translate(115, 178)">
         <ellipse cx="0" cy="24" rx="52" ry="14" fill="#B45309"/>
         <rect x="-52" y="6" width="104" height="18" fill="#D97706"/>
@@ -240,14 +291,23 @@ def build_scene_html(
     stat_bg = _rgb_to_hex(theme.get("stat_bg"), accent)
     stat_fg = _rgb_to_hex(theme.get("stat_fg"), "#0B1F3A")
 
-    title_txt = str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {scene_index + 1}").strip()
-    stat_txt = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
-    header_txt = str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "माहिती अपडेट").strip()
+    title_txt = transliterate_marathi_text(
+        str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {scene_index + 1}").strip()
+    )
+    stat_txt = transliterate_marathi_text(str(shot.get("highlight_stat") or shot.get("stat") or "").strip())
+    header_txt = transliterate_marathi_text(
+        str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "माहिती अपडेट").strip()
+    )
 
     raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
     if not raw_bullets and shot.get("narration"):
-        raw_bullets = [s.strip() for s in str(shot["narration"]).split("।") if s.strip()][:3]
-    bullets = [str(b).strip() for b in raw_bullets if str(b).strip()][:3]
+        # Split on full sentence boundaries only — never chop words mid-sentence
+        raw_bullets = [
+            s.strip()
+            for s in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"]))
+            if s.strip()
+        ][:3]
+    bullets = [transliterate_marathi_text(str(b).strip()) for b in raw_bullets if str(b).strip()][:3]
 
     svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
     svg_markup = _hero_svg_markup(svg_type, accent, stat_txt)
@@ -270,25 +330,40 @@ def build_scene_html(
         else ""
     )
 
-    phrases_json = json.dumps(caption_phrases or [], ensure_ascii=False)
-    fallback_cap_json = json.dumps(str(shot.get("narration") or "").strip(), ensure_ascii=False)
+    trans_phrases: list[dict[str, Any]] = []
+    for p in (caption_phrases or []):
+        if isinstance(p, dict):
+            np = dict(p)
+            if np.get("text"):
+                np["text"] = transliterate_marathi_text(str(np["text"]))
+            if isinstance(np.get("words"), list):
+                np["words"] = [
+                    {**w, "text": transliterate_marathi_text(str(w.get("text") or ""))}
+                    if isinstance(w, dict)
+                    else w
+                    for w in np["words"]
+                ]
+            trans_phrases.append(np)
+
+    phrases_json = json.dumps(trans_phrases, ensure_ascii=False)
+    fallback_cap_json = json.dumps(transliterate_marathi_text(str(shot.get("narration") or "").strip()), ensure_ascii=False)
     font_css = _font_face_css()
 
     stage_layout_css = (
         """
-        .stage { flex-direction: column; padding: 84px 58px 250px 58px; gap: 28px; justify-content: flex-start; }
-        .hero-box { width: 100%; height: 420px; }
-        .card-box { width: 100%; flex: 1; max-height: 760px; padding: 38px 40px; }
-        .headline { font-size: 46px; line-height: 1.28; }
-        .bullet-item { font-size: 31px; line-height: 1.42; }
-        .caption-wrap { bottom: 132px; left: 54px; right: 54px; }
-        .caption-pill { font-size: 33px; padding: 16px 28px; }
+        .stage { flex-direction: column; padding: 86px 56px 210px 56px; gap: 24px; justify-content: space-between; }
+        .hero-box { width: 100%; height: 45%; min-height: 440px; }
+        .card-box { width: 100%; height: 45%; min-height: 520px; padding: 36px 38px; }
+        .headline { font-size: 45px; line-height: 1.28; }
+        .bullet-item { font-size: 30px; line-height: 1.42; }
+        .caption-wrap { bottom: 112px; left: 54px; right: 54px; }
+        .caption-pill { font-size: 32px; padding: 14px 26px; }
         """
         if is_portrait
         else """
         .stage { flex-direction: row; align-items: center; padding: 92px 68px 150px 68px; gap: 44px; }
-        .hero-box { width: 41%; height: 520px; }
-        .card-box { width: 59%; min-height: 520px; padding: 40px 44px; }
+        .hero-box { width: 45%; height: 540px; }
+        .card-box { width: 55%; min-height: 540px; padding: 40px 44px; }
         .headline { font-size: 44px; line-height: 1.26; }
         .bullet-item { font-size: 29px; line-height: 1.42; }
         .caption-wrap { bottom: 38px; left: 120px; right: 120px; }
@@ -425,7 +500,7 @@ const TOTAL_DUR = {max(1.0, float(total_video_duration)):.4f};
 
 function easeOut(x) {{
   const c = Math.max(0, Math.min(1, x));
-  return 1 - Math.pow(1 - c, 3);
+  return c === 1 ? 1 : 1 - Math.pow(2, -10 * c);
 }}
 
 function setAnim(el, t, start, dur, dx=0, dy=24, scaleFrom=1.0) {{
@@ -455,6 +530,17 @@ window.__setTime = function(t) {{
   }});
 
   // SVG vector animations
+  const cur = document.getElementById('svg-cursor');
+  if (cur) {{
+    const cp = easeOut(t / 0.85);
+    cur.setAttribute('transform', `translate(${{(275 - 55 * cp).toFixed(1)}}, ${{(215 - 32 * cp).toFixed(1)}}) scale(${{(t > 0.85 && t < 1.1 ? 0.88 : 1.0).toFixed(2)}})`);
+  }}
+  const pok = document.getElementById('svg-portal-ok');
+  if (pok) pok.setAttribute('opacity', easeOut((t - 0.9) / 0.35).toFixed(2));
+  [1, 2, 3].forEach((n) => {{
+    const tk = document.getElementById(`doc-tick-${{n}}`);
+    if (tk) tk.setAttribute('opacity', (0.2 + 0.8 * easeOut((t - (0.3 + n * 0.4)) / 0.3)).toFixed(2));
+  }});
   const ring = document.getElementById('svg-ring');
   if (ring) ring.style.strokeDashoffset = (603 * (1 - 0.86 * easeOut(t / 1.1))).toFixed(1);
   const donut = document.getElementById('svg-donut');

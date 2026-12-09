@@ -228,7 +228,8 @@ def _render_fallback_2d_scene_mp4(
     header_txt = str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "माहिती अपडेट").strip()
     raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
     if not raw_bullets and shot.get("narration"):
-        raw_bullets = [s.strip() for s in str(shot["narration"]).split("।") if s.strip()][:3]
+        import re as _re
+        raw_bullets = [s.strip() for s in _re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"])) if s.strip()][:3]
     bullets = [str(b).strip() for b in raw_bullets if str(b).strip()][:3]
 
     base_bg = _draw_theme_gradient(width, height, bg_top, bg_bottom)
@@ -1285,19 +1286,19 @@ def render_2d_animation_video(
     caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
     fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
 
-    # Lock total video duration to exact Sarvam AI audio length + 0.7s tail hold,
+    # Lock total video duration to exact Sarvam AI audio length + 0.6s tail hold,
     # compensating for xfade overlap ((N - 1) * fade_sec) so speech is never cut off.
     raw_durs = [max(1.5, float(item.get("duration") or 4.0)) for item in timeline_items]
     probed_audio_dur = _probe_audio_duration(master_audio_path)
     base_audio_dur = probed_audio_dur if probed_audio_dur > 0.5 else sum(raw_durs)
-    target_video_dur = base_audio_dur + 0.7
+    target_video_dur = base_audio_dur + 0.6
     xfade_overlap = max(0, len(timeline_items) - 1) * fade_sec
     required_scene_sum = target_video_dur + xfade_overlap
     scale_factor = required_scene_sum / max(0.1, sum(raw_durs))
     durations = [round(max(1.5, d * scale_factor), 3) for d in raw_durs]
     print(
         f"[2D-Timing] audio_dur={base_audio_dur:.2f}s target_video_dur={target_video_dur:.2f}s "
-        f"(+0.70s pad, xfade_overlap={xfade_overlap:.2f}s) scaled_sum={sum(durations):.2f}s",
+        f"(+0.60s pad, xfade_overlap={xfade_overlap:.2f}s) scaled_sum={sum(durations):.2f}s",
         flush=True,
     )
 
