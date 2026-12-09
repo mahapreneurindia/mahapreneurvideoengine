@@ -14,7 +14,7 @@ DEFAULT_SARVAM_MODEL = "bulbul:v3"
 V4_SARVAM_MODEL = "bulbul:v4-flash"
 CLASSIC_V3_SPEAKERS = {"shubh", "priya", "kavya", "meera", "pavithra", "maitreyi", "arvind", "amol", "amartya", "diya", "neel", "misha", "vian", "arjun", "maya", "anushka", "abhilash", "manisha", "vidya", "arya", "karun", "hitesh"}
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
-MAX_SARVAM_CHUNK_CHARS = 420
+MAX_SARVAM_CHUNK_CHARS = 400
 DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "abhilash", "expert": "anushka"}
 
 
@@ -66,12 +66,52 @@ _MARATHI_LATIN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_HINDI_ACRONYM_MAP: dict[str, str] = {
+    "cmegp": "सीएमईजीपी",
+    "pmegp": "पीएमईजीपी",
+    "dpr": "डीपीआर",
+    "gst": "जीएसटी",
+    "msme": "एमएसएमई",
+    "roi": "आरओआय",
+    "kyc": "केवायसी",
+    "emi": "ईएमआई",
+    "pan": "पैन",
+    "aadhaar": "आधार",
+    "aadhar": "आधार",
+    "udyam": "उद्यम",
+    "agro": "एग्रो",
+}
+_HINDI_ACRONYM_RE = re.compile(
+    r"\b(" + "|".join(re.escape(k) for k in _HINDI_ACRONYM_MAP) + r")\b",
+    re.IGNORECASE,
+)
+
 
 def transliterate_marathi_text(text: str) -> str:
     """Transliterate common English/Latin brand and scheme words into Devanagari for Marathi."""
     if not text:
         return ""
     return _MARATHI_LATIN_RE.sub(lambda m: _MARATHI_LATIN_MAP.get(m.group(1).lower(), m.group(0)), text)
+
+
+def normalize_text_for_tts(text: str, language: str = "mr") -> str:
+    """Normalize symbols, acronyms, and loanwords for natural TTS pronunciation (audio-only)."""
+    if not text:
+        return ""
+    lang = (language or "mr").split("-")[0].strip().lower()
+    out = text
+    if lang == "mr":
+        out = re.sub(r"\s*%", " टक्के", out)
+        out = re.sub(r"(?:₹|Rs\.?)\s*", "रुपये ", out, flags=re.IGNORECASE)
+        out = transliterate_marathi_text(out)
+        out = out.replace("अचार", "लोणचे").replace("निझर्ना", "निझरणा")
+    elif lang == "hi":
+        out = re.sub(r"\s*%", " प्रतिशत", out)
+        out = re.sub(r"(?:₹|Rs\.?)\s*", "रुपये ", out, flags=re.IGNORECASE)
+        out = _HINDI_ACRONYM_RE.sub(lambda m: _HINDI_ACRONYM_MAP.get(m.group(1).lower(), m.group(0)), out)
+    else:
+        out = re.sub(r"(?:₹|Rs\.?)\s*", "Rupees ", out, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", out).strip()
 
 
 def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> list[str]:
@@ -292,7 +332,10 @@ def _request_sarvam_chunks(
                 for cp in chunk_paths:
                     lf.write(f"file '{os.path.abspath(cp)}'\n")
             subprocess.run(
-                ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", "-y", output_path],
+                [
+                    "ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file,
+                    "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path,
+                ],
                 check=True,
             )
         dur = _probe_wav_duration(output_path)
@@ -316,8 +359,7 @@ def synthesize_marathi_tts(
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
     cleaned_input = sanitize_tts_text(text or "")
-    if (lang_code or "mr-IN").lower().startswith("mr"):
-        cleaned_input = transliterate_marathi_text(cleaned_input)
+    cleaned_input = normalize_text_for_tts(cleaned_input, language=lang_code)
     if not cleaned_input:
         print(f"WARNING: Empty narration for {label}; using 3s fallback silence.")
         return _create_silence_wav(output_path, seconds=3)

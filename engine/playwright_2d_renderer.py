@@ -174,29 +174,29 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
 
     if svg_type == "comparison_split":
         cmp = shot_d.get("comparison") if isinstance(shot_d.get("comparison"), dict) else {}
-        left_lbl = html.escape(transliterate_marathi_text(str(cmp.get("left_label") or "पूर्वी").strip()))
-        right_lbl = html.escape(transliterate_marathi_text(str(cmp.get("right_label") or "आता").strip()))
-        raw_l = cmp.get("left_points") or ["वेळखाऊ ऑफलाइन प्रक्रिया", "मर्यादित भांडवल"]
-        raw_r = cmp.get("right_points") or [
+        left_lbl = html.escape(transliterate_marathi_text(str(cmp.get("left_label") or "Allowed ✅").strip()))
+        right_lbl = html.escape(transliterate_marathi_text(str(cmp.get("right_label") or "Banned ❌").strip()))
+        raw_l = cmp.get("left_points") or [
             transliterate_marathi_text(str(b)) for b in (shot_d.get("bullets") or [])[:2]
-        ] or ["१००% डिजिटल व वेगवान", "थेट अनुदान व लाभ"]
+        ] or ["पात्र उद्योग व प्रक्रिया", "नोंदणीकृत प्रकल्प"]
+        raw_r = cmp.get("right_points") or ["तंबाखू / मद्य उत्पादने", "प्रदूषणकारी उद्योग"]
         l_items = "".join(
-            f'<div class="cmp-pt cmp-pt-l">✕ {html.escape(transliterate_marathi_text(str(p))[:42])}</div>'
-            for p in list(raw_l)[:2]
+            f'<div class="cmp-pt cmp-pt-r">✓ {html.escape(transliterate_marathi_text(str(p))[:44])}</div>'
+            for p in list(raw_l)[:3]
         )
         r_items = "".join(
-            f'<div class="cmp-pt cmp-pt-r">✓ {html.escape(transliterate_marathi_text(str(p))[:42])}</div>'
-            for p in list(raw_r)[:2]
+            f'<div class="cmp-pt cmp-pt-l">✕ {html.escape(transliterate_marathi_text(str(p))[:44])}</div>'
+            for p in list(raw_r)[:3]
         )
         return f"""
         <div class="cmp-wrap" data-kind="comparison_split">
-          <div class="cmp-col cmp-left" id="cmp-left">
-            <div class="cmp-head cmp-head-l">{left_lbl}</div>
+          <div class="cmp-col cmp-right" id="cmp-left">
+            <div class="cmp-head cmp-head-r">{left_lbl}</div>
             {l_items}
           </div>
           <div class="cmp-vs" id="cmp-vs">VS</div>
-          <div class="cmp-col cmp-right" id="cmp-right">
-            <div class="cmp-head cmp-head-r">{right_lbl}</div>
+          <div class="cmp-col cmp-left" id="cmp-right">
+            <div class="cmp-head cmp-head-l">{right_lbl}</div>
             {r_items}
           </div>
         </div>"""
@@ -347,20 +347,26 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         </svg>"""
 
     if svg_type == "education":
-        grade_lbl = stat_short or "७वी / १०वी"
+        grade_lbl = stat_short or "७वी / १०वी पास"
         return f"""
         <svg viewBox="0 0 420 260" class="hero-svg" data-kind="education">
-          <g id="svg-cap" transform="translate(210, 96)">
-            <polygon points="0,-46 115,0 0,46 -115,0" fill="{accent}" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
-            <path d="M-66,18 L-66,56 C-35,74 35,74 66,56 L66,18" fill="rgba(15,23,42,0.9)" stroke="{accent}" stroke-width="3"/>
-            <line id="svg-tassel" x1="88" y1="10" x2="88" y2="68" stroke="#FDE047" stroke-width="4" stroke-linecap="round"/>
-            <circle cx="88" cy="70" r="6" fill="#FDE047"/>
+          <g id="doc-card-1" transform="translate(52, 30)">
+            <rect width="316" height="56" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
+            <circle cx="32" cy="28" r="14" fill="#22C55E"/>
+            <path d="M25 28 L30 33 L40 22" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="62" y="35" fill="#FFFFFF" font-size="20" font-weight="700">पात्रता: {grade_lbl}</text>
           </g>
-          <g id="svg-edu-card" transform="translate(105, 178)">
-            <rect x="0" y="0" width="210" height="52" rx="14" fill="rgba(15,23,42,0.92)" stroke="#22C55E" stroke-width="2.5"/>
-            <circle cx="32" cy="26" r="14" fill="#22C55E"/>
-            <path d="M25 26 L30 31 L40 20" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-            <text x="122" y="34" text-anchor="middle" fill="#FFFFFF" font-size="22" font-weight="700">{grade_lbl}</text>
+          <g id="doc-card-2" transform="translate(52, 102)">
+            <rect width="316" height="56" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
+            <circle cx="32" cy="28" r="14" fill="#22C55E"/>
+            <path d="M25 28 L30 33 L40 22" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="62" y="35" fill="#FFFFFF" font-size="20" font-weight="700">वय मर्यादा: १८+ वर्षे</text>
+          </g>
+          <g id="doc-card-3" transform="translate(52, 174)">
+            <rect width="316" height="56" rx="12" fill="#0F172A" stroke="#22C55E" stroke-width="2"/>
+            <circle cx="32" cy="28" r="14" fill="#22C55E"/>
+            <path d="M25 28 L30 33 L40 22" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="62" y="35" fill="#86EFAC" font-size="20" font-weight="700">महाराष्ट्र रहिवासी प्रमाणपत्र</text>
           </g>
         </svg>"""
 
@@ -739,8 +745,8 @@ def build_scene_html(
             s.strip()
             for s in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"]))
             if s.strip()
-        ][:3]
-    bullets = [transliterate_marathi_text(str(b).strip()) for b in raw_bullets if str(b).strip()][:3]
+        ][:4]
+    bullets = [transliterate_marathi_text(str(b).strip()) for b in raw_bullets if str(b).strip()][:4]
 
     if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
         base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
@@ -783,11 +789,11 @@ def build_scene_html(
     else:
         hero_inner_markup = base_visual_markup
 
-    # Scale bullet reveal times cleanly so even short scenes show all bullets before ending
-    b_times = [0.50, 1.10, 1.70]
-    if duration < 2.6 and bullets:
-        step = max(0.25, (duration * 0.55) / max(1, len(bullets)))
-        b_times = [round(0.35 + i * step, 2) for i in range(len(bullets))]
+    # Scale bullet reveal times cleanly for 3-4 dense data bullets
+    b_times = [0.40, 0.85, 1.30, 1.75]
+    if duration < 2.8 and bullets:
+        step = max(0.22, (duration * 0.58) / max(1, len(bullets)))
+        b_times = [round(0.30 + i * step, 2) for i in range(len(bullets))]
 
     bullets_html = "\n".join(
         f'<li class="bullet-item" data-enter="{b_times[i] if i < len(b_times) else 1.70}">'
@@ -832,8 +838,8 @@ def build_scene_html(
         .stage { flex-direction: column; padding: 150px 128px 440px 54px; gap: 20px; justify-content: space-between; }
         .hero-box { width: 100%; height: 42%; min-height: 400px; }
         .card-box { width: 100%; height: 46%; min-height: 460px; padding: 30px 34px; }
-        .headline { font-size: 42px; line-height: 1.26; }
-        .bullet-item { font-size: 28px; line-height: 1.38; }
+        .headline { font-size: 40px; line-height: 1.24; }
+        .bullet-item { font-size: 25px; line-height: 1.35; }
         .caption-wrap { bottom: 332px; left: 0; right: 0; }
         .caption-pill { width: 88%; font-size: 38px; padding: 16px 28px; }
         .top-pill { top: 136px; left: 54px; }
@@ -845,8 +851,8 @@ def build_scene_html(
         .stage { flex-direction: column; padding: 145px 56px 410px 56px; gap: 20px; justify-content: space-between; }
         .hero-box { width: 100%; height: 42%; min-height: 410px; }
         .card-box { width: 100%; height: 46%; min-height: 480px; padding: 32px 36px; }
-        .headline { font-size: 44px; line-height: 1.26; }
-        .bullet-item { font-size: 29px; line-height: 1.40; }
+        .headline { font-size: 40px; line-height: 1.24; }
+        .bullet-item { font-size: 25px; line-height: 1.35; }
         .caption-wrap { bottom: 296px; left: 0; right: 0; }
         .caption-pill { width: 88%; font-size: 38px; padding: 16px 28px; }
         .corner-wm { right: 152px; }
@@ -856,8 +862,8 @@ def build_scene_html(
         .stage { flex-direction: row; align-items: center; padding: 92px 68px 160px 68px; gap: 44px; }
         .hero-box { width: 45%; height: 540px; }
         .card-box { width: 55%; min-height: 540px; padding: 40px 44px; }
-        .headline { font-size: 44px; line-height: 1.26; }
-        .bullet-item { font-size: 29px; line-height: 1.42; }
+        .headline { font-size: 40px; line-height: 1.24; }
+        .bullet-item { font-size: 25px; line-height: 1.35; }
         .caption-wrap { bottom: 38px; left: 0; right: 0; }
         .caption-pill { width: 88%; max-width: 1480px; font-size: 38px; padding: 16px 32px; }
         """
@@ -1302,20 +1308,22 @@ window.__setTime = function(t) {{
   const coins = document.getElementById('svg-coins');
   if (coins) coins.setAttribute('transform', `translate(115, ${{(178 - 10 * easeOut(t / 0.8) + Math.sin(t * 2.5) * 3).toFixed(1)}})`);
 
-  // Synchronized karaoke caption pill
+  // Synchronized karaoke caption pill indexed against global video timestamp t_ms
+  const globalTMs = (SCENE_START + t) * 1000.0;
   const capEl = document.getElementById('caption-pill');
   if (capEl) {{
     let active = null;
     for (const p of PHRASES) {{
-      if (t >= (p.start || 0) && t <= (p.end || 9999)) {{ active = p; break; }}
+      const pStMs = (p.start_ms !== undefined) ? p.start_ms : ((SCENE_START + (p.start || 0)) * 1000.0);
+      const pEnMs = (p.end_ms !== undefined) ? p.end_ms : ((SCENE_START + (p.end || 9999)) * 1000.0);
+      if (globalTMs >= pStMs && globalTMs <= pEnMs) {{ active = p; break; }}
     }}
     if (!active && PHRASES.length) active = PHRASES[PHRASES.length - 1];
     if (active && active.words && active.words.length) {{
-      const tMs = t * 1000.0;
       capEl.innerHTML = active.words.map((w) => {{
-        const stMs = (w.start_ms !== undefined) ? w.start_ms : ((w.start || 0) * 1000.0);
-        const enMs = (w.end_ms !== undefined) ? w.end_ms : ((w.end || 0) * 1000.0);
-        const isHit = tMs >= stMs && tMs <= enMs;
+        const stMs = (w.start_ms !== undefined) ? w.start_ms : ((SCENE_START + (w.start || 0)) * 1000.0);
+        const enMs = (w.end_ms !== undefined) ? w.end_ms : ((SCENE_START + (w.end || 0)) * 1000.0);
+        const isHit = globalTMs >= stMs && globalTMs <= enMs;
         const safe = String(w.text || w.word || '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
         return isHit ? `<span class="cap-active">${{safe}}</span>` : safe;
       }}).join(' ');

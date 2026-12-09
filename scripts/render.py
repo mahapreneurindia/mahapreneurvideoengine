@@ -2158,6 +2158,18 @@ def main() -> None:
             or payload.get("platform_target")
             or "universal"
         ).strip().lower()
+        outro_narration = str(
+            script_data.get("outro_narration")
+            or data.get("outro_narration")
+            or payload.get("outro_narration")
+            or ""
+        ).strip()
+        job_language = str(
+            script_data.get("language")
+            or data.get("language")
+            or payload.get("language")
+            or "mr-IN"
+        ).strip()
         result_2d = render_2d_animation_video(
             timeline_items=timeline_items,
             audio_files=audio_files,
@@ -2177,6 +2189,8 @@ def main() -> None:
             characters_cfg=characters_cfg if isinstance(characters_cfg, dict) else None,
             seamless_loop=seamless_loop,
             platform_target=platform_target,
+            outro_narration=outro_narration,
+            language=job_language,
         )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()
