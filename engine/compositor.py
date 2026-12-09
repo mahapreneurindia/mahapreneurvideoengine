@@ -22,6 +22,7 @@ from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
 from engine.playwright_2d_renderer import Playwright2DSession, build_scene_html
 from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots, plan_ugc_clone_shots
+from engine.website_snapshot import capture_website_snapshot
 from engine.ugc_clone import (
     cleanup_staged_audio,
     download_product_media,
@@ -1276,6 +1277,13 @@ def render_2d_animation_video(
                 "steps": scene_dict.get("steps") or bullets_val,
                 "cta_text": scene_dict.get("cta_text") or "",
                 "shot_type": scene_dict.get("shot_type") or "",
+                "website_url": str(
+                    item.get("website_url")
+                    or item.get("snapshot_url")
+                    or scene_dict.get("website_url")
+                    or scene_dict.get("snapshot_url")
+                    or ""
+                ).strip(),
             }
         )
     planned_shots = (
@@ -1364,6 +1372,21 @@ def render_2d_animation_video(
             pw_rendered = False
             if pw_session is not None and render_style == "2d_animation":
                 try:
+                    site_url = str(
+                        item.get("website_url")
+                        or item.get("snapshot_url")
+                        or (item.get("scene_data") or {}).get("website_url")
+                        or (item.get("scene_data") or {}).get("snapshot_url")
+                        or shot.get("website_url")
+                        or ""
+                    ).strip()
+                    site_snap = None
+                    if site_url:
+                        site_snap = capture_website_snapshot(
+                            site_url,
+                            os.path.join(work_dir, f"site_snap_{idx:02d}.png"),
+                            aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+                        )
                     html_doc = build_scene_html(
                         shot=shot,
                         theme=theme,
@@ -1376,6 +1399,7 @@ def render_2d_animation_video(
                         total_scenes=len(timeline_items),
                         caption_phrases=caption_phrases,
                         brand_kit=brand_kit,
+                        website_snapshot=site_snap,
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1

@@ -1,0 +1,126 @@
+"""Playwright Chromium live website snapshot capture with lazy-load scroll and caching."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+from urllib.parse import urlparse
+
+_SNAPSHOT_CACHE: dict[tuple[str, str], dict[str, Any]] = {}
+
+_MOBILE_UA = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+)
+_DESKTOP_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+)
+
+_COOKIE_SELECTORS = (
+    "button:has-text('Accept')",
+    "button:has-text('Accept All')",
+    "button:has-text('I Agree')",
+    "button:has-text('Got it')",
+    "button:has-text('Allow')",
+    "[aria-label*='accept' i]",
+    "[aria-label*='close' i]",
+)
+
+
+def capture_website_snapshot(
+    url: str,
+    out_path: str,
+    aspect_ratio: str = "16:9",
+    timeout_ms: int = 20000,
+) -> dict[str, Any] | None:
+    """Capture a 2x Retina desktop/mobile PNG screenshot of `url` via headless Chromium."""
+    clean_url = (url or "").strip()
+    parsed = urlparse(clean_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+
+    ar_norm = "9:16" if str(aspect_ratio).strip() == "9:16" else "16:9"
+    cache_key = (clean_url, ar_norm)
+    cached = _SNAPSHOT_CACHE.get(cache_key)
+    if cached and os.path.isfile(str(cached.get("image_path") or "")) and os.path.getsize(cached["image_path"]) > 0:
+        return dict(cached)
+
+    is_mobile = ar_norm == "9:16"
+    vw, vh = (430, 932) if is_mobile else (1440, 900)
+    max_cap_h = 2600 if is_mobile else 2400
+    ua = _MOBILE_UA if is_mobile else _DESKTOP_UA
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                headless=True,
+                args=[
+                    "--no-sandbox",
+                    "--disable-setuid-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-gpu",
+                ],
+            )
+            try:
+                context = browser.new_context(
+                    viewport={"width": vw, "height": vh},
+                    device_scale_factor=2,
+                    user_agent=ua,
+                    is_mobile=is_mobile,
+                    has_touch=is_mobile,
+                )
+                page = context.new_page()
+                try:
+                    page.goto(clean_url, wait_until="networkidle", timeout=min(10000, timeout_ms))
+                except Exception:
+                    page.goto(clean_url, wait_until="domcontentloaded", timeout=timeout_ms)
+
+                # Smooth scroll down and back up to trigger lazy-loaded images
+                page.evaluate(
+                    """async () => {
+                        const h = Math.min(document.body.scrollHeight || 1800, 2600);
+                        for (let y = 0; y <= h; y += 350) {
+                            window.scrollTo(0, y);
+                            await new Promise(r => setTimeout(r, 90));
+                        }
+                        window.scrollTo(0, 0);
+                    }"""
+                )
+                page.wait_for_timeout(1200)
+
+                for sel in _COOKIE_SELECTORS:
+                    try:
+                        loc = page.locator(sel).first
+                        if loc.is_visible(timeout=250):
+                            loc.click(timeout=500)
+                            break
+                    except Exception:
+                        continue
+
+                scroll_h = int(page.evaluate("() => Math.max(document.body.scrollHeight || 0, document.documentElement.scrollHeight || 0)") or vh)
+                cap_h = max(vh, min(scroll_h, max_cap_h))
+                page.screenshot(
+                    path=out_path,
+                    full_page=True,
+                    clip={"x": 0, "y": 0, "width": vw, "height": cap_h},
+                )
+                title = (page.title() or "").strip()
+            finally:
+                browser.close()
+
+        if os.path.isfile(out_path) and os.path.getsize(out_path) > 0:
+            result = {
+                "image_path": out_path,
+                "page_title": title,
+                "domain": parsed.netloc,
+                "image_height": cap_h * 2,
+            }
+            _SNAPSHOT_CACHE[cache_key] = result
+            return dict(result)
+    except Exception as exc:
+        print(f"[WebsiteSnapshot] Failed for {clean_url} ({exc}); falling back to SVG.", flush=True)
+    return None

@@ -269,6 +269,31 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str) -> str:
     </svg>"""
 
 
+def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
+    """Render macOS browser (16:9) or mobile phone frame (9:16) around captured screenshot."""
+    img_uri = Path(str(snapshot["image_path"])).resolve().as_uri()
+    domain = html.escape(str(snapshot.get("domain") or "portal"))
+    if is_portrait:
+        return f"""
+        <div class="device-frame phone-frame">
+          <div class="phone-top">
+            <span class="phone-notch"></span>
+            <span class="domain-pill">https://{domain}</span>
+          </div>
+          <div class="mockup-viewport"><img id="website-shot" src="{img_uri}" alt="{domain}" /></div>
+        </div>"""
+    return f"""
+    <div class="device-frame browser-frame">
+      <div class="browser-top">
+        <div class="traffic-lights">
+          <span class="tl tl-red"></span><span class="tl tl-amber"></span><span class="tl tl-green"></span>
+        </div>
+        <div class="domain-pill">https://{domain}</div>
+      </div>
+      <div class="mockup-viewport"><img id="website-shot" src="{img_uri}" alt="{domain}" /></div>
+    </div>"""
+
+
 def build_scene_html(
     shot: dict[str, Any],
     theme: dict[str, Any],
@@ -281,6 +306,7 @@ def build_scene_html(
     total_scenes: int,
     caption_phrases: list[dict[str, Any]] | None = None,
     brand_kit: dict[str, Any] | None = None,
+    website_snapshot: dict[str, Any] | None = None,
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -309,8 +335,11 @@ def build_scene_html(
         ][:3]
     bullets = [transliterate_marathi_text(str(b).strip()) for b in raw_bullets if str(b).strip()][:3]
 
-    svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
-    svg_markup = _hero_svg_markup(svg_type, accent, stat_txt)
+    if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
+        hero_inner_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
+    else:
+        svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
+        hero_inner_markup = _hero_svg_markup(svg_type, accent, stat_txt)
 
     # Scale bullet reveal times cleanly so even short scenes show all bullets before ending
     b_times = [0.50, 1.10, 1.70]
@@ -425,6 +454,31 @@ html, body {{
   overflow: hidden;
 }}
 .hero-svg {{ width: 92%; height: 92%; }}
+.device-frame {{
+  width: 100%; height: 100%; display: flex; flex-direction: column;
+  background: #0B1220; border-radius: 22px; overflow: hidden;
+  border: 2px solid rgba(255,255,255,0.18);
+  box-shadow: 0 24px 52px rgba(0,0,0,0.55);
+}}
+.browser-top, .phone-top {{
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 18px; background: #1E293B; border-bottom: 1px solid rgba(255,255,255,0.10);
+}}
+.phone-top {{ justify-content: center; gap: 12px; padding: 10px 16px; }}
+.phone-notch {{ width: 58px; height: 10px; border-radius: 99px; background: #020617; }}
+.traffic-lights {{ display: flex; gap: 8px; }}
+.tl {{ width: 12px; height: 12px; border-radius: 99px; display: inline-block; }}
+.tl-red {{ background: #FF5F56; }} .tl-amber {{ background: #FFBD2E; }} .tl-green {{ background: #27C93F; }}
+.domain-pill {{
+  flex: 1; max-width: 78%; padding: 5px 14px; border-radius: 999px;
+  background: rgba(15,23,42,0.85); color: #CBD5E1; font-size: 16px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+}}
+.mockup-viewport {{ position: relative; flex: 1; overflow: hidden; background: #FFFFFF; }}
+#website-shot {{
+  width: 100%; height: auto; display: block; transform-origin: top center;
+  will-change: transform;
+}}
 .card-box {{
   background: {card_bg}E8;
   border: 2.5px solid {accent}CC;
@@ -481,7 +535,7 @@ html, body {{
   </div>
   <div class="top-pill" id="top-pill">{html.escape(header_txt)}</div>
   <div class="stage">
-    <div class="hero-box" id="hero-box">{svg_markup}</div>
+    <div class="hero-box" id="hero-box">{hero_inner_markup}</div>
     <div class="card-box" id="card-box">
       {stat_html}
       <div class="headline" id="headline">{html.escape(title_txt)}</div>
@@ -528,6 +582,18 @@ window.__setTime = function(t) {{
     const ent = parseFloat(el.getAttribute('data-enter') || '0.5');
     setAnim(el, t, ent, 0.35, -18, 10);
   }});
+
+  // Live website scroll-pan + 1.00 -> 1.03 zoom (cubic-bezier(0.25, 0.1, 0.25, 1) curve)
+  const webShot = document.getElementById('website-shot');
+  if (webShot && webShot.parentElement) {{
+    const vpH = webShot.parentElement.clientHeight || 360;
+    const imgH = webShot.getBoundingClientRect().height / (1 + 0.03 * prog) || webShot.naturalHeight || vpH;
+    const maxPan = Math.max(0, imgH - vpH);
+    const cp = prog < 0.5 ? 2 * prog * prog : 1 - Math.pow(-2 * prog + 2, 2) / 2;
+    const panY = -(maxPan * cp);
+    const zoom = 1.0 + 0.03 * prog;
+    webShot.style.transform = `translateY(${{panY.toFixed(1)}}px) scale(${{zoom.toFixed(4)}})`;
+  }}
 
   // SVG vector animations
   const cur = document.getElementById('svg-cursor');
