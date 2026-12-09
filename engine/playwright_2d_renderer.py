@@ -445,6 +445,113 @@ def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
     </div>"""
 
 
+def _corner_watermark_html(brand_kit: dict[str, Any] | None, fallback_name: str = "") -> str:
+    """Render semi-transparent corner logo watermark (or typographic monogram pill)."""
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    logo_path = str(bk.get("logo_path") or "").strip()
+    bname = transliterate_marathi_text(str(bk.get("brand_name") or fallback_name or "").strip())
+    if logo_path and os.path.isfile(logo_path):
+        logo_uri = Path(logo_path).resolve().as_uri()
+        lbl = f'<span class="wm-name">{html.escape(bname[:22])}</span>' if bname else ""
+        return f'<div class="corner-wm"><img src="{logo_uri}" class="wm-img" alt="logo"/>{lbl}</div>'
+    if bname:
+        mono = html.escape(bname[0].upper())
+        return (
+            f'<div class="corner-wm"><span class="wm-mono">{mono}</span>'
+            f'<span class="wm-name">{html.escape(bname[:22])}</span></div>'
+        )
+    return ""
+
+
+def build_outro_html(
+    theme: dict[str, Any],
+    width: int,
+    height: int,
+    duration: float = 2.2,
+    brand_kit: dict[str, Any] | None = None,
+) -> str:
+    """Build 2.2-second animated Branded Outro Card HTML displaying logo, brand_name, handle, and outro_tagline."""
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    brand_primary = _rgb_to_hex(bk.get("primary_color") or bk.get("primary_hex") or theme.get("bg_top"), "#0F172A")
+    brand_accent = _rgb_to_hex(bk.get("accent_color") or bk.get("accent_hex") or theme.get("accent"), "#F59E0B")
+    bg_bottom = _rgb_to_hex(theme.get("bg_bottom"), "#071428")
+    brand_name = transliterate_marathi_text(str(bk.get("brand_name") or theme.get("header_pill") or "महाप्रेन्युअर").strip())
+    handle = str(bk.get("handle") or bk.get("social_handle") or "").strip()
+    tagline = transliterate_marathi_text(str(bk.get("outro_tagline") or bk.get("cta_text") or "दररोज अशाच माहितीसाठी फॉलो करा!").strip())
+    logo_path = str(bk.get("logo_path") or "").strip()
+    font_css = _font_face_css()
+
+    if logo_path and os.path.isfile(logo_path):
+        logo_el = f'<img src="{Path(logo_path).resolve().as_uri()}" class="outro-logo" alt="logo"/>'
+    else:
+        mono = html.escape((brand_name or "M")[0].upper())
+        logo_el = f'<div class="outro-mono">{mono}</div>'
+
+    handle_html = f'<div class="outro-handle" id="outro-handle">{html.escape(handle)}</div>' if handle else ""
+    return f"""<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="utf-8" />
+<style>
+{font_css}
+:root {{ --brand-primary: {brand_primary}; --brand-accent: {brand_accent}; }}
+* {{ box-sizing: border-box; margin: 0; padding: 0; }}
+html, body {{
+  width: {width}px; height: {height}px; overflow: hidden;
+  font-family: 'Noto Sans Devanagari', 'Lohit Devanagari', sans-serif;
+  background: radial-gradient(circle at 50% 35%, var(--brand-primary) 0%, {bg_bottom} 100%);
+  color: #FFFFFF; display: flex; align-items: center; justify-content: center;
+}}
+.outro-card {{
+  position: relative; z-index: 10; width: 82%; max-width: 900px;
+  padding: 58px 48px; border-radius: 32px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 3px solid var(--brand-accent);
+  box-shadow: 0 28px 64px rgba(0,0,0,0.52);
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px;
+}}
+.outro-logo {{ width: 132px; height: 132px; object-fit: contain; border-radius: 24px; background: rgba(255,255,255,0.06); padding: 10px; }}
+.outro-mono {{
+  width: 120px; height: 120px; border-radius: 30px;
+  background: var(--brand-accent); color: var(--brand-primary);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 56px; font-weight: 900;
+}}
+.outro-brand {{ font-size: 52px; font-weight: 800; color: #FFFFFF; }}
+.outro-handle {{
+  padding: 10px 28px; border-radius: 999px;
+  background: var(--brand-accent); color: var(--brand-primary);
+  font-size: 28px; font-weight: 800;
+}}
+.outro-tag {{ font-size: 34px; font-weight: 600; color: #E2E8F0; line-height: 1.38; }}
+.progress-track {{ position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: rgba(255,255,255,0.14); }}
+.progress-fill {{ height: 100%; width: 100%; background: var(--brand-accent); }}
+</style>
+</head>
+<body>
+  <div class="outro-card" id="outro-card">
+    {logo_el}
+    <div class="outro-brand" id="outro-brand">{html.escape(brand_name)}</div>
+    {handle_html}
+    <div class="outro-tag" id="outro-tag">{html.escape(tagline)}</div>
+  </div>
+  <div class="progress-track"><div class="progress-fill"></div></div>
+<script>
+function easeOut(x) {{ const c = Math.max(0, Math.min(1, x)); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); }}
+window.__setTime = function(t) {{
+  const p = easeOut(t / 0.55);
+  const c = document.getElementById('outro-card');
+  if (c) {{
+    c.style.opacity = p.toFixed(3);
+    c.style.transform = `translateY(${{((1 - p) * 28).toFixed(1)}}px) scale(${{(0.94 + 0.06 * p).toFixed(4)}})`;
+  }}
+}};
+window.__setTime(0);
+</script>
+</body>
+</html>"""
+
+
 def build_scene_html(
     shot: dict[str, Any],
     theme: dict[str, Any],
@@ -461,12 +568,15 @@ def build_scene_html(
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
-    bg_top = _rgb_to_hex(theme.get("bg_top"), "#0B1F3A")
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    brand_primary = _rgb_to_hex(bk.get("primary_color") or bk.get("primary_hex") or theme.get("bg_top"), "#0F172A")
+    bg_top = brand_primary
     bg_bottom = _rgb_to_hex(theme.get("bg_bottom"), "#071428")
-    accent = _rgb_to_hex((brand_kit or {}).get("accent_hex") or theme.get("accent"), "#F59E0B")
-    card_bg = _rgb_to_hex((brand_kit or {}).get("surface_hex") or theme.get("card_bg"), "#0F2748")
+    accent = _rgb_to_hex(bk.get("accent_color") or bk.get("accent_hex") or theme.get("accent"), "#F59E0B")
+    card_bg = _rgb_to_hex(bk.get("surface_hex") or theme.get("card_bg"), "#0F2748")
     stat_bg = _rgb_to_hex(theme.get("stat_bg"), accent)
-    stat_fg = _rgb_to_hex(theme.get("stat_fg"), "#0B1F3A")
+    stat_fg = _rgb_to_hex(theme.get("stat_fg"), "#0F172A")
+    watermark_html = _corner_watermark_html(bk, fallback_name="")
 
     title_txt = transliterate_marathi_text(
         str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {scene_index + 1}").strip()
@@ -557,18 +667,33 @@ def build_scene_html(
 <meta charset="utf-8" />
 <style>
 {font_css}
+:root {{ --brand-primary: {brand_primary}; --brand-accent: {accent}; }}
 * {{ box-sizing: border-box; margin: 0; padding: 0; }}
 html, body {{
   width: {width}px; height: {height}px; overflow: hidden;
   font-family: 'Noto Sans Devanagari', 'Lohit Devanagari', sans-serif;
-  background: linear-gradient(165deg, {bg_top} 0%, {bg_bottom} 100%);
+  background: linear-gradient(165deg, var(--brand-primary) 0%, {bg_bottom} 100%);
   color: #FFFFFF;
 }}
 .bg-zoom {{
   position: absolute; inset: -24px;
-  background: linear-gradient(165deg, {bg_top} 0%, {bg_bottom} 100%);
+  background: linear-gradient(165deg, var(--brand-primary) 0%, {bg_bottom} 100%);
   transform-origin: center center;
 }}
+.corner-wm {{
+  position: absolute; top: 34px; right: 56px; z-index: 25;
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 18px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.68); border: 1.5px solid rgba(255,255,255,0.20);
+  opacity: 0.86;
+}}
+.wm-img {{ width: 32px; height: 32px; object-fit: contain; border-radius: 8px; }}
+.wm-mono {{
+  width: 28px; height: 28px; border-radius: 99px;
+  background: var(--brand-accent); color: var(--brand-primary);
+  font-size: 16px; font-weight: 900; display: inline-flex; align-items: center; justify-content: center;
+}}
+.wm-name {{ font-size: 20px; font-weight: 700; color: #F8FAFC; }}
 .dot-grid {{
   position: absolute; inset: 0;
   background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px);
@@ -712,6 +837,7 @@ html, body {{
     <div class="glow-b" id="glow-b"></div>
   </div>
   <div class="top-pill" id="top-pill">{html.escape(header_txt)}</div>
+  {watermark_html}
   <div class="stage">
     <div class="hero-box" id="hero-box">{hero_inner_markup}</div>
     <div class="card-box" id="card-box">

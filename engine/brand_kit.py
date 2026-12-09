@@ -108,11 +108,26 @@ def resolve_brand_kit(
                 raw_kit = src
                 break
 
-    theme_primary = _rgb_to_hex(resolved_theme.get("bg_top"), "#0B1F3A")
+    theme_primary = _rgb_to_hex(resolved_theme.get("bg_top"), "#0F172A")
     theme_accent = _rgb_to_hex(resolved_theme.get("accent"), "#F59E0B")
 
     logo_url = str(raw_kit.get("logo_url") or raw_kit.get("logoUrl") or "").strip()
     logo_path = _download_logo_once(logo_url, cache_dir or BRAND_CACHE_DIR) if logo_url else ""
+
+    primary_hex = _normalize_hex(
+        raw_kit.get("primary_color") or raw_kit.get("primary_hex") or raw_kit.get("primaryColor"),
+        theme_primary,
+    )
+    accent_hex = _normalize_hex(
+        raw_kit.get("accent_color") or raw_kit.get("accent_hex") or raw_kit.get("accentColor"),
+        theme_accent,
+    )
+    outro_tagline = str(
+        raw_kit.get("outro_tagline")
+        or raw_kit.get("outroTagline")
+        or raw_kit.get("cta_text")
+        or "दररोज अशाच माहितीसाठी फॉलो करा!"
+    ).strip()
 
     kit = {
         "brand_name": str(
@@ -123,10 +138,14 @@ def resolve_brand_kit(
         ).strip(),
         "logo_url": logo_url,
         "logo_path": logo_path,
-        "primary_hex": _normalize_hex(raw_kit.get("primary_hex") or raw_kit.get("primaryColor"), theme_primary),
-        "accent_hex": _normalize_hex(raw_kit.get("accent_hex") or raw_kit.get("accent_color"), theme_accent),
+        "primary_hex": primary_hex,
+        "primary_color": primary_hex,
+        "accent_hex": accent_hex,
+        "accent_color": accent_hex,
         "social_handle": str(raw_kit.get("social_handle") or raw_kit.get("handle") or "").strip(),
-        "cta_text": str(raw_kit.get("cta_text") or "").strip(),
+        "handle": str(raw_kit.get("handle") or raw_kit.get("social_handle") or "").strip(),
+        "outro_tagline": outro_tagline,
+        "cta_text": outro_tagline,
         "disclaimer": str(raw_kit.get("disclaimer") or "").strip(),
         "intro_lottie_url": str(raw_kit.get("intro_lottie_url") or "").strip(),
         "cta_lottie_url": str(raw_kit.get("cta_lottie_url") or "").strip(),

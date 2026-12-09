@@ -20,7 +20,7 @@ from overlay_renderer import stitch_scenes_with_xfade  # noqa: E402
 from engine.audio_mixer import mix_2d_audio_with_micro_sfx
 from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
-from engine.playwright_2d_renderer import Playwright2DSession, build_scene_html
+from engine.playwright_2d_renderer import Playwright2DSession, build_outro_html, build_scene_html
 from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots, plan_ugc_clone_shots
 from engine.website_snapshot import capture_website_snapshot
 from engine.ugc_clone import (
@@ -1294,19 +1294,25 @@ def render_2d_animation_video(
     caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
     fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
 
-    # Lock total video duration to exact Sarvam AI audio length + 0.6s tail hold,
+    # Lock total video duration to exact Sarvam AI audio length + 0.6s tail hold (or + 2.2s Branded Outro),
     # compensating for xfade overlap ((N - 1) * fade_sec) so speech is never cut off.
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    has_branded_outro = render_style == "2d_animation" and bool(
+        bk.get("brand_name") or bk.get("logo_path") or bk.get("handle") or bk.get("social_handle") or bk.get("outro_tagline")
+    )
+    outro_dur = 2.2 if has_branded_outro else 0.0
     raw_durs = [max(1.5, float(item.get("duration") or 4.0)) for item in timeline_items]
     probed_audio_dur = _probe_audio_duration(master_audio_path)
     base_audio_dur = probed_audio_dur if probed_audio_dur > 0.5 else sum(raw_durs)
-    target_video_dur = base_audio_dur + 0.6
+    content_target_dur = base_audio_dur + 0.6
+    target_video_dur = content_target_dur + max(0.0, outro_dur - fade_sec) if has_branded_outro else content_target_dur
     xfade_overlap = max(0, len(timeline_items) - 1) * fade_sec
-    required_scene_sum = target_video_dur + xfade_overlap
-    scale_factor = required_scene_sum / max(0.1, sum(raw_durs))
+    required_content_sum = content_target_dur + xfade_overlap
+    scale_factor = required_content_sum / max(0.1, sum(raw_durs))
     durations = [round(max(1.5, d * scale_factor), 3) for d in raw_durs]
     print(
         f"[2D-Timing] audio_dur={base_audio_dur:.2f}s target_video_dur={target_video_dur:.2f}s "
-        f"(+0.60s pad, xfade_overlap={xfade_overlap:.2f}s) scaled_sum={sum(durations):.2f}s",
+        f"(outro={outro_dur:.1f}s, xfade_overlap={xfade_overlap:.2f}s) scaled_sum={sum(durations):.2f}s",
         flush=True,
     )
 
@@ -1438,6 +1444,24 @@ def render_2d_animation_video(
                     brand_kit=brand_kit,
                 )
                 scene_mp4s.append(fb_out)
+
+        if has_branded_outro and pw_session is not None and scene_mp4s:
+            try:
+                outro_mp4 = os.path.join(work_dir, "scene_outro_2d.mp4")
+                outro_html = build_outro_html(
+                    theme=theme,
+                    width=canvas_w,
+                    height=canvas_h,
+                    duration=outro_dur,
+                    brand_kit=brand_kit,
+                )
+                pw_session.render_scene_mp4(outro_html, duration=outro_dur, out_mp4=outro_mp4, fps=30)
+                scene_mp4s.append(outro_mp4)
+                durations.append(outro_dur)
+                pw_count += 1
+                print(f"[2D-Playwright] Rendered 2.2s Branded Outro Card", flush=True)
+            except Exception as exc:
+                print(f"[2D-Playwright] Branded Outro Card skipped ({exc})", flush=True)
     finally:
         if pw_session is not None:
             try:
