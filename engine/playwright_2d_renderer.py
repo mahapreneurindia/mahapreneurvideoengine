@@ -45,6 +45,31 @@ def _font_face_css() -> str:
 
 def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scenes: int = 1) -> str:
     """Pick a topic-matched animated SVG scene type (never blank or generic silhouette)."""
+    explicit = str(shot.get("visual_icon_type") or shot.get("scene_layout") or "").strip().lower()
+    explicit_map = {
+        "comparison_split": "comparison_split",
+        "before_after": "comparison_split",
+        "donut_chart": "donut_chart",
+        "subsidy_gauge": "donut_chart",
+        "pie_chart": "donut_chart",
+        "bar_chart": "bar_chart",
+        "growth_chart": "bar_chart",
+        "roi_chart": "bar_chart",
+        "timeline_steps": "timeline_steps",
+        "process_timeline": "timeline_steps",
+        "milestone_flow": "timeline_steps",
+    }
+    if explicit in explicit_map:
+        return explicit_map[explicit]
+    if isinstance(shot.get("comparison"), dict) and shot["comparison"]:
+        return "comparison_split"
+    if isinstance(shot.get("chart_bars"), list) and shot["chart_bars"]:
+        return "bar_chart"
+    if shot.get("chart_value") is not None and str(shot.get("chart_value")).strip():
+        return "donut_chart"
+    if isinstance(shot.get("timeline_steps"), list) and shot["timeline_steps"]:
+        return "timeline_steps"
+
     shot_type = str(shot.get("shot_type") or "").strip().lower()
     if shot_type == "cta_endcard" or (total_scenes > 1 and scene_index == total_scenes - 1 and shot.get("cta_text")):
         cta_blob = f"{shot.get('title', '')} {shot.get('narration', '')}".lower()
@@ -61,6 +86,10 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
         ]
     ).lower()
 
+    if any(k in blob for k in ("पूर्वी", "आता", "तुलना", "before", "after", " vs ")):
+        return "comparison_split"
+    if any(k in blob for k in ("roi", "वाढ", "नफा", "उत्पन्न", "growth", "bar")):
+        return "bar_chart"
     if any(k in blob for k in ("कागदपत्र", "दस्तऐवज", "आधार", "पॅन", "aadhaar", "pan", "dpr", "project report", "document", "प्रकल्प अहवाल")):
         return "documents_checklist"
     if any(k in blob for k in ("पोर्टल", "ऑनलाइन", "अर्ज", "portal", "online", "website", "apply", "नोंदणी")):
@@ -72,14 +101,14 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
     if any(k in blob for k in ("महाराष्ट्र", "रहिवासी", "domicile", "नागरिक", "जिल्हा", "maharashtra", "resident")):
         return "domicile_maharashtra"
     if any(k in blob for k in ("पुरवठा", "साखळी", "supply", "ग्राहक", "बाजार", "मार्केट", "विक्री", "प्रक्रिया", "टप्पे", "step", "process")):
-        return "supply_chain"
+        return "timeline_steps"
     if any(k in blob for k in ("₹", "%", "लाख", "कोटी", "अनुदान", "कर्ज", "सबसिडी", "subsidy", "loan", "margin", "व्याज", "रक्कम", "rupee")):
-        return "subsidy_chart"
+        return "donut_chart"
     if any(k in blob for k in ("शेती", "दूध", "डेअरी", "कुक्कुट", "बकरी", "मत्स्य", "पीक", "कृषि", "farm", "dairy", "agri")):
         return "agriculture_dairy"
     if shot_type == "cta_endcard":
         return "cta_outro"
-    return "subsidy_chart" if scene_index % 2 == 0 else "portal_apply"
+    return "donut_chart" if scene_index % 2 == 0 else "timeline_steps"
 
 
 _NUM_RE = re.compile(r"(₹\s*[\d०-९.,–-]+(?:\s*(?:लाख|कोटी|हजार|%))?|[\d०-९]+(?:[.,–-][\d०-९]+)*\s*(?:%|लाख|कोटी|हजार|\+))")
@@ -99,9 +128,131 @@ def _highlight_numbers_html(text: str) -> str:
     return "".join(parts)
 
 
-def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str) -> str:
+def _parse_chart_pct(raw: Any, fallback: float = 35.0) -> float:
+    """Extract numeric percentage (1..100) from chart_value or highlight_stat."""
+    if raw is None:
+        return fallback
+    txt = str(raw).translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    m = re.search(r"(\d+(?:\.\d+)?)", txt)
+    if not m:
+        return fallback
+    val = float(m.group(1))
+    return max(5.0, min(100.0, val))
+
+
+def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, Any] | None = None) -> str:
     """Return self-contained animated SVG vector scene markup driven by JS __setTime(t)."""
+    shot_d = shot if isinstance(shot, dict) else {}
     stat_short = html.escape((stat_txt or "")[:18])
+
+    if svg_type == "comparison_split":
+        cmp = shot_d.get("comparison") if isinstance(shot_d.get("comparison"), dict) else {}
+        left_lbl = html.escape(transliterate_marathi_text(str(cmp.get("left_label") or "पूर्वी").strip()))
+        right_lbl = html.escape(transliterate_marathi_text(str(cmp.get("right_label") or "आता").strip()))
+        raw_l = cmp.get("left_points") or ["वेळखाऊ ऑफलाइन प्रक्रिया", "मर्यादित भांडवल"]
+        raw_r = cmp.get("right_points") or [
+            transliterate_marathi_text(str(b)) for b in (shot_d.get("bullets") or [])[:2]
+        ] or ["१००% डिजिटल व वेगवान", "थेट अनुदान व लाभ"]
+        l_items = "".join(
+            f'<div class="cmp-pt cmp-pt-l">✕ {html.escape(transliterate_marathi_text(str(p))[:42])}</div>'
+            for p in list(raw_l)[:2]
+        )
+        r_items = "".join(
+            f'<div class="cmp-pt cmp-pt-r">✓ {html.escape(transliterate_marathi_text(str(p))[:42])}</div>'
+            for p in list(raw_r)[:2]
+        )
+        return f"""
+        <div class="cmp-wrap" data-kind="comparison_split">
+          <div class="cmp-col cmp-left" id="cmp-left">
+            <div class="cmp-head cmp-head-l">{left_lbl}</div>
+            {l_items}
+          </div>
+          <div class="cmp-vs" id="cmp-vs">VS</div>
+          <div class="cmp-col cmp-right" id="cmp-right">
+            <div class="cmp-head cmp-head-r">{right_lbl}</div>
+            {r_items}
+          </div>
+        </div>"""
+
+    if svg_type == "donut_chart":
+        pct = _parse_chart_pct(shot_d.get("chart_value") if shot_d.get("chart_value") is not None else stat_txt, 35.0)
+        lbl = stat_short or f"{int(round(pct))}%"
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="donut_chart" data-target-pct="{pct:.1f}">
+          <g transform="translate(150, 130)">
+            <circle cx="0" cy="0" r="76" fill="rgba(15,23,42,0.88)" stroke="rgba(255,255,255,0.14)" stroke-width="16"/>
+            <circle id="svg-donut" cx="0" cy="0" r="76" fill="none" stroke="{accent}" stroke-width="16"
+                    stroke-linecap="round" stroke-dasharray="477.5" stroke-dashoffset="477.5"
+                    data-circumference="477.5" data-pct="{pct:.1f}" transform="rotate(-90 0 0)"/>
+            <text id="donut-val" x="0" y="10" text-anchor="middle" fill="#FFFFFF" font-size="28" font-weight="800">{lbl}</text>
+          </g>
+          <g transform="translate(265, 86)">
+            <rect width="136" height="36" rx="10" fill="rgba(15,23,42,0.86)" stroke="{accent}" stroke-width="1.5"/>
+            <circle cx="18" cy="18" r="6" fill="{accent}"/>
+            <text x="32" y="23" fill="#FFFFFF" font-size="15" font-weight="700">लाभ / अनुदान</text>
+          </g>
+          <g transform="translate(265, 136)">
+            <rect width="136" height="36" rx="10" fill="rgba(15,23,42,0.86)" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
+            <circle cx="18" cy="18" r="6" fill="#64748B"/>
+            <text x="32" y="23" fill="#CBD5E1" font-size="15" font-weight="600">उर्वरित हिस्सा</text>
+          </g>
+        </svg>"""
+
+    if svg_type == "bar_chart":
+        raw_bars = shot_d.get("chart_bars") if isinstance(shot_d.get("chart_bars"), list) and shot_d.get("chart_bars") else [
+            {"label": "वर्ष १", "value": 42, "highlight": False},
+            {"label": "वर्ष २", "value": 68, "highlight": False},
+            {"label": "वर्ष ३", "value": 96, "highlight": True},
+        ]
+        bars = list(raw_bars)[:4]
+        max_v = max([float(b.get("value") or 1) for b in bars] + [1.0])
+        n_b = len(bars)
+        slot_w = 340.0 / max(1, n_b)
+        bar_w = min(56.0, slot_w * 0.56)
+        bars_svg = []
+        for bi, b in enumerate(bars):
+            val = float(b.get("value") or 0)
+            bar_h = max(18.0, (val / max_v) * 142.0)
+            bx = 44.0 + bi * slot_w + (slot_w - bar_w) * 0.5
+            fill_c = accent if b.get("highlight") or bi == n_b - 1 else "#38BDF8"
+            lbl = html.escape(transliterate_marathi_text(str(b.get("label") or f"टप्पा {bi + 1}")[:12]))
+            v_lbl = html.escape(str(int(val) if val.is_integer() else round(val, 1)))
+            bars_svg.append(
+                f'<g class="anim-bar" data-idx="{bi}" data-target-h="{bar_h:.1f}" data-base-y="206">'
+                f'<rect id="bar-rect-{bi}" x="{bx:.1f}" y="206" width="{bar_w:.1f}" height="0" rx="8" fill="{fill_c}"/>'
+                f'<text id="bar-val-{bi}" x="{bx + bar_w / 2:.1f}" y="{200 - bar_h:.1f}" text-anchor="middle" fill="#FFFFFF" font-size="17" font-weight="800" opacity="0">{v_lbl}</text>'
+                f'<text x="{bx + bar_w / 2:.1f}" y="232" text-anchor="middle" fill="#CBD5E1" font-size="15" font-weight="600">{lbl}</text>'
+                f'</g>'
+            )
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="bar_chart">
+          <line x1="36" y1="206" x2="388" y2="206" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+          {''.join(bars_svg)}
+        </svg>"""
+
+    if svg_type == "timeline_steps":
+        raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or ["नोंदणी", "दस्तऐवज", "मंजुरी", "लाभ"]
+        steps = [transliterate_marathi_text(str(s).strip())[:16] for s in list(raw_steps) if str(s).strip()][:4]
+        if len(steps) < 3:
+            steps = ["नोंदणी", "तपासणी", "मंजुरी"]
+        n_s = len(steps)
+        xs = [56 + i * ((364 - 56) / max(1, n_s - 1)) for i in range(n_s)]
+        nodes_svg = []
+        for si, (sx, st_lbl) in enumerate(zip(xs, steps)):
+            nodes_svg.append(
+                f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 122)">'
+                f'<circle r="28" fill="#0F172A" stroke="{accent}" stroke-width="3.5" id="tl-circle-{si}"/>'
+                f'<text y="7" text-anchor="middle" fill="#FFFFFF" font-size="20" font-weight="800">{si + 1}</text>'
+                f'<text y="56" text-anchor="middle" fill="#E2E8F0" font-size="15" font-weight="600">{html.escape(st_lbl)}</text>'
+                f'</g>'
+            )
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
+          <line x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="rgba(255,255,255,0.18)" stroke-width="6" stroke-linecap="round"/>
+          <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="{accent}" stroke-width="6"
+                stroke-dasharray="{xs[-1] - xs[0]:.1f}" stroke-dashoffset="{xs[-1] - xs[0]:.1f}" data-len="{xs[-1] - xs[0]:.1f}" stroke-linecap="round"/>
+          {''.join(nodes_svg)}
+        </svg>"""
     if svg_type == "portal_apply":
         return f"""
         <svg viewBox="0 0 420 260" class="hero-svg" data-kind="portal_apply">
@@ -339,7 +490,7 @@ def build_scene_html(
         hero_inner_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
     else:
         svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
-        hero_inner_markup = _hero_svg_markup(svg_type, accent, stat_txt)
+        hero_inner_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot)
 
     # Scale bullet reveal times cleanly so even short scenes show all bullets before ending
     b_times = [0.50, 1.10, 1.70]
@@ -479,6 +630,26 @@ html, body {{
   width: 100%; height: auto; display: block; transform-origin: top center;
   will-change: transform;
 }}
+.cmp-wrap {{
+  width: 100%; height: 100%; display: flex; align-items: stretch; justify-content: space-between;
+  gap: 14px; padding: 20px; position: relative;
+}}
+.cmp-col {{
+  flex: 1; border-radius: 20px; padding: 18px 16px;
+  display: flex; flex-direction: column; justify-content: center; gap: 12px;
+}}
+.cmp-left {{ background: rgba(30, 41, 59, 0.85); border: 2px solid #EF4444AA; }}
+.cmp-right {{ background: rgba(6, 78, 59, 0.85); border: 2.5px solid {accent}; }}
+.cmp-head {{ font-size: 24px; font-weight: 800; }}
+.cmp-head-l {{ color: #FCA5A5; }} .cmp-head-r {{ color: {accent}; }}
+.cmp-pt {{ font-size: 18px; font-weight: 600; line-height: 1.35; }}
+.cmp-pt-l {{ color: #CBD5E1; }} .cmp-pt-r {{ color: #ECFDF5; }}
+.cmp-vs {{
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 52px; height: 52px; border-radius: 99px; background: {accent}; color: #0F172A;
+  font-size: 20px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+}}
 .card-box {{
   background: {card_bg}E8;
   border: 2.5px solid {accent}CC;
@@ -617,7 +788,41 @@ window.__setTime = function(t) {{
   const ring = document.getElementById('svg-ring');
   if (ring) ring.style.strokeDashoffset = (603 * (1 - 0.86 * easeOut(t / 1.1))).toFixed(1);
   const donut = document.getElementById('svg-donut');
-  if (donut) donut.style.strokeDashoffset = (427 * (1 - 0.72 * easeOut(t / 1.1))).toFixed(1);
+  if (donut) {{
+    const circ = parseFloat(donut.getAttribute('data-circumference') || '427');
+    const pct = parseFloat(donut.getAttribute('data-pct') || '72') / 100.0;
+    donut.style.strokeDashoffset = (circ * (1 - pct * easeOut(t / 1.1))).toFixed(1);
+  }}
+  setAnim(document.getElementById('cmp-left'), t, 0.10, 0.38, -24, 0);
+  setAnim(document.getElementById('cmp-right'), t, 0.25, 0.38, 24, 0);
+  const cmpVs = document.getElementById('cmp-vs');
+  if (cmpVs) cmpVs.style.opacity = easeOut((t - 0.18) / 0.30).toFixed(3);
+  document.querySelectorAll('.anim-bar').forEach((bg) => {{
+    const idx = parseInt(bg.getAttribute('data-idx') || '0', 10);
+    const th = parseFloat(bg.getAttribute('data-target-h') || '60');
+    const by = parseFloat(bg.getAttribute('data-base-y') || '206');
+    const bp = easeOut((t - (0.18 + idx * 0.22)) / 0.45);
+    const ch = th * bp;
+    const rect = document.getElementById(`bar-rect-${{idx}}`);
+    const vtxt = document.getElementById(`bar-val-${{idx}}`);
+    if (rect) {{
+      rect.setAttribute('y', (by - ch).toFixed(1));
+      rect.setAttribute('height', ch.toFixed(1));
+    }}
+    if (vtxt) vtxt.setAttribute('opacity', bp.toFixed(2));
+  }});
+  const tlLine = document.getElementById('tl-progress-line');
+  if (tlLine) {{
+    const len = parseFloat(tlLine.getAttribute('data-len') || '300');
+    tlLine.style.strokeDashoffset = (len * (1 - easeOut(t / Math.min(2.2, SCENE_DUR * 0.75)))).toFixed(1);
+  }}
+  for (let si = 0; si < 4; si++) {{
+    const nc = document.getElementById(`tl-circle-${{si}}`);
+    if (nc) {{
+      const active = t >= si * 0.45;
+      nc.setAttribute('fill', active ? '{accent}' : '#0F172A');
+    }}
+  }}
   const flow = document.getElementById('svg-flow-line');
   if (flow) flow.style.strokeDashoffset = (-t * 48).toFixed(1);
   const pin = document.getElementById('svg-pin');

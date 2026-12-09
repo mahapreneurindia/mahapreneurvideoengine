@@ -1372,6 +1372,20 @@ def render_2d_animation_video(
             pw_rendered = False
             if pw_session is not None and render_style == "2d_animation":
                 try:
+                    sc_data = item.get("scene_data") if isinstance(item.get("scene_data"), dict) else {}
+                    for extra_k in (
+                        "visual_icon_type",
+                        "scene_layout",
+                        "comparison",
+                        "chart_value",
+                        "chart_bars",
+                        "timeline_steps",
+                    ):
+                        if item.get(extra_k) is not None:
+                            shot[extra_k] = item[extra_k]
+                        elif sc_data.get(extra_k) is not None:
+                            shot[extra_k] = sc_data[extra_k]
+
                     site_url = str(
                         item.get("website_url")
                         or item.get("snapshot_url")
