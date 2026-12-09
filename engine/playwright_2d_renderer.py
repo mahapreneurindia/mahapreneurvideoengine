@@ -1,0 +1,595 @@
+"""Headless Chromium / Playwright 30fps HTML5+SVG motion-graphics renderer for 2d_animation."""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+
+def _rgb_to_hex(color: Any, fallback: str = "#0B1F3A") -> str:
+    if isinstance(color, str) and color.startswith("#"):
+        return color
+    if isinstance(color, (list, tuple)) and len(color) >= 3:
+        return f"#{int(color[0]):02X}{int(color[1]):02X}{int(color[2]):02X}"
+    return fallback
+
+
+def _font_face_css() -> str:
+    """Build @font-face rules pointing to local Noto Sans Devanagari / Lohit Devanagari fonts."""
+    candidates = [
+        ("Noto Sans Devanagari", 400, "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"),
+        ("Noto Sans Devanagari", 700, "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf"),
+        ("Noto Sans Devanagari", 400, "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf"),
+        ("Noto Sans Devanagari", 700, "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Bold.ttf"),
+        ("Lohit Devanagari", 400, "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf"),
+        ("Noto Sans Devanagari", 400, "C:/Windows/Fonts/Nirmala.ttf"),
+        ("Noto Sans Devanagari", 700, "C:/Windows/Fonts/NirmalaB.ttf"),
+    ]
+    rules: list[str] = []
+    for family, weight, path in candidates:
+        if os.path.isfile(path):
+            uri = Path(path).resolve().as_uri()
+            rules.append(
+                f"@font-face {{ font-family: '{family}'; font-weight: {weight}; "
+                f"font-style: normal; src: url('{uri}') format('truetype'); }}"
+            )
+    return "\n".join(rules)
+
+
+def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scenes: int = 1) -> str:
+    """Pick a topic-matched animated SVG scene type (never blank)."""
+    shot_type = str(shot.get("shot_type") or "").strip().lower()
+    if shot_type == "cta_endcard" or (total_scenes > 1 and scene_index == total_scenes - 1 and shot.get("cta_text")):
+        cta_blob = f"{shot.get('title', '')} {shot.get('narration', '')}".lower()
+        if any(k in cta_blob for k in ("फॉलो", "follow", "सबस्क्राईब", "subscribe", "शेअर", "कमेंट", "संपर्क", "लिंक", "अधिक माहिती")):
+            return "cta_outro"
+
+    blob = " ".join(
+        [
+            str(shot.get("title") or shot.get("scene_title") or ""),
+            str(shot.get("highlight_stat") or ""),
+            str(shot.get("narration") or ""),
+            " ".join(str(b) for b in (shot.get("bullets") or shot.get("steps") or [])),
+            str(shot.get("prop") or ""),
+        ]
+    ).lower()
+
+    if any(k in blob for k in ("18+", "१८", "वय", "age", "पात्रता", "eligib", "मर्यादा")):
+        return "eligibility_age"
+    if any(k in blob for k in ("७वी", "१०वी", "१२वी", "7th", "10th", "12th", "शिक्षण", "इयत्ता", "पदवी", "पास", "education", "graduate")):
+        return "education"
+    if any(k in blob for k in ("महाराष्ट्र", "रहिवासी", "domicile", "नागरिक", "जिल्हा", "maharashtra", "resident")):
+        return "domicile_maharashtra"
+    if any(k in blob for k in ("₹", "%", "लाख", "कोटी", "अनुदान", "कर्ज", "सबसिडी", "subsidy", "loan", "margin", "व्याज", "रक्कम", "rupee")):
+        return "finance_subsidy"
+    if any(k in blob for k in ("शेती", "दूध", "डेअरी", "कुक्कुट", "बकरी", "मत्स्य", "पीक", "कृषि", "farm", "dairy", "agri")):
+        return "agriculture_dairy"
+    if any(k in blob for k in ("अर्ज", "प्रक्रिया", "टप्पे", "ऑनलाइन", "दस्तऐवज", "कागदपत्रे", "पोर्टल", "step", "process", "apply", "document")):
+        return "business_process"
+    if shot_type == "cta_endcard":
+        return "cta_outro"
+    return "finance_subsidy" if scene_index % 2 == 0 else "business_process"
+
+
+_NUM_RE = re.compile(r"(₹\s*[\d०-९.,–-]+(?:\s*(?:लाख|कोटी|हजार|%))?|[\d०-९]+(?:[.,–-][\d०-९]+)*\s*(?:%|लाख|कोटी|हजार|\+))")
+
+
+def _highlight_numbers_html(text: str) -> str:
+    """Escape text and wrap numbers/currency/percentages in accent highlight spans."""
+    parts: list[str] = []
+    last = 0
+    for m in _NUM_RE.finditer(text):
+        if m.start() > last:
+            parts.append(html.escape(text[last:m.start()]))
+        parts.append(f'<span class="num-hl">{html.escape(m.group(0))}</span>')
+        last = m.end()
+    if last < len(text):
+        parts.append(html.escape(text[last:]))
+    return "".join(parts)
+
+
+def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str) -> str:
+    """Return self-contained animated SVG vector scene markup driven by JS __setTime(t)."""
+    stat_short = html.escape((stat_txt or "")[:18])
+    if svg_type == "eligibility_age":
+        badge_val = stat_short or "18+"
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="eligibility_age">
+          <defs>
+            <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="{accent}"/>
+              <stop offset="100%" stop-color="#38BDF8"/>
+            </linearGradient>
+          </defs>
+          <circle cx="210" cy="130" r="96" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.14)" stroke-width="10"/>
+          <circle id="svg-ring" cx="210" cy="130" r="96" fill="none" stroke="url(#ringGrad)" stroke-width="11"
+                  stroke-linecap="round" stroke-dasharray="603" stroke-dashoffset="603" transform="rotate(-90 210 130)"/>
+          <circle cx="210" cy="130" r="74" fill="rgba(15,23,42,0.85)" stroke="{accent}" stroke-width="2" stroke-opacity="0.55"/>
+          <text x="210" y="142" text-anchor="middle" fill="#FFFFFF" font-size="46" font-weight="800">{badge_val}</text>
+          <g id="svg-badge" transform="translate(278, 42)">
+            <circle cx="24" cy="24" r="24" fill="#22C55E"/>
+            <path d="M13 24 L21 32 L36 16" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>"""
+
+    if svg_type == "education":
+        grade_lbl = stat_short or "७वी / १०वी"
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="education">
+          <g id="svg-cap" transform="translate(210, 96)">
+            <polygon points="0,-46 115,0 0,46 -115,0" fill="{accent}" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M-66,18 L-66,56 C-35,74 35,74 66,56 L66,18" fill="rgba(15,23,42,0.9)" stroke="{accent}" stroke-width="3"/>
+            <line id="svg-tassel" x1="88" y1="10" x2="88" y2="68" stroke="#FDE047" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="88" cy="70" r="6" fill="#FDE047"/>
+          </g>
+          <g id="svg-edu-card" transform="translate(105, 178)">
+            <rect x="0" y="0" width="210" height="52" rx="14" fill="rgba(15,23,42,0.92)" stroke="#22C55E" stroke-width="2.5"/>
+            <circle cx="32" cy="26" r="14" fill="#22C55E"/>
+            <path d="M25 26 L30 31 L40 20" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+            <text x="122" y="34" text-anchor="middle" fill="#FFFFFF" font-size="22" font-weight="700">{grade_lbl}</text>
+          </g>
+        </svg>"""
+
+    if svg_type == "domicile_maharashtra":
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="domicile_maharashtra">
+          <ellipse cx="210" cy="212" rx="88" ry="18" fill="rgba(255,255,255,0.07)"/>
+          <circle id="svg-ripple-1" cx="210" cy="210" r="24" fill="none" stroke="{accent}" stroke-width="2.5" stroke-opacity="0.7"/>
+          <circle id="svg-ripple-2" cx="210" cy="210" r="46" fill="none" stroke="{accent}" stroke-width="2" stroke-opacity="0.4"/>
+          <g id="svg-pin" transform="translate(210, 118)">
+            <path d="M0,-78 C38,-78 66,-48 66,-12 C66,34 0,90 0,90 C0,90 -66,34 -66,-12 C-66,-48 -38,-78 0,-78 Z"
+                  fill="{accent}" stroke="#FFFFFF" stroke-width="3"/>
+            <circle cx="0" cy="-14" r="26" fill="#0F172A"/>
+            <path d="M-11,-14 L-3,-6 L13,-22" fill="none" stroke="#22C55E" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+          <g transform="translate(285, 34)">
+            <path d="M24,0 L48,10 L48,30 C48,46 24,58 24,58 C24,58 0,46 0,30 L0,10 Z" fill="#0F172A" stroke="#22C55E" stroke-width="2.5"/>
+            <path d="M14,29 L21,36 L35,21" fill="none" stroke="#22C55E" stroke-width="3.5" stroke-linecap="round"/>
+          </g>
+        </svg>"""
+
+    if svg_type == "agriculture_dairy":
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="agriculture_dairy">
+          <circle id="svg-sun" cx="315" cy="68" r="34" fill="{accent}" fill-opacity="0.85"/>
+          <path d="M40,214 Q210,184 380,214 L380,234 L40,234 Z" fill="#15803D" fill-opacity="0.65"/>
+          <g id="svg-sprout" transform="translate(210, 200)">
+            <line x1="0" y1="0" x2="0" y2="-110" stroke="#4ADE80" stroke-width="8" stroke-linecap="round"/>
+            <path d="M0,-58 C-48,-82 -76,-54 -56,-22 C-38,-2 -10,-22 0,-58 Z" fill="#22C55E" stroke="#BBF7D0" stroke-width="2"/>
+            <path d="M0,-86 C52,-112 80,-80 58,-46 C38,-24 10,-46 0,-86 Z" fill="#4ADE80" stroke="#DCFCE7" stroke-width="2"/>
+          </g>
+        </svg>"""
+
+    if svg_type == "business_process":
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="business_process">
+          <line x1="82" y1="125" x2="338" y2="125" stroke="rgba(255,255,255,0.22)" stroke-width="5" stroke-linecap="round"/>
+          <line id="svg-flow-line" x1="82" y1="125" x2="338" y2="125" stroke="{accent}" stroke-width="5"
+                stroke-dasharray="14 10" stroke-dashoffset="0" stroke-linecap="round"/>
+          <g id="svg-node-1" transform="translate(82, 125)">
+            <circle r="36" fill="#0F172A" stroke="{accent}" stroke-width="3.5"/>
+            <text y="8" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800">१</text>
+            <text y="62" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="600">अर्ज</text>
+          </g>
+          <g id="svg-node-2" transform="translate(210, 125)">
+            <circle r="36" fill="#0F172A" stroke="{accent}" stroke-width="3.5"/>
+            <text y="8" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800">२</text>
+            <text y="62" text-anchor="middle" fill="#CBD5E1" font-size="16" font-weight="600">तपासणी</text>
+          </g>
+          <g id="svg-node-3" transform="translate(338, 125)">
+            <circle r="36" fill="#22C55E" stroke="#FFFFFF" stroke-width="3"/>
+            <path d="M-12,0 L-3,9 L14,-9" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <text y="62" text-anchor="middle" fill="#86EFAC" font-size="16" font-weight="700">मंजुरी</text>
+          </g>
+        </svg>"""
+
+    if svg_type == "cta_outro":
+        return f"""
+        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="cta_outro">
+          <circle id="svg-cta-r1" cx="210" cy="130" r="88" fill="none" stroke="{accent}" stroke-width="2.5" stroke-opacity="0.5"/>
+          <circle id="svg-cta-r2" cx="210" cy="130" r="112" fill="none" stroke="{accent}" stroke-width="2" stroke-opacity="0.25"/>
+          <circle cx="210" cy="130" r="66" fill="{accent}"/>
+          <path d="M210,88 C192,88 180,102 180,122 L180,144 L168,156 L252,156 L240,144 L240,122 C240,102 228,88 210,88 Z" fill="#0F172A"/>
+          <circle cx="210" cy="166" r="8" fill="#0F172A"/>
+        </svg>"""
+
+    # Default & finance_subsidy: animated Rupee coins + percentage donut chart
+    return f"""
+    <svg viewBox="0 0 420 260" class="hero-svg" data-kind="finance_subsidy">
+      <g id="svg-coins" transform="translate(115, 178)">
+        <ellipse cx="0" cy="24" rx="52" ry="14" fill="#B45309"/>
+        <rect x="-52" y="6" width="104" height="18" fill="#D97706"/>
+        <ellipse cx="0" cy="6" rx="52" ry="14" fill="{accent}"/>
+        <ellipse cx="0" cy="-16" rx="52" ry="14" fill="#FBBF24"/>
+        <ellipse cx="0" cy="-38" rx="52" ry="14" fill="#FDE047" stroke="#FFFFFF" stroke-width="2"/>
+        <text x="0" y="-31" text-anchor="middle" fill="#0F172A" font-size="24" font-weight="900">₹</text>
+      </g>
+      <g transform="translate(292, 130)">
+        <circle cx="0" cy="0" r="68" fill="rgba(15,23,42,0.85)" stroke="rgba(255,255,255,0.14)" stroke-width="14"/>
+        <circle id="svg-donut" cx="0" cy="0" r="68" fill="none" stroke="{accent}" stroke-width="14"
+                stroke-linecap="round" stroke-dasharray="427" stroke-dashoffset="427" transform="rotate(-90 0 0)"/>
+        <text x="0" y="10" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="800">{stat_short or '३५%'}</text>
+      </g>
+    </svg>"""
+
+
+def build_scene_html(
+    shot: dict[str, Any],
+    theme: dict[str, Any],
+    width: int,
+    height: int,
+    duration: float,
+    scene_start: float,
+    total_video_duration: float,
+    scene_index: int,
+    total_scenes: int,
+    caption_phrases: list[dict[str, Any]] | None = None,
+    brand_kit: dict[str, Any] | None = None,
+) -> str:
+    """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
+    is_portrait = height > width
+    bg_top = _rgb_to_hex(theme.get("bg_top"), "#0B1F3A")
+    bg_bottom = _rgb_to_hex(theme.get("bg_bottom"), "#071428")
+    accent = _rgb_to_hex((brand_kit or {}).get("accent_hex") or theme.get("accent"), "#F59E0B")
+    card_bg = _rgb_to_hex((brand_kit or {}).get("surface_hex") or theme.get("card_bg"), "#0F2748")
+    stat_bg = _rgb_to_hex(theme.get("stat_bg"), accent)
+    stat_fg = _rgb_to_hex(theme.get("stat_fg"), "#0B1F3A")
+
+    title_txt = str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {scene_index + 1}").strip()
+    stat_txt = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
+    header_txt = str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "माहिती अपडेट").strip()
+
+    raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
+    if not raw_bullets and shot.get("narration"):
+        raw_bullets = [s.strip() for s in str(shot["narration"]).split("।") if s.strip()][:3]
+    bullets = [str(b).strip() for b in raw_bullets if str(b).strip()][:3]
+
+    svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
+    svg_markup = _hero_svg_markup(svg_type, accent, stat_txt)
+
+    # Scale bullet reveal times cleanly so even short scenes show all bullets before ending
+    b_times = [0.50, 1.10, 1.70]
+    if duration < 2.6 and bullets:
+        step = max(0.25, (duration * 0.55) / max(1, len(bullets)))
+        b_times = [round(0.35 + i * step, 2) for i in range(len(bullets))]
+
+    bullets_html = "\n".join(
+        f'<li class="bullet-item" data-enter="{b_times[i] if i < len(b_times) else 1.70}">'
+        f'<span class="bullet-dot"></span><span>{_highlight_numbers_html(b)}</span></li>'
+        for i, b in enumerate(bullets)
+    )
+
+    stat_html = (
+        f'<div class="stat-badge" id="stat-badge">{html.escape(stat_txt)}</div>'
+        if stat_txt
+        else ""
+    )
+
+    phrases_json = json.dumps(caption_phrases or [], ensure_ascii=False)
+    fallback_cap_json = json.dumps(str(shot.get("narration") or "").strip(), ensure_ascii=False)
+    font_css = _font_face_css()
+
+    stage_layout_css = (
+        """
+        .stage { flex-direction: column; padding: 84px 58px 250px 58px; gap: 28px; justify-content: flex-start; }
+        .hero-box { width: 100%; height: 420px; }
+        .card-box { width: 100%; flex: 1; max-height: 760px; padding: 38px 40px; }
+        .headline { font-size: 46px; line-height: 1.28; }
+        .bullet-item { font-size: 31px; line-height: 1.42; }
+        .caption-wrap { bottom: 132px; left: 54px; right: 54px; }
+        .caption-pill { font-size: 33px; padding: 16px 28px; }
+        """
+        if is_portrait
+        else """
+        .stage { flex-direction: row; align-items: center; padding: 92px 68px 150px 68px; gap: 44px; }
+        .hero-box { width: 41%; height: 520px; }
+        .card-box { width: 59%; min-height: 520px; padding: 40px 44px; }
+        .headline { font-size: 44px; line-height: 1.26; }
+        .bullet-item { font-size: 29px; line-height: 1.42; }
+        .caption-wrap { bottom: 38px; left: 120px; right: 120px; }
+        .caption-pill { font-size: 30px; padding: 14px 28px; }
+        """
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="utf-8" />
+<style>
+{font_css}
+* {{ box-sizing: border-box; margin: 0; padding: 0; }}
+html, body {{
+  width: {width}px; height: {height}px; overflow: hidden;
+  font-family: 'Noto Sans Devanagari', 'Lohit Devanagari', sans-serif;
+  background: linear-gradient(165deg, {bg_top} 0%, {bg_bottom} 100%);
+  color: #FFFFFF;
+}}
+.bg-zoom {{
+  position: absolute; inset: -24px;
+  background: linear-gradient(165deg, {bg_top} 0%, {bg_bottom} 100%);
+  transform-origin: center center;
+}}
+.dot-grid {{
+  position: absolute; inset: 0;
+  background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px);
+  background-size: 36px 36px;
+  opacity: 0.45;
+}}
+.glow-a, .glow-b {{
+  position: absolute; border-radius: 999px; filter: blur(90px); pointer-events: none;
+}}
+.glow-a {{ width: 520px; height: 520px; top: -120px; right: -100px; background: {accent}; opacity: 0.16; }}
+.glow-b {{ width: 460px; height: 460px; bottom: 80px; left: -120px; background: #38BDF8; opacity: 0.12; }}
+
+.top-pill {{
+  position: absolute; top: 34px; left: 58px; z-index: 20;
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 10px 24px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86); border: 2px solid {accent};
+  font-size: 24px; font-weight: 700; color: #FFFFFF;
+  box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+}}
+.top-pill::before {{
+  content: ''; width: 10px; height: 10px; border-radius: 99px; background: {accent};
+}}
+.stage {{
+  position: relative; z-index: 10; width: 100%; height: 100%; display: flex;
+}}
+{stage_layout_css}
+.hero-box {{
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.56);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 28px;
+  box-shadow: 0 22px 48px rgba(0,0,0,0.35);
+  overflow: hidden;
+}}
+.hero-svg {{ width: 92%; height: 92%; }}
+.card-box {{
+  background: {card_bg}E8;
+  border: 2.5px solid {accent}CC;
+  border-radius: 28px;
+  box-shadow: 0 24px 54px rgba(0,0,0,0.42);
+  display: flex; flex-direction: column; justify-content: center; gap: 20px;
+}}
+.stat-badge {{
+  align-self: flex-start;
+  padding: 10px 24px; border-radius: 999px;
+  background: {stat_bg}; color: {stat_fg};
+  font-size: 26px; font-weight: 800;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.28);
+}}
+.headline {{
+  font-weight: 800; color: #FFFFFF;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.35);
+}}
+.bullets {{ list-style: none; display: flex; flex-direction: column; gap: 16px; margin-top: 4px; }}
+.bullet-item {{
+  display: flex; align-items: flex-start; gap: 14px;
+  color: #E2E8F0; font-weight: 500;
+}}
+.bullet-dot {{
+  flex: 0 0 12px; height: 12px; border-radius: 99px;
+  background: {accent}; margin-top: 14px;
+}}
+.num-hl {{ color: {accent}; font-weight: 800; }}
+.caption-wrap {{
+  position: absolute; z-index: 30; display: flex; justify-content: center; pointer-events: none;
+}}
+.caption-pill {{
+  background: rgba(7, 12, 24, 0.88);
+  border: 2px solid rgba(255,255,255,0.16);
+  border-radius: 18px;
+  color: #F8FAFC; font-weight: 700; text-align: center; line-height: 1.4;
+  box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+}}
+.cap-active {{ color: {accent}; }}
+.progress-track {{
+  position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
+  background: rgba(255,255,255,0.14); z-index: 40;
+}}
+.progress-fill {{
+  height: 100%; width: 0%; background: {accent};
+}}
+</style>
+</head>
+<body>
+  <div class="bg-zoom" id="bg-zoom">
+    <div class="dot-grid" id="dot-grid"></div>
+    <div class="glow-a" id="glow-a"></div>
+    <div class="glow-b" id="glow-b"></div>
+  </div>
+  <div class="top-pill" id="top-pill">{html.escape(header_txt)}</div>
+  <div class="stage">
+    <div class="hero-box" id="hero-box">{svg_markup}</div>
+    <div class="card-box" id="card-box">
+      {stat_html}
+      <div class="headline" id="headline">{html.escape(title_txt)}</div>
+      <ul class="bullets">{bullets_html}</ul>
+    </div>
+  </div>
+  <div class="caption-wrap"><div class="caption-pill" id="caption-pill"></div></div>
+  <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+
+<script>
+const PHRASES = {phrases_json};
+const FALLBACK_CAP = {fallback_cap_json};
+const SCENE_DUR = {max(1.0, float(duration)):.4f};
+const SCENE_START = {max(0.0, float(scene_start)):.4f};
+const TOTAL_DUR = {max(1.0, float(total_video_duration)):.4f};
+
+function easeOut(x) {{
+  const c = Math.max(0, Math.min(1, x));
+  return 1 - Math.pow(1 - c, 3);
+}}
+
+function setAnim(el, t, start, dur, dx=0, dy=24, scaleFrom=1.0) {{
+  if (!el) return;
+  const p = easeOut((t - start) / Math.max(0.08, dur));
+  el.style.opacity = p.toFixed(3);
+  const s = scaleFrom + (1 - scaleFrom) * p;
+  el.style.transform = `translate(${{(1-p)*dx}}px, ${{(1-p)*dy}}px) scale(${{s.toFixed(4)}})`;
+}}
+
+window.__setTime = function(t) {{
+  const prog = Math.max(0, Math.min(1, t / SCENE_DUR));
+  const bg = document.getElementById('bg-zoom');
+  if (bg) bg.style.transform = `scale(${{(1 + 0.04 * prog).toFixed(4)}})`;
+  const dg = document.getElementById('dot-grid');
+  if (dg) dg.style.backgroundPosition = `${{(t * 14).toFixed(1)}}px ${{(t * 9).toFixed(1)}}px`;
+
+  setAnim(document.getElementById('top-pill'), t, 0.0, 0.30, -20, 0);
+  setAnim(document.getElementById('hero-box'), t, 0.05, 0.42, 0, 22, 0.96);
+  setAnim(document.getElementById('card-box'), t, 0.10, 0.40, 0, 28, 0.98);
+  setAnim(document.getElementById('headline'), t, 0.15, 0.35, 0, 18);
+  setAnim(document.getElementById('stat-badge'), t, 0.30, 0.32, 0, 14, 0.90);
+
+  document.querySelectorAll('.bullet-item').forEach((el) => {{
+    const ent = parseFloat(el.getAttribute('data-enter') || '0.5');
+    setAnim(el, t, ent, 0.35, -18, 10);
+  }});
+
+  // SVG vector animations
+  const ring = document.getElementById('svg-ring');
+  if (ring) ring.style.strokeDashoffset = (603 * (1 - 0.86 * easeOut(t / 1.1))).toFixed(1);
+  const donut = document.getElementById('svg-donut');
+  if (donut) donut.style.strokeDashoffset = (427 * (1 - 0.72 * easeOut(t / 1.1))).toFixed(1);
+  const flow = document.getElementById('svg-flow-line');
+  if (flow) flow.style.strokeDashoffset = (-t * 48).toFixed(1);
+  const pin = document.getElementById('svg-pin');
+  if (pin) pin.setAttribute('transform', `translate(210, ${{(118 + Math.sin(t * 3.0) * 6).toFixed(1)}})`);
+  const r1 = document.getElementById('svg-ripple-1');
+  if (r1) r1.setAttribute('r', (22 + ((t * 24) % 42)).toFixed(1));
+  const cap = document.getElementById('svg-cap');
+  if (cap) cap.setAttribute('transform', `translate(210, ${{(96 + Math.sin(t * 2.4) * 5).toFixed(1)}})`);
+  const sprout = document.getElementById('svg-sprout');
+  if (sprout) sprout.setAttribute('transform', `translate(210, 200) scale(${{(0.72 + 0.28 * easeOut(t / 0.9)).toFixed(3)}})`);
+  const coins = document.getElementById('svg-coins');
+  if (coins) coins.setAttribute('transform', `translate(115, ${{(178 - 10 * easeOut(t / 0.8) + Math.sin(t * 2.5) * 3).toFixed(1)}})`);
+
+  // Synchronized karaoke caption pill
+  const capEl = document.getElementById('caption-pill');
+  if (capEl) {{
+    let active = null;
+    for (const p of PHRASES) {{
+      if (t >= (p.start || 0) && t <= (p.end || 9999)) {{ active = p; break; }}
+    }}
+    if (!active && PHRASES.length) active = PHRASES[PHRASES.length - 1];
+    if (active && active.words && active.words.length) {{
+      capEl.innerHTML = active.words.map((w) => {{
+        const isHit = t >= (w.start || 0) && t <= (w.end || 0);
+        const safe = String(w.text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+        return isHit ? `<span class="cap-active">${{safe}}</span>` : safe;
+      }}).join(' ');
+      capEl.style.display = 'inline-block';
+    }} else if (active && active.text) {{
+      capEl.textContent = active.text;
+      capEl.style.display = 'inline-block';
+    }} else if (FALLBACK_CAP) {{
+      capEl.textContent = FALLBACK_CAP;
+      capEl.style.display = 'inline-block';
+    }} else {{
+      capEl.style.display = 'none';
+    }}
+  }}
+
+  const pf = document.getElementById('progress-fill');
+  if (pf) {{
+    const globalPct = Math.max(0, Math.min(100, ((SCENE_START + t) / TOTAL_DUR) * 100));
+    pf.style.width = globalPct.toFixed(2) + '%';
+  }}
+}};
+window.__setTime(0);
+</script>
+</body>
+</html>"""
+
+
+class Playwright2DSession:
+    """Reusable headless Chromium session for rendering 30fps HTML5+SVG 2D scenes."""
+
+    def __init__(self, width: int, height: int) -> None:
+        self.width = int(width)
+        self.height = int(height)
+        self._pw = None
+        self._browser = None
+        self._page = None
+
+    def __enter__(self) -> "Playwright2DSession":
+        from playwright.sync_api import sync_playwright
+
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch(
+            headless=True,
+            args=[
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+            ],
+        )
+        self._page = self._browser.new_page(viewport={"width": self.width, "height": self.height})
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        try:
+            if self._browser is not None:
+                self._browser.close()
+        finally:
+            if self._pw is not None:
+                self._pw.stop()
+
+    def render_scene_mp4(
+        self,
+        html_content: str,
+        duration: float,
+        out_mp4: str,
+        fps: int = 30,
+    ) -> str:
+        """Drive window.__setTime(t) at 30fps and pipe JPEG frames to FFmpeg."""
+        assert self._page is not None
+        self._page.set_content(html_content, wait_until="load")
+        self._page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()")
+
+        dur = max(1.5, float(duration))
+        total_frames = max(45, int(round(dur * fps)))
+        err_log = f"{out_mp4}.ffmpeg.log"
+        os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+        err_fh = open(err_log, "wb")
+        proc = subprocess.Popen(
+            [
+                "ffmpeg", "-y",
+                "-f", "image2pipe", "-vcodec", "mjpeg", "-r", str(fps), "-i", "-",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
+            ],
+            stdin=subprocess.PIPE,
+            stderr=err_fh,
+        )
+        assert proc.stdin is not None
+        try:
+            for f_idx in range(total_frames):
+                t_sec = f_idx / float(fps)
+                self._page.evaluate(f"window.__setTime({t_sec:.4f})")
+                jpg_bytes = self._page.screenshot(type="jpeg", quality=92)
+                proc.stdin.write(jpg_bytes)
+            proc.stdin.flush()
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        finally:
+            rc = proc.wait()
+            err_fh.close()
+
+        if rc != 0 or not os.path.isfile(out_mp4) or os.path.getsize(out_mp4) <= 0:
+            tail = ""
+            if os.path.isfile(err_log):
+                with open(err_log, "r", encoding="utf-8", errors="ignore") as lf:
+                    tail = lf.read()[-500:]
+            raise RuntimeError(f"Playwright 2D FFmpeg pipe failed (rc={rc}): {tail}")
+        return out_mp4

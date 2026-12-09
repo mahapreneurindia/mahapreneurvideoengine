@@ -20,6 +20,7 @@ from overlay_renderer import stitch_scenes_with_xfade  # noqa: E402
 from engine.audio_mixer import mix_2d_audio_with_micro_sfx
 from engine.hyperframes_bridge import render_hyperframes_scene
 from engine.lip_sync import extract_mouth_cues
+from engine.playwright_2d_renderer import Playwright2DSession, build_scene_html
 from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots, plan_ugc_clone_shots
 from engine.ugc_clone import (
     cleanup_staged_audio,
@@ -1201,6 +1202,30 @@ def splice_course_slates_onto_video(
     return out_mp4
 
 
+def _probe_audio_duration(audio_path: str) -> float:
+    """Measure exact audio duration in seconds via ffprobe."""
+    if not audio_path or not os.path.isfile(audio_path):
+        return 0.0
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                audio_path,
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return max(0.0, float(out))
+    except Exception:
+        return 0.0
+
+
 def render_2d_animation_video(
     timeline_items: list[dict[str, Any]],
     audio_files: list[str],
@@ -1258,59 +1283,63 @@ def render_2d_animation_video(
         else plan_2d_shots(chapters, theme_name)
     )
     caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
+    fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
+
+    # Lock total video duration to exact Sarvam AI audio length + 0.7s tail hold,
+    # compensating for xfade overlap ((N - 1) * fade_sec) so speech is never cut off.
+    raw_durs = [max(1.5, float(item.get("duration") or 4.0)) for item in timeline_items]
+    probed_audio_dur = _probe_audio_duration(master_audio_path)
+    base_audio_dur = probed_audio_dur if probed_audio_dur > 0.5 else sum(raw_durs)
+    target_video_dur = base_audio_dur + 0.7
+    xfade_overlap = max(0, len(timeline_items) - 1) * fade_sec
+    required_scene_sum = target_video_dur + xfade_overlap
+    scale_factor = required_scene_sum / max(0.1, sum(raw_durs))
+    durations = [round(max(1.5, d * scale_factor), 3) for d in raw_durs]
+    print(
+        f"[2D-Timing] audio_dur={base_audio_dur:.2f}s target_video_dur={target_video_dur:.2f}s "
+        f"(+0.70s pad, xfade_overlap={xfade_overlap:.2f}s) scaled_sum={sum(durations):.2f}s",
+        flush=True,
+    )
 
     scene_mp4s: list[str] = []
-    durations: list[float] = []
     hf_count = 0
+    pw_count = 0
     fb_count = 0
     total_duration = 0.0
 
-    for idx, item in enumerate(timeline_items):
-        shot = planned_shots[idx] if idx < len(planned_shots) else planned_shots[-1]
-        dur = max(1.5, float(item.get("duration") or 4.0))
-        shot["duration"] = dur
-        shot["start_sec"] = round(total_duration, 3)
-        total_duration += dur
-        durations.append(dur)
+    pw_session = None
+    try:
+        pw_session = Playwright2DSession(canvas_w, canvas_h).__enter__()
+    except Exception as exc:
+        print(f"[2D-Playwright] Unavailable ({exc}); will use Pillow fallback if HyperFrames is absent.", flush=True)
+        pw_session = None
 
-        audio_path = audio_files[idx] if idx < len(audio_files) else ""
-        mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
-        narration_txt = str(
-            item.get("narration_script") or item.get("narration") or item.get("text") or ""
-        )
-        captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
-        extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
-        caption_phrases = align_scene_words(
-            audio_path=audio_path,
-            script_text=narration_txt,
-            keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
-            duration_hint=dur,
-            caption_style=caption_style,
-        )
+    try:
+        for idx, item in enumerate(timeline_items):
+            shot = planned_shots[idx] if idx < len(planned_shots) else planned_shots[-1]
+            dur = durations[idx]
+            shot["duration"] = dur
+            shot["start_sec"] = round(total_duration, 3)
+            scene_start_sec = total_duration
+            total_duration += dur
 
-        scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
-        hf_out, _vars_path = render_hyperframes_scene(
-            shot=shot,
-            theme=theme,
-            duration=dur,
-            width=canvas_w,
-            height=canvas_h,
-            out_mp4=scene_mp4,
-            work_dir=work_dir,
-            mouth_cues=mouth_cues,
-            lip_sync_fps=15,
-            captions=captions,
-            caption_phrases=caption_phrases,
-            caption_style=caption_style,
-            brand_kit=brand_kit,
-            chrome_swiftshader=(shot.get("shot_type") == "3d_cutaway_stage"),
-        )
-        if hf_out:
-            hf_count += 1
-            scene_mp4s.append(hf_out)
-        else:
-            fb_count += 1
-            fb_out = _render_fallback_2d_scene_mp4(
+            audio_path = audio_files[idx] if idx < len(audio_files) else ""
+            mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
+            narration_txt = str(
+                item.get("narration_script") or item.get("narration") or item.get("text") or ""
+            )
+            captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
+            extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
+            caption_phrases = align_scene_words(
+                audio_path=audio_path,
+                script_text=narration_txt,
+                keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
+                duration_hint=dur,
+                caption_style=caption_style,
+            )
+
+            scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
+            hf_out, _vars_path = render_hyperframes_scene(
                 shot=shot,
                 theme=theme,
                 duration=dur,
@@ -1318,25 +1347,92 @@ def render_2d_animation_video(
                 height=canvas_h,
                 out_mp4=scene_mp4,
                 work_dir=work_dir,
-                skia_img_path=item.get("skia_img"),
+                mouth_cues=mouth_cues,
+                lip_sync_fps=15,
+                captions=captions,
                 caption_phrases=caption_phrases,
+                caption_style=caption_style,
                 brand_kit=brand_kit,
+                chrome_swiftshader=(shot.get("shot_type") == "3d_cutaway_stage"),
             )
-            scene_mp4s.append(fb_out)
+            if hf_out:
+                hf_count += 1
+                scene_mp4s.append(hf_out)
+                continue
+
+            pw_rendered = False
+            if pw_session is not None and render_style == "2d_animation":
+                try:
+                    html_doc = build_scene_html(
+                        shot=shot,
+                        theme=theme,
+                        width=canvas_w,
+                        height=canvas_h,
+                        duration=dur,
+                        scene_start=scene_start_sec,
+                        total_video_duration=max(target_video_dur, total_duration),
+                        scene_index=idx,
+                        total_scenes=len(timeline_items),
+                        caption_phrases=caption_phrases,
+                        brand_kit=brand_kit,
+                    )
+                    pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
+                    pw_count += 1
+                    pw_rendered = True
+                    scene_mp4s.append(scene_mp4)
+                    print(f"[2D-Playwright] Rendered scene {idx + 1}/{len(timeline_items)} ({dur:.2f}s @ 30fps)", flush=True)
+                except Exception as exc:
+                    print(f"[2D-Playwright] Scene {idx} render failed ({exc}); falling back to Pillow.", flush=True)
+
+            if not pw_rendered:
+                fb_count += 1
+                fb_out = _render_fallback_2d_scene_mp4(
+                    shot=shot,
+                    theme=theme,
+                    duration=dur,
+                    width=canvas_w,
+                    height=canvas_h,
+                    out_mp4=scene_mp4,
+                    work_dir=work_dir,
+                    skia_img_path=item.get("skia_img"),
+                    caption_phrases=caption_phrases,
+                    brand_kit=brand_kit,
+                )
+                scene_mp4s.append(fb_out)
+    finally:
+        if pw_session is not None:
+            try:
+                pw_session.__exit__(None, None, None)
+            except Exception:
+                pass
 
     mixed_audio_path = os.path.join(work_dir, "master_2d_mixed.wav")
     final_audio = mix_2d_audio_with_micro_sfx(
         narration_wav=master_audio_path,
         planned_shots=planned_shots,
         theme_name=theme_name,
-        total_duration=total_duration,
+        total_duration=target_video_dur,
         work_dir=work_dir,
         out_wav=mixed_audio_path,
         bgm_enabled=bgm_enabled,
         pacing_preset=pacing_preset,
     )
 
-    fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
+    # Guarantee final_audio reaches target_video_dur so -shortest never clips speech
+    if _probe_audio_duration(final_audio) < target_video_dur - 0.05:
+        padded_audio = os.path.join(work_dir, "master_2d_padded.wav")
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", final_audio,
+                "-af", f"apad=whole_dur={target_video_dur:.3f}",
+                "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", padded_audio,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        final_audio = padded_audio
+
     stitch_scenes_with_xfade(
         scene_mp4s=scene_mp4s,
         durations=durations,
@@ -1349,6 +1445,7 @@ def render_2d_animation_video(
         "output_mp4": output_mp4,
         "shots": len(planned_shots),
         "hyperframes_scenes": hf_count,
+        "playwright_scenes": pw_count,
         "fallback_scenes": fb_count,
-        "total_duration": round(total_duration, 2),
+        "total_duration": round(target_video_dur, 2),
     }

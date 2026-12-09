@@ -7,3 +7,4 @@ sarvamai>=0.1.0
 edge-tts
 uharfbuzz
 python-pptx
+playwright>=1.45.0
