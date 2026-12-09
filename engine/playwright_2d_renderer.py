@@ -924,9 +924,9 @@ html, body {{
   border-radius: 22px; background: rgba(15,23,42,0.92);
   border: 2.5px solid var(--brand-accent); overflow: hidden;
   box-shadow: 0 10px 24px rgba(0,0,0,0.5);
-  display: flex; align-items: flex-end; justify-content: center;
+  display: flex; align-items: flex-start; justify-content: center;
 }}
-.char-pip-box .char-svg {{ width: 100%; height: 100%; }}
+.char-pip-box .char-svg {{ width: 100%; height: 195%; }}
 .dot-grid {{
   position: absolute; inset: 0;
   background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px);
@@ -1153,11 +1153,26 @@ window.__setTime = function(t) {{
     setAnim(el, t, ent, 0.35, -18, 10);
   }});
 
-  // Character Rig Lip-Sync (faster-whisper word intervals), Eye Blinks (120ms every ~3.4s), & Idle Breathing
+  // Full-Body Character Rig Kinematics: Walk-In Stride (<600ms), Speech-Synced Forearm Gestures & Head Nods, Lip-Sync & Blinks
   const charRoot = document.getElementById('char-rig-root');
   if (charRoot) {{
-    const breathY = Math.sin(t * 2.2) * 3.0;
-    charRoot.style.transform = `translateY(${{breathY.toFixed(2)}}px)`;
+    const tMs = t * 1000.0;
+    const breathY = Math.sin(t * 2.2) * 2.5;
+    let slideX = 0.0;
+    let lLegDeg = 0.0;
+    let rLegDeg = 0.0;
+    if (tMs < 600.0) {{
+      const wp = tMs / 600.0;
+      slideX = -48.0 * (1.0 - wp);
+      const stride = Math.sin(wp * Math.PI * 2.0) * 10.0 * (1.0 - wp * 0.4);
+      lLegDeg = stride;
+      rLegDeg = -stride;
+    }}
+    charRoot.style.transform = `translate(${{slideX.toFixed(1)}}px, ${{breathY.toFixed(2)}}px)`;
+    const lLeg = document.getElementById('left_leg');
+    const rLeg = document.getElementById('right_leg');
+    if (lLeg) lLeg.setAttribute('transform', `rotate(${{lLegDeg.toFixed(2)}} 112 282)`);
+    if (rLeg) rLeg.setAttribute('transform', `rotate(${{rLegDeg.toFixed(2)}} 148 282)`);
 
     const blink = (t % 3.4) < 0.12;
     const eOpen = document.getElementById('char-eyes-open');
@@ -1165,7 +1180,6 @@ window.__setTime = function(t) {{
     if (eOpen) eOpen.style.display = blink ? 'none' : 'inline';
     if (eBlink) eBlink.style.display = blink ? 'inline' : 'none';
 
-    const tMs = t * 1000.0;
     let isSpeaking = false;
     for (const p of PHRASES) {{
       const words = p.words || [];
@@ -1179,6 +1193,24 @@ window.__setTime = function(t) {{
     if (!isSpeaking && PHRASES.length === 0 && FALLBACK_CAP) {{
       isSpeaking = t < Math.max(0.5, SCENE_DUR - 0.5);
     }}
+
+    const poseName = charRoot.getAttribute('data-pose') || 'explaining';
+    const lFore = document.getElementById('left_forearm');
+    const rFore = document.getElementById('right_forearm');
+    const headEl = document.getElementById('head');
+    if (isSpeaking) {{
+      const lfDeg = -18.0 + Math.sin(t * 6.5) * 14.0;
+      const rfDeg = 18.0 - Math.sin(t * 6.5 + 0.9) * 14.0;
+      const nodDeg = Math.sin(t * 4.2) * 2.8 + (poseName === 'asking_question' ? -2.5 : 0.0);
+      if (lFore) lFore.setAttribute('transform', `rotate(${{lfDeg.toFixed(2)}} 86 222)`);
+      if (rFore) rFore.setAttribute('transform', `rotate(${{rfDeg.toFixed(2)}} 174 222)`);
+      if (headEl) headEl.setAttribute('transform', `rotate(${{nodDeg.toFixed(2)}} 130 112)`);
+    }} else {{
+      if (lFore) lFore.setAttribute('transform', 'rotate(-4.00 86 222)');
+      if (rFore) rFore.setAttribute('transform', 'rotate(4.00 174 222)');
+      if (headEl) headEl.setAttribute('transform', `rotate(${{(poseName === 'asking_question' ? -2.0 : 0.0).toFixed(2)}} 130 112)`);
+    }}
+
     const visCycle = ['open_mid', 'open_wide', 'open_mid', 'smile'];
     const activeVis = isSpeaking ? visCycle[Math.floor(tMs / 110) % 4] : 'rest';
     ['rest', 'open_mid', 'open_wide', 'smile'].forEach((m) => {{
