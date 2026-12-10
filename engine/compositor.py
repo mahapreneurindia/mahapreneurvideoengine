@@ -17,6 +17,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 from overlay_renderer import stitch_scenes_with_xfade  # noqa: E402
 
+from engine.audio_master import master_audio_ebu_r128
 from engine.audio_mixer import mix_2d_audio_with_micro_sfx
 from engine.character_rig import resolve_character_dna
 from engine.hyperframes_bridge import render_hyperframes_scene
@@ -1411,6 +1412,7 @@ def render_2d_animation_video(
             output_path=outro_wav,
             lang_code=language or "mr-IN",
             label="outro",
+            pronunciation_overrides=bk.get("pronunciation_overrides") if isinstance(bk.get("pronunciation_overrides"), dict) else None,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
         outro_dur = max(1.8, outro_audio_dur + 0.15)
@@ -1692,6 +1694,9 @@ def render_2d_animation_video(
             stderr=subprocess.DEVNULL,
         )
         final_audio = loop_audio
+
+    ebu_master_wav = os.path.join(work_dir, "master_2d_ebu_r128.wav")
+    final_audio = master_audio_ebu_r128(final_audio, ebu_master_wav)
 
     stitch_scenes_with_xfade(
         scene_mp4s=scene_mp4s,

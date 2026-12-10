@@ -1,9 +1,11 @@
 import asyncio
 import base64
+import json
 import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import requests
 
@@ -87,6 +89,21 @@ _HINDI_ACRONYM_RE = re.compile(
 )
 
 
+_PHONETIC_DICT_PATH = Path(__file__).resolve().parent.parent / "engine" / "phonetic_dict.json"
+_PHONETIC_DICT_CACHE: dict | None = None
+
+
+def _load_phonetic_dict() -> dict:
+    """Load and cache engine/phonetic_dict.json."""
+    global _PHONETIC_DICT_CACHE
+    if _PHONETIC_DICT_CACHE is None:
+        try:
+            _PHONETIC_DICT_CACHE = json.loads(_PHONETIC_DICT_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            _PHONETIC_DICT_CACHE = {}
+    return _PHONETIC_DICT_CACHE
+
+
 def transliterate_marathi_text(text: str) -> str:
     """Transliterate common English/Latin brand and scheme words into Devanagari for Marathi."""
     if not text:
@@ -94,23 +111,57 @@ def transliterate_marathi_text(text: str) -> str:
     return _MARATHI_LATIN_RE.sub(lambda m: _MARATHI_LATIN_MAP.get(m.group(1).lower(), m.group(0)), text)
 
 
-def normalize_text_for_tts(text: str, language: str = "mr") -> str:
-    """Normalize symbols, acronyms, and loanwords for natural TTS pronunciation (audio-only)."""
+def _apply_word_map(text: str, mapping: dict[str, str]) -> str:
+    """Apply longest-first, word-boundary-safe replacements for ASCII and Unicode tokens."""
+    if not mapping:
+        return text
+    out = text
+    for src in sorted(mapping.keys(), key=len, reverse=True):
+        dst = str(mapping[src])
+        if not src:
+            continue
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", src):
+            out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
+        else:
+            out = out.replace(src, dst)
+    return out
+
+
+def normalize_text_for_tts(
+    text: str,
+    language: str = "mr",
+    custom_overrides: dict[str, str] | None = None,
+) -> str:
+    """Normalize symbols, acronyms, and vocabulary via phonetic_dict.json + per-tenant overrides (TTS-only)."""
     if not text:
         return ""
     lang = (language or "mr").split("-")[0].strip().lower()
+    pdict = _load_phonetic_dict()
+    lang_cfg = pdict.get(lang) if isinstance(pdict.get(lang), dict) else {}
+
     out = text
+    # 1. Symbols & units (%, ₹, Rs., /)
     if lang == "mr":
         out = re.sub(r"\s*%", " टक्के", out)
         out = re.sub(r"(?:₹|Rs\.?)\s*", "रुपये ", out, flags=re.IGNORECASE)
-        out = transliterate_marathi_text(out)
-        out = out.replace("अचार", "लोणचे").replace("निझर्ना", "निझरणा")
+        out = re.sub(r"(?<=[^\W\d_])\s*/\s*(?=[^\W\d_])", " किंवा ", out)
     elif lang == "hi":
         out = re.sub(r"\s*%", " प्रतिशत", out)
         out = re.sub(r"(?:₹|Rs\.?)\s*", "रुपये ", out, flags=re.IGNORECASE)
-        out = _HINDI_ACRONYM_RE.sub(lambda m: _HINDI_ACRONYM_MAP.get(m.group(1).lower(), m.group(0)), out)
+        out = re.sub(r"(?<=[^\W\d_])\s*/\s*(?=[^\W\d_])", " या ", out)
     else:
         out = re.sub(r"(?:₹|Rs\.?)\s*", "Rupees ", out, flags=re.IGNORECASE)
+
+    # 2. Per-tenant custom overrides take highest precedence over default dictionary
+    if isinstance(custom_overrides, dict) and custom_overrides:
+        out = _apply_word_map(out, custom_overrides)
+
+    # 3. Language dictionary acronyms & vocabulary fixes
+    acronyms = lang_cfg.get("acronyms") if isinstance(lang_cfg.get("acronyms"), dict) else {}
+    vocab = lang_cfg.get("vocab") if isinstance(lang_cfg.get("vocab"), dict) else {}
+    out = _apply_word_map(out, acronyms)
+    out = _apply_word_map(out, vocab)
+
     return re.sub(r"\s+", " ", out).strip()
 
 
@@ -354,12 +405,13 @@ def synthesize_marathi_tts(
     speaker: str | None = None,
     speaker_slot: str = "primary",
     ugc_config: dict | None = None,
+    pronunciation_overrides: dict[str, str] | None = None,
 ) -> str:
     """Generate Marathi WAV audio via Sarvam AI (bulbul:v4-flash / bulbul:v3), falling back to edge-tts then silence."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
     cleaned_input = sanitize_tts_text(text or "")
-    cleaned_input = normalize_text_for_tts(cleaned_input, language=lang_code)
+    cleaned_input = normalize_text_for_tts(cleaned_input, language=lang_code, custom_overrides=pronunciation_overrides)
     if not cleaned_input:
         print(f"WARNING: Empty narration for {label}; using 3s fallback silence.")
         return _create_silence_wav(output_path, seconds=3)

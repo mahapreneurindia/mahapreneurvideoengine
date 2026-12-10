@@ -129,6 +129,13 @@ def resolve_brand_kit(
         or "दररोज अशाच माहितीसाठी फॉलो करा!"
     ).strip()
 
+    raw_overrides = raw_kit.get("pronunciation_overrides") or raw_kit.get("pronunciationOverrides") or {}
+    pronunciation_overrides = (
+        {str(k).strip(): str(v).strip() for k, v in raw_overrides.items() if str(k).strip() and str(v).strip()}
+        if isinstance(raw_overrides, dict)
+        else {}
+    )
+
     kit = {
         "brand_name": str(
             raw_kit.get("brand_name")
@@ -149,6 +156,7 @@ def resolve_brand_kit(
         "disclaimer": str(raw_kit.get("disclaimer") or "").strip(),
         "intro_lottie_url": str(raw_kit.get("intro_lottie_url") or "").strip(),
         "cta_lottie_url": str(raw_kit.get("cta_lottie_url") or "").strip(),
+        "pronunciation_overrides": pronunciation_overrides,
     }
     job_id = str((payload.get("job_id") or payload.get("jobId") or "default") if isinstance(payload, dict) else "default")
     kit.update(resolve_brand_lottie_urls(kit, job_id=job_id))

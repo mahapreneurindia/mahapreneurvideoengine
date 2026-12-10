@@ -24,6 +24,7 @@ if REPO_ROOT not in sys.path:
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+from engine.audio_master import master_audio_ebu_r128
 from engine.brand_kit import resolve_brand_kit
 from engine.compositor import (
     render_2d_animation_video,
@@ -119,6 +120,8 @@ def get_sarvam_audio(
     speaker: str | None = None,
     speaker_slot: str = "primary",
     ugc_config: dict | None = None,
+    lang_code: str = "mr-IN",
+    pronunciation_overrides: dict[str, str] | None = None,
 ) -> str:
     """Generate voiceover audio via Sarvam AI TTS with edge-tts and silence fallback."""
     audio_path = os.path.join(WORK_DIR, f"audio_{index}.wav")
@@ -126,12 +129,13 @@ def get_sarvam_audio(
         text=text,
         output_path=audio_path,
         api_key=api_key,
-        lang_code="mr-IN",
+        lang_code=lang_code,
         label=f"chapter {index}",
         tts_model=tts_model,
         speaker=speaker,
         speaker_slot=speaker_slot,
         ugc_config=ugc_config,
+        pronunciation_overrides=pronunciation_overrides,
     )
 
 
@@ -1927,6 +1931,17 @@ def main() -> None:
     used_urls: set[str] = set()
     cursor_sec = 0.0
 
+    job_language = str(
+        script_data.get("language")
+        or data.get("language")
+        or payload.get("language")
+        or "mr-IN"
+    ).strip()
+    pronunciation_overrides = (
+        brand_kit.get("pronunciation_overrides")
+        if isinstance(brand_kit, dict) and isinstance(brand_kit.get("pronunciation_overrides"), dict)
+        else None
+    )
     use_stock_broll = bool(
         script_data.get("use_stock_broll")
         or data.get("use_stock_broll")
@@ -1975,6 +1990,8 @@ def main() -> None:
             speaker=resolved_voice,
             speaker_slot=str(chapter.get("speaker_slot") or "primary"),
             ugc_config=ugc_config if render_style == "ugc_clone" else None,
+            lang_code=job_language,
+            pronunciation_overrides=pronunciation_overrides,
         )
         if pacing_preset == "zack_explainer":
             audio_file = tighten_wav_silence(audio_file)
@@ -2209,6 +2226,8 @@ def main() -> None:
     final_audio_path = master_broadcast_audio(
         final_audio_path, theme_name, cursor_sec, broadcast_audio_path, bgm_enabled=bgm_enabled
     )
+    broadcast_ebu_path = os.path.join(WORK_DIR, "broadcast_ebu_r128.wav")
+    final_audio_path = master_audio_ebu_r128(final_audio_path, broadcast_ebu_path)
 
     pixabay_key = resolve_pixabay_api_key(payload)
     pexels_key = (os.environ.get("PEXELS_API_KEY") or "").strip()
