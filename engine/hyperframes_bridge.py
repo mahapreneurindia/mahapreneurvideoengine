@@ -132,6 +132,13 @@ def render_hyperframes_scene(
     chrome_swiftshader: bool = False,
 ) -> tuple[str | None, str]:
     """Write --variables-file JSON and attempt HyperFrames render; returns (mp4_or_None, vars_json_path)."""
+    shot_type = str(shot.get("shot_type") or "")
+    comp_html = COMPOSITION_2D_REGISTRY.get(shot_type)
+    cli_cmd = find_hyperframes_cli()
+
+    if not comp_html or not comp_html.exists() or not cli_cmd:
+        return None, ""
+
     os.makedirs(work_dir, exist_ok=True)
     idx = int(shot.get("scene_index", shot.get("index", 0)))
     vars_path = Path(work_dir) / f"scene_{idx:02d}_variables.json"
@@ -149,13 +156,6 @@ def render_hyperframes_scene(
         brand_kit=brand_kit,
     )
     vars_path.write_text(json.dumps(variables, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    shot_type = str(shot.get("shot_type") or "")
-    comp_html = COMPOSITION_2D_REGISTRY.get(shot_type)
-    cli_cmd = find_hyperframes_cli()
-
-    if not comp_html or not comp_html.exists() or not cli_cmd:
-        return None, str(vars_path)
 
     cmd = [
         *cli_cmd,

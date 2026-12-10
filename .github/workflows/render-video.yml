@@ -268,7 +268,7 @@ jobs:
 
           SECRET=$(printf '%s' "${VIDEO_WEBHOOK_SECRET:-$WEBHOOK_SECRET}" | tr -d '\r\n' | xargs)
           echo "Posting webhook to: $WEBHOOK_URL"
-          HTTP_CODE=$(curl -sS --retry 2 --retry-delay 3 --retry-all-errors \
+          HTTP_CODE=$(curl -sS --max-time 30 --retry 2 --retry-delay 3 --retry-all-errors \
             -o /tmp/video-job/webhook_response.txt -w "%{http_code}" \
             -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \

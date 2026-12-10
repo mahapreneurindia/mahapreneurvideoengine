@@ -459,7 +459,13 @@ def run_clipper_job(payload: dict[str, Any], work_dir: str = "/tmp/video-job") -
     with open(os.path.join(work_dir, "upload_result.json"), "w", encoding="utf-8") as rf:
         json.dump(result, rf, ensure_ascii=False)
 
-    if webhook_url:
+    in_gha = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+    nextjs_base = (os.environ.get("NEXTJS_APP_URL") or "").strip().rstrip("/")
+    is_canonical_webhook = (
+        webhook_url.rstrip("/").endswith("/api/video/webhook")
+        or (bool(nextjs_base) and webhook_url.startswith(nextjs_base))
+    )
+    if webhook_url and not (in_gha and is_canonical_webhook):
         sec = (os.environ.get("VIDEO_WEBHOOK_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
         hdrs = {"Content-Type": "application/json"}
         if sec:
