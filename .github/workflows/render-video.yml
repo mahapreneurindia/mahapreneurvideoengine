@@ -249,7 +249,7 @@ jobs:
               "theme": resolved_theme,
               "pacing_preset": resolved_pacing,
           }
-          for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations", "thumbnail_url", "reel_cover_url", "stitched_video_url", "is_stitched_master", "chapter_count", "total_duration_sec", "stitched_cover_url"):
+          for k in ("study_pdf_url", "pptx_url", "carousel_urls", "gamma_id", "gamma_url", "gamma_credits_used", "variations", "thumbnail_url", "reel_cover_url", "stitched_video_url", "is_stitched_master", "chapter_count", "total_duration_sec", "stitched_cover_url", "clips", "mode"):
               if k in res and res[k] is not None:
                   body[k] = res[k]
 

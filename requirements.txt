@@ -9,3 +9,5 @@ uharfbuzz
 python-pptx
 playwright>=1.45.0
 faster-whisper>=1.0.3
+yt-dlp
+opencv-python-headless

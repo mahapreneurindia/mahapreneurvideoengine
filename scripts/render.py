@@ -1757,6 +1757,14 @@ def main() -> None:
         or ""
     ).strip().lower()
 
+    job_mode = str(pdata.get("mode") or payload.get("mode") or "").strip().lower()
+    if job_mode == "clipper":
+        from engine.clipper import run_clipper_job
+
+        clip_res = run_clipper_job(payload, work_dir=WORK_DIR)
+        print(f"[Clipper] Completed {len(clip_res.get('clips') or [])} clip(s).")
+        return
+
     if stitch_mode == "chapter_stitch":
         job_id = str(pdata.get("job_id") or pdata.get("jobId") or payload.get("job_id") or "default").strip()
         tenant_id = str(pdata.get("tenant_id") or pdata.get("tenantId") or payload.get("tenant_id") or "default").strip()
