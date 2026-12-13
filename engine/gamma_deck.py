@@ -86,8 +86,12 @@ def build_gamma_deck_input(
     elif video_title:
         blocks[0] = f"# {video_title}\n" + blocks[0]
 
-    lang_rule = ""
-    if language_code != "en":
+    if language_code == "en":
+        lang_rule = (
+            "CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
+            "and body text strictly in English (en). Do NOT write Marathi or Hindi text.\n\n"
+        )
+    else:
         lang_rule = (
             f"CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
             f"and body text strictly in {language} ({language_code}). "
@@ -436,13 +440,18 @@ def generate_gamma_deck_pngs(
             "strictly NO text, NO letters, NO words, NO numbers, NO signboards inside the image"
         ),
     }
+    lang_exclusion = (
+        "with zero Marathi or Hindi words."
+        if language_code == "en"
+        else "with zero English words."
+    )
     consistency_instructions = (
         f"VISUAL CONSISTENCY & NO-TEXT IMAGE RULE: Maintain one uniform background color palette and "
         f"typography style across EVERY slide in this deck—do NOT alternate between dark navy slides "
         f"and white slides. Never generate text, labels, or signboards inside AI illustrations. "
         f"Use clean native Gamma tables, donut/bar charts, big stat callouts, and 3-step cards for all "
         f"text and numbers. Write 100% of slide headings, chart labels, and body copy strictly in "
-        f"{language} ({language_code}) with zero English words."
+        f"{language} ({language_code}) {lang_exclusion}"
     )
 
     try:

@@ -3,18 +3,28 @@ import base64
 import os
 import re
 import subprocess
+import sys
 import wave
 
 import requests
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
+from tts_sarvam import normalize_text_for_tts, resolve_sarvam_language_and_voice
 
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 DEFAULT_SARVAM_SPEAKERS = {
     "en-IN": "shubh",
     "hi-IN": "ritu",
+    "mr-IN": "kavya",
 }
 DEFAULT_EDGE_VOICES = {
     "en-IN": "en-IN-PrabhatNeural",
     "hi-IN": "hi-IN-MadhurNeural",
+    "mr-IN": "mr-IN-AarohiNeural",
 }
 
 
@@ -157,9 +167,9 @@ def _synthesize_sarvam(
     if not api_key:
         return False
 
-    lang = language if language in ("en-IN", "hi-IN") else "en-IN"
-    speaker = (voice_id or "").strip() or DEFAULT_SARVAM_SPEAKERS.get(lang, "shubh")
-    chunks = _split_sentences(text, max_chars=450)
+    lang, speaker, _ = resolve_sarvam_language_and_voice(language=language, speaker=voice_id)
+    norm_text = normalize_text_for_tts(text, language=lang)
+    chunks = _split_sentences(norm_text, max_chars=400)
     if not chunks:
         return False
 
@@ -172,7 +182,7 @@ def _synthesize_sarvam(
             "inputs": [chunk],
             "target_language_code": lang,
             "speaker": speaker,
-            "pace": 1.0,
+            "pace": 0.96,
             "speech_sample_rate": 22050,
             "enable_preprocessing": True,
             "model": "bulbul:v3",
@@ -213,8 +223,8 @@ def _synthesize_edge_tts(
         print("edge-tts package is not installed.")
         return False
 
-    lang = language if language in ("en-IN", "hi-IN") else "en-IN"
-    voice = (voice_id or "").strip() or DEFAULT_EDGE_VOICES.get(lang, "en-IN-PrabhatNeural")
+    lang, _, default_edge = resolve_sarvam_language_and_voice(language=language, speaker=None)
+    voice = (voice_id or "").strip() or default_edge
     mp3_path = f"{output_path}.edge.mp3"
 
     try:

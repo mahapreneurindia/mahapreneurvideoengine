@@ -79,6 +79,7 @@ def _build_lesson_audio(
             "-f", "concat",
             "-safe", "0",
             "-i", list_file,
+            "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
             "-ar", "22050",
             "-ac", "1",
             "-c:a", "pcm_s16le",

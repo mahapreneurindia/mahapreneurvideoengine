@@ -59,11 +59,19 @@ jobs:
 
       - name: Install System Dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig libraqm0 libharfbuzz0b
-          sudo apt-get install -y -qq --no-install-recommends fonts-noto-devanagari || true
+          export DEBIAN_FRONTEND=noninteractive
+          for attempt in 1 2 3; do
+            echo "apt-get attempt $attempt/3..."
+            if sudo apt-get update -qq && \
+               sudo apt-get install -y -qq --fix-missing --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig libraqm0 libharfbuzz0b && \
+               (sudo apt-get install -y -qq --fix-missing --no-install-recommends fonts-noto-devanagari || true); then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep 5
+          done
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+            sudo apt-get install -y -qq --fix-missing --no-install-recommends ffmpeg
           fi
           sudo fc-cache -f
 
@@ -268,17 +276,18 @@ jobs:
 
           SECRET=$(printf '%s' "${VIDEO_WEBHOOK_SECRET:-$WEBHOOK_SECRET}" | tr -d '\r\n' | xargs)
           echo "Posting webhook to: $WEBHOOK_URL"
-          HTTP_CODE=$(curl -sS --max-time 30 --retry 2 --retry-delay 3 --retry-all-errors \
-            -o /tmp/video-job/webhook_response.txt -w "%{http_code}" \
+          rm -f /tmp/webhook_resp.txt
+          HTTP_CODE=$(curl -sS --max-time 30 --retry 3 --retry-delay 3 --retry-all-errors \
+            -o /tmp/webhook_resp.txt -w "%{http_code}" \
             -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "x-webhook-secret: $SECRET" \
             -H "Authorization: Bearer $SECRET" \
-            -d "$WEBHOOK_BODY")
+            -d "$WEBHOOK_BODY" || true)
 
           echo "Webhook HTTP status: $HTTP_CODE"
           echo "Webhook response body:"
-          cat /tmp/video-job/webhook_response.txt || true
+          cat /tmp/webhook_resp.txt 2>/dev/null || true
           echo ""
 
           if [ -z "$HTTP_CODE" ] || [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then

@@ -19,6 +19,28 @@ DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
 MAX_SARVAM_CHUNK_CHARS = 400
 DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "abhilash", "expert": "anushka"}
 
+_LANG_TTS_PROFILES: dict[str, tuple[str, str, str]] = {
+    "en": ("en-IN", "shubh", "en-IN-PrabhatNeural"),
+    "hi": ("hi-IN", "ritu", "hi-IN-MadhurNeural"),
+    "mr": ("mr-IN", "kavya", "mr-IN-AarohiNeural"),
+}
+
+
+def resolve_sarvam_language_and_voice(
+    language: str | None = None,
+    speaker: str | None = None,
+) -> tuple[str, str, str]:
+    """Map EN/HI/MR or BCP-47 tag to (target_language_code, default_speaker, edge_voice)."""
+    low = (language or "mr-IN").strip().lower()
+    if low in ("en", "en-in", "english"):
+        code, def_sp, edge_v = _LANG_TTS_PROFILES["en"]
+    elif low in ("hi", "hi-in", "hindi"):
+        code, def_sp, edge_v = _LANG_TTS_PROFILES["hi"]
+    else:
+        code, def_sp, edge_v = _LANG_TTS_PROFILES["mr"]
+    sp = (speaker or "").strip() or def_sp
+    return code, sp, edge_v
+
 
 def resolve_scene_speaker(
     scene_speaker: str | None = None,
@@ -140,17 +162,30 @@ def normalize_text_for_tts(
     lang_cfg = pdict.get(lang) if isinstance(pdict.get(lang), dict) else {}
 
     out = text
-    # 1. Symbols & units (%, ₹, Rs., /)
+    # 1. Symbols & units (strictly before digits for Rs./₹ so 'understanding'/'first'/'numbers' are never corrupted)
     if lang == "mr":
         out = re.sub(r"\s*%", " टक्के", out)
-        out = re.sub(r"(?:₹|Rs\.?)\s*", "रुपये ", out, flags=re.IGNORECASE)
+        out = re.sub(r"(?i)\bRs\.?\s*(?=\d)", "रुपये ", out)
+        out = re.sub(r"₹\s*(?=\d)", "रुपये ", out)
         out = re.sub(r"(?<=[^\W\d_])\s*/\s*(?=[^\W\d_])", " किंवा ", out)
     elif lang == "hi":
         out = re.sub(r"\s*%", " प्रतिशत", out)
-        out = re.sub(r"(?:₹|Rs\.?)\s*", "रुपये ", out, flags=re.IGNORECASE)
+        out = re.sub(r"(?i)\bRs\.?\s*(?=\d)", "रुपये ", out)
+        out = re.sub(r"₹\s*(?=\d)", "रुपये ", out)
         out = re.sub(r"(?<=[^\W\d_])\s*/\s*(?=[^\W\d_])", " या ", out)
     else:
-        out = re.sub(r"(?:₹|Rs\.?)\s*", "Rupees ", out, flags=re.IGNORECASE)
+        out = re.sub(r"(?i)\bRs\.?\s*(?=\d)", "Rupees ", out)
+        out = re.sub(r"₹\s*(?=\d)", "Rupees ", out)
+        out = re.sub(r"(\d+(?:\.\d+)?)\s*kcal\b", r"\1 kilocalories", out, flags=re.IGNORECASE)
+        out = re.sub(r"\bkcal\b", "kilocalories", out, flags=re.IGNORECASE)
+        out = re.sub(r"(\d+(?:\.\d+)?)\s*mg\b", r"\1 milligrams", out, flags=re.IGNORECASE)
+        out = re.sub(r"(\d+(?:\.\d+)?)\s*kg\b", r"\1 kilograms", out, flags=re.IGNORECASE)
+        out = re.sub(r"(\d+(?:\.\d+)?)\s*g\b", r"\1 grams", out, flags=re.IGNORECASE)
+        out = re.sub(r"(\d+(?:\.\d+)?)\s*°\s*C\b", r"\1 degrees Celsius", out, flags=re.IGNORECASE)
+        out = re.sub(r"\s*%", " percent", out)
+        out = re.sub(r"\bpH\b", "P H", out)
+        out = re.sub(r"\bSOP\b", "S O P", out)
+        out = re.sub(r"\bFSSAI\b", "F S S A I", out)
 
     # 2. Per-tenant custom overrides take highest precedence over default dictionary
     if isinstance(custom_overrides, dict) and custom_overrides:
@@ -349,7 +384,7 @@ def _request_sarvam_chunks(
             "target_language_code": lang_code,
             "speaker": speaker,
             "pitch": 0,
-            "pace": 1.0,
+            "pace": 0.96,
             "loudness": 1.5,
             "speech_sample_rate": 22050,
             "enable_preprocessing": True,
@@ -410,8 +445,12 @@ def synthesize_marathi_tts(
     """Generate Marathi WAV audio via Sarvam AI (bulbul:v4-flash / bulbul:v3), falling back to edge-tts then silence."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
+    target_lang, lang_default_speaker, edge_fallback_voice = resolve_sarvam_language_and_voice(
+        language=lang_code,
+        speaker=speaker,
+    )
     cleaned_input = sanitize_tts_text(text or "")
-    cleaned_input = normalize_text_for_tts(cleaned_input, language=lang_code, custom_overrides=pronunciation_overrides)
+    cleaned_input = normalize_text_for_tts(cleaned_input, language=target_lang, custom_overrides=pronunciation_overrides)
     if not cleaned_input:
         print(f"WARNING: Empty narration for {label}; using 3s fallback silence.")
         return _create_silence_wav(output_path, seconds=3)
@@ -419,28 +458,28 @@ def synthesize_marathi_tts(
 
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
     effective_speaker = (
-        resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config)
+        resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config, default_speaker=lang_default_speaker)
         if (ugc_config is not None or str(speaker_slot).lower() == "secondary")
-        else speaker
+        else lang_default_speaker
     )
     model, resolved_speaker = resolve_tts_model_and_speaker(tts_model=tts_model, speaker=effective_speaker)
 
     if key:
         chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)
 
-        if _request_sarvam_chunks(chunks, output_path, key, lang_code, resolved_speaker, model, label):
+        if _request_sarvam_chunks(chunks, output_path, key, target_lang, resolved_speaker, model, label):
             return output_path
 
         # Graceful fallback to bulbul:v3 with classic speaker if v4-flash failed
         if model != DEFAULT_SARVAM_MODEL:
             fb_speaker = resolved_speaker if resolved_speaker.lower() in CLASSIC_V3_SPEAKERS else "shubh"
             print(f"Falling back from {model} to {DEFAULT_SARVAM_MODEL} (speaker={fb_speaker}) for {label}...")
-            if _request_sarvam_chunks(chunks, output_path, key, lang_code, fb_speaker, DEFAULT_SARVAM_MODEL, label):
+            if _request_sarvam_chunks(chunks, output_path, key, target_lang, fb_speaker, DEFAULT_SARVAM_MODEL, label):
                 return output_path
     else:
         print(f"WARNING: SARVAM_API_KEY is missing for {label}; trying edge-tts fallback.")
 
-    if _synthesize_edge_tts(text.strip(), output_path):
+    if _synthesize_edge_tts(text.strip(), output_path, voice=edge_fallback_voice):
         return output_path
 
     print(f"WARNING: All TTS providers failed for {label}; using 3s fallback silence.")

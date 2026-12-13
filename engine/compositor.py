@@ -615,6 +615,7 @@ def render_ugc_clone_video(
                 keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
                 duration_hint=dur,
                 caption_style=caption_style,
+                language=language or "mr-IN",
             )
             offset_ms = int(round(scene_start_sec * 1000.0))
             global_caption_phrases: list[dict[str, Any]] = []
@@ -1084,6 +1085,7 @@ def render_ugc_clone_video(
                 keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
                 duration_hint=dur,
                 caption_style=caption_style,
+                language=language or "mr-IN",
             )
             offset_ms = int(round(scene_start_sec * 1000.0))
             global_caption_phrases: list[dict[str, Any]] = []
@@ -1493,6 +1495,7 @@ def render_2d_animation_video(
                 keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
                 duration_hint=dur,
                 caption_style=caption_style,
+                language=language or "mr-IN",
             )
             offset_ms = int(round(scene_start_sec * 1000.0))
             global_caption_phrases: list[dict[str, Any]] = []
@@ -1604,6 +1607,7 @@ def render_2d_animation_video(
                         seamless_loop=seamless_loop,
                         platform_target=active_platform,
                         custom_image_path=item.get("skia_img"),
+                        language=language or "mr-IN",
                     )
                     pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
                     pw_count += 1
@@ -1638,6 +1642,7 @@ def render_2d_animation_video(
                     height=canvas_h,
                     duration=outro_dur,
                     brand_kit=brand_kit,
+                    language=language or "mr-IN",
                 )
                 pw_session.render_scene_mp4(outro_html, duration=outro_dur, out_mp4=outro_mp4, fps=30)
                 scene_mp4s.append(outro_mp4)

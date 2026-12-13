@@ -237,6 +237,7 @@ def align_scene_words(
     keyterms: list[str] | None = None,
     duration_hint: float | None = None,
     caption_style: str = "lower_third",
+    language: str = "mr",
 ) -> list[dict[str, Any]]:
     """Return timed 3-5 word caption phrases via Sarvam saaras:v4 (or proportional fallback)."""
     dur = float(duration_hint) if duration_hint and duration_hint > 0 else _get_audio_duration(audio_path)
@@ -294,7 +295,7 @@ def align_scene_words(
             print(f"Sarvam saaras:v4 STT fallback ({exc})")
 
     if audio_path and os.path.isfile(audio_path):
-        aligned = align_words_to_audio(audio_path, script_text)
+        aligned = align_words_to_audio(audio_path, script_text, language=language)
         if aligned:
             sec_words = [
                 {"text": w["word"], "start": round(w["start_ms"] / 1000.0, 3), "end": round(w["end_ms"] / 1000.0, 3)}

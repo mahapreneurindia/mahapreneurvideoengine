@@ -231,12 +231,14 @@ def _synthesize_ugc_tts(
         create_silence_wav(out_wav, 3.0)
         return out_wav, get_audio_duration(out_wav)
 
-    lang = language or "en-IN"
-    chosen_speaker = (speaker or "").strip() or SARVAM_DEFAULT_SPEAKERS.get(lang, "shubh")
+    from tts_sarvam import normalize_text_for_tts, resolve_sarvam_language_and_voice
+
+    lang, chosen_speaker, _ = resolve_sarvam_language_and_voice(language=language or "en-IN", speaker=speaker)
+    cleaned = normalize_text_for_tts(cleaned, language=lang)
     ok = False
 
     if sarvam_api_key:
-        chunks = _split_sentences(cleaned, max_chars=450)
+        chunks = _split_sentences(cleaned, max_chars=400)
         headers = {"api-subscription-key": sarvam_api_key, "Content-Type": "application/json"}
         parts: list[str] = []
         all_ok = True

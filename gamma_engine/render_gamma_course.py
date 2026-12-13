@@ -28,6 +28,16 @@ def _natural_sort_key(path: str) -> list:
     return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", base)]
 
 
+def _resolve_gamma_and_tts_lang(raw_lang: str) -> tuple[str, str, str]:
+    """Map EN/HI/MR or BCP-47 tags into (gamma_lang_code, language_label, sarvam_lang_code)."""
+    low = (raw_lang or "en-IN").strip().lower()
+    if low in ("mr", "mr-in", "marathi"):
+        return "mr", "Marathi", "mr-IN"
+    if low in ("hi", "hi-in", "hindi"):
+        return "hi", "Hindi", "hi-IN"
+    return "en", "English", "en-IN"
+
+
 def _gamma_headers(api_key: str) -> dict[str, str]:
     return {
         "X-API-KEY": api_key,
@@ -175,7 +185,7 @@ def _compile_stillimage_mp4(
             "-loop", "1", "-t", f"{durations[0]:.3f}", "-i", png_paths[0],
             "-i", wav_paths[0],
             "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p",
-            "-af", "aresample=44100,loudnorm",
+            "-af", "aresample=44100,loudnorm=I=-16:TP=-1.5:LRA=11",
             "-c:v", "libx264",
             "-tune", "stillimage",
             "-preset", "medium",
@@ -222,7 +232,7 @@ def _compile_stillimage_mp4(
     audio_inputs = "".join(f"[{n + i}:a]aresample=44100[a{i}];" for i in range(n))
     audio_concat = "".join(f"[a{i}]" for i in range(n))
     filter_parts.append(
-        f"{audio_inputs}{audio_concat}concat=n={n}:v=0:a=1,loudnorm[aout]"
+        f"{audio_inputs}{audio_concat}concat=n={n}:v=0:a=1,loudnorm=I=-16:TP=-1.5:LRA=11[aout]"
     )
 
     cmd.extend(
@@ -319,7 +329,11 @@ def main() -> None:
 
     title = str(data.get("title") or "Course Presentation").strip()
     theme_id = str(data.get("theme_id") or "").strip()
-    language = str(data.get("language") or "en-IN").strip()
+    raw_language = str(data.get("language") or "en-IN").strip()
+    gamma_lang, lang_label, language = _resolve_gamma_and_tts_lang(raw_language)
+    lang_rule = (
+        f"Write 100% of slide headings, bullets, examples, and labels strictly in {lang_label} ({gamma_lang})."
+    )
     speaker = data.get("speaker")
     image_source = str(data.get("image_source") or "aiGenerated").strip()
     export_study_pdf = bool(data.get("export_study_pdf", True))
@@ -362,7 +376,9 @@ def main() -> None:
             "cardSplit": "inputTextBreaks",
             "format": "social",
             "cardOptions": {"dimensions": dimensions},
+            "textOptions": {"language": gamma_lang},
             "imageOptions": {"source": image_source},
+            "additionalInstructions": lang_rule,
             "exportAs": "png",
         }
         if theme_id:
@@ -390,7 +406,9 @@ def main() -> None:
             "cardSplit": "inputTextBreaks",
             "format": "presentation",
             "cardOptions": {"dimensions": "16x9"},
+            "textOptions": {"language": gamma_lang},
             "imageOptions": {"source": image_source},
+            "additionalInstructions": lang_rule,
             "exportAs": "png",
         }
         if theme_id:

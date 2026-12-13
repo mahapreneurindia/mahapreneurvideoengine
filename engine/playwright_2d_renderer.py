@@ -502,15 +502,19 @@ def build_outro_html(
     height: int,
     duration: float = 2.2,
     brand_kit: dict[str, Any] | None = None,
+    language: str = "mr-IN",
 ) -> str:
     """Build 2.2-second animated Branded Outro Card HTML displaying logo, brand_name, handle, and outro_tagline."""
     bk = brand_kit if isinstance(brand_kit, dict) else {}
+    lang_short = (language or "mr").split("-")[0].strip().lower() or "mr"
+    _loc = transliterate_marathi_text if lang_short == "mr" else (lambda s: s)
     brand_primary = _rgb_to_hex(bk.get("primary_color") or bk.get("primary_hex") or theme.get("bg_top"), "#0F172A")
     brand_accent = _rgb_to_hex(bk.get("accent_color") or bk.get("accent_hex") or theme.get("accent"), "#F59E0B")
     bg_bottom = _rgb_to_hex(theme.get("bg_bottom"), "#071428")
-    brand_name = transliterate_marathi_text(str(bk.get("brand_name") or theme.get("header_pill") or "महाप्रेन्युअर").strip())
+    brand_name = _loc(str(bk.get("brand_name") or theme.get("header_pill") or "Mahapreneur").strip())
     handle = str(bk.get("handle") or bk.get("social_handle") or "").strip()
-    tagline = transliterate_marathi_text(str(bk.get("outro_tagline") or bk.get("cta_text") or "दररोज अशाच माहितीसाठी फॉलो करा!").strip())
+    default_tag = "Follow for more insights!" if lang_short == "en" else "दररोज अशाच माहितीसाठी फॉलो करा!"
+    tagline = _loc(str(bk.get("outro_tagline") or bk.get("cta_text") or default_tag).strip())
     logo_path = str(bk.get("logo_path") or "").strip()
     font_css = _font_face_css()
 
@@ -522,7 +526,7 @@ def build_outro_html(
 
     handle_html = f'<div class="outro-handle" id="outro-handle">{html.escape(handle)}</div>' if handle else ""
     return f"""<!DOCTYPE html>
-<html lang="mr">
+<html lang="{lang_short}">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -713,6 +717,7 @@ def build_scene_html(
     seamless_loop: bool = False,
     platform_target: str = "universal",
     custom_image_path: str | None = None,
+    language: str = "mr-IN",
 ) -> str:
     """Build self-contained HTML5+CSS3+SVG motion-graphics document for one 2D scene."""
     is_portrait = height > width
@@ -730,12 +735,14 @@ def build_scene_html(
     choreo_mode = CHOREOGRAPHY_MODES[(scene_index + preset_offset) % len(CHOREOGRAPHY_MODES)]
     preset_css, preset_bg_extra = _preset_css_block(active_preset, brand_primary, bg_bottom, accent, card_bg)
 
-    title_txt = transliterate_marathi_text(
-        str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"प्रकरण {scene_index + 1}").strip()
+    lang_short = (language or "mr").split("-")[0].strip().lower() or "mr"
+    _loc = transliterate_marathi_text if lang_short == "mr" else (lambda s: s)
+    title_txt = _loc(
+        str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"Section {scene_index + 1}").strip()
     )
-    stat_txt = transliterate_marathi_text(str(shot.get("highlight_stat") or shot.get("stat") or "").strip())
-    header_txt = transliterate_marathi_text(
-        str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "माहिती अपडेट").strip()
+    stat_txt = _loc(str(shot.get("highlight_stat") or shot.get("stat") or "").strip())
+    header_txt = _loc(
+        str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "Key Insights").strip()
     )
 
     raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
@@ -746,7 +753,7 @@ def build_scene_html(
             for s in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"]))
             if s.strip()
         ][:4]
-    bullets = [transliterate_marathi_text(str(b).strip()) for b in raw_bullets if str(b).strip()][:4]
+    bullets = [_loc(str(b).strip()) for b in raw_bullets if str(b).strip()][:4]
 
     if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
         base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
@@ -818,10 +825,10 @@ def build_scene_html(
         if isinstance(p, dict):
             np = dict(p)
             if np.get("text"):
-                np["text"] = transliterate_marathi_text(str(np["text"]))
+                np["text"] = _loc(str(np["text"]))
             if isinstance(np.get("words"), list):
                 np["words"] = [
-                    {**w, "text": transliterate_marathi_text(str(w.get("text") or ""))}
+                    {**w, "text": _loc(str(w.get("text") or ""))}
                     if isinstance(w, dict)
                     else w
                     for w in np["words"]
@@ -829,7 +836,7 @@ def build_scene_html(
             trans_phrases.append(np)
 
     phrases_json = json.dumps(trans_phrases, ensure_ascii=False)
-    fallback_cap_json = json.dumps(transliterate_marathi_text(str(shot.get("narration") or "").strip()), ensure_ascii=False)
+    fallback_cap_json = json.dumps(_loc(str(shot.get("narration") or "").strip()), ensure_ascii=False)
     font_css = _font_face_css()
 
     active_platform = resolve_platform_target(platform_target)
@@ -869,7 +876,7 @@ def build_scene_html(
         """
 
     return f"""<!DOCTYPE html>
-<html lang="mr">
+<html lang="{lang_short}">
 <head>
 <meta charset="utf-8" />
 <style>

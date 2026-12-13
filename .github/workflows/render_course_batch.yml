@@ -34,6 +34,10 @@ on:
         default: 'auto'
         type: string
 
+concurrency:
+  group: course-batch-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   render-course-batch:
     runs-on: ubuntu-24.04
@@ -50,11 +54,19 @@ jobs:
 
       - name: Install System Dependencies & Fonts
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig fonts-inter libraqm0 libharfbuzz0b
-          sudo apt-get install -y -qq --no-install-recommends fonts-noto-devanagari || true
+          export DEBIAN_FRONTEND=noninteractive
+          for attempt in 1 2 3; do
+            echo "apt-get attempt $attempt/3..."
+            if sudo apt-get update -qq && \
+               sudo apt-get install -y -qq --fix-missing --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig fonts-inter libraqm0 libharfbuzz0b && \
+               (sudo apt-get install -y -qq --fix-missing --no-install-recommends fonts-noto-devanagari || true); then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep 5
+          done
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+            sudo apt-get install -y -qq --fix-missing --no-install-recommends ffmpeg
           fi
           sudo fc-cache -f
 
