@@ -85,6 +85,8 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
         "timeline_steps": "timeline_steps",
         "process_timeline": "timeline_steps",
         "milestone_flow": "timeline_steps",
+        "domicile_local": "domicile_maharashtra",
+        "domicile_maharashtra": "domicile_maharashtra",
     }
     if explicit in explicit_map:
         return explicit_map[explicit]
@@ -370,7 +372,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           </g>
         </svg>"""
 
-    if svg_type == "domicile_maharashtra":
+    if svg_type in ("domicile_local", "domicile_maharashtra"):
         return f"""
         <svg viewBox="0 0 420 260" class="hero-svg" data-kind="domicile_maharashtra">
           <ellipse cx="210" cy="212" rx="88" ry="18" fill="rgba(255,255,255,0.07)"/>
