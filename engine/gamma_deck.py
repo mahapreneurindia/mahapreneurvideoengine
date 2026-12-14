@@ -436,8 +436,8 @@ def generate_gamma_deck_pngs(
     image_options = {
         "source": "aiGenerated",
         "style": (
-            "clean minimalist 2D flat vector editorial illustration, modern corporate palette, "
-            "strictly NO text, NO letters, NO words, NO numbers, NO signboards inside the image"
+            "clean, minimalist editorial illustrations or photography with NO embedded text or gibberish "
+            "labels inside images; keep all data in clean tables/cards instead of tiny narrow chevron bars"
         ),
     }
     lang_exclusion = (
@@ -450,7 +450,7 @@ def generate_gamma_deck_pngs(
         f"typography style across EVERY slide in this deck—do NOT alternate between dark navy slides "
         f"and white slides. Never generate text, labels, or signboards inside AI illustrations. "
         f"Use clean native Gamma tables, donut/bar charts, big stat callouts, and 3-step cards for all "
-        f"text and numbers. Write 100% of slide headings, chart labels, and body copy strictly in "
+        f"text and numbers instead of tiny narrow chevron bars. Write 100% of slide headings, chart labels, and body copy strictly in "
         f"{language} ({language_code}) {lang_exclusion}"
     )
 

@@ -16,7 +16,7 @@ DEFAULT_SARVAM_MODEL = "bulbul:v3"
 V4_SARVAM_MODEL = "bulbul:v4-flash"
 CLASSIC_V3_SPEAKERS = {"shubh", "priya", "kavya", "meera", "pavithra", "maitreyi", "arvind", "amol", "amartya", "diya", "neel", "misha", "vian", "arjun", "maya", "anushka", "abhilash", "manisha", "vidya", "arya", "karun", "hitesh"}
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
-MAX_SARVAM_CHUNK_CHARS = 400
+MAX_SARVAM_CHUNK_CHARS = 450
 DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "abhilash", "expert": "anushka"}
 
 _LANG_TTS_PROFILES: dict[str, tuple[str, str, str]] = {
@@ -238,6 +238,7 @@ def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> lis
             buf = sent
     if buf:
         chunks.append(buf)
+    assert " ".join(chunks) == cleaned, f"TTS chunking mismatch: {len(' '.join(chunks))} != {len(cleaned)}"
     return chunks
 
 
@@ -413,17 +414,38 @@ def _request_sarvam_chunks(
 
     if chunk_paths:
         if len(chunk_paths) > 1:
-            list_file = f"{output_path}.parts.txt"
-            with open(list_file, "w", encoding="utf-8") as lf:
-                for cp in chunk_paths:
-                    lf.write(f"file '{os.path.abspath(cp)}'\n")
-            subprocess.run(
-                [
-                    "ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file,
-                    "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path,
-                ],
-                check=True,
-            )
+            # Apply smooth 0.03s acrossfade between chunks for natural cadence
+            if len(chunk_paths) <= 12:
+                try:
+                    af_cmd = ["ffmpeg", "-y"]
+                    for cp in chunk_paths:
+                        af_cmd.extend(["-i", cp])
+                    filters = [f"[{i}:a]aresample=22050[a{i}]" for i in range(len(chunk_paths))]
+                    prev = "a0"
+                    for i in range(1, len(chunk_paths)):
+                        out_lbl = "aout" if i == len(chunk_paths) - 1 else f"ax{i}"
+                        filters.append(f"[{prev}][a{i}]acrossfade=d=0.03:c1=tri:c2=tri[{out_lbl}]")
+                        prev = out_lbl
+                    af_cmd.extend(["-filter_complex", ";".join(filters), "-map", f"[{prev}]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", output_path])
+                    subprocess.run(af_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception:
+                    list_file = f"{output_path}.parts.txt"
+                    with open(list_file, "w", encoding="utf-8") as lf:
+                        for cp in chunk_paths:
+                            lf.write(f"file '{os.path.abspath(cp)}'\n")
+                    subprocess.run(
+                        ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path],
+                        check=True,
+                    )
+            else:
+                list_file = f"{output_path}.parts.txt"
+                with open(list_file, "w", encoding="utf-8") as lf:
+                    for cp in chunk_paths:
+                        lf.write(f"file '{os.path.abspath(cp)}'\n")
+                subprocess.run(
+                    ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path],
+                    check=True,
+                )
         dur = _probe_wav_duration(output_path)
         print(f"Generated Sarvam TTS for {label} ({model}/{speaker}, chunks={len(chunk_paths)}, dur={dur:.2f}s) -> {output_path}")
         return True
