@@ -37,6 +37,19 @@ def _resolve_gamma_and_tts_lang(raw_lang: str) -> tuple[str, str, str]:
     return "en", "English", "en-IN"
 
 
+def _build_gamma_image_options(raw_source: str | None) -> dict:
+    """Build Gamma imageOptions from pexels | pictographic | aiGenerated (default pexels)."""
+    norm = (raw_source or "pexels").strip()
+    if norm == "aiGenerated":
+        return {
+            "source": "aiGenerated",
+            "style": "clean minimalist editorial illustration, strictly NO embedded text, NO words, NO labels, NO watermarks",
+        }
+    if norm == "pictographic":
+        return {"source": "pictographic"}
+    return {"source": "pexels"}
+
+
 def _gamma_headers(api_key: str) -> dict[str, str]:
     return {
         "X-API-KEY": api_key,
@@ -378,7 +391,8 @@ def main() -> None:
         f"inside images; keep all data in clean tables/cards instead of tiny narrow chevron bars."
     )
     speaker = data.get("speaker")
-    image_source = str(data.get("image_source") or "aiGenerated").strip()
+    image_source = str(data.get("imageSource") or data.get("image_source") or "pexels").strip()
+    gamma_image_options = _build_gamma_image_options(image_source)
     export_study_pdf = bool(data.get("export_study_pdf", True))
     export_pptx = bool(data.get("export_pptx", False))
     sarvam_api_key = os.environ.get("SARVAM_API_KEY", "").strip()
@@ -420,10 +434,7 @@ def main() -> None:
             "format": "social",
             "cardOptions": {"dimensions": dimensions},
             "textOptions": {"language": gamma_lang},
-            "imageOptions": {
-                "source": image_source,
-                "style": "clean, minimalist editorial illustrations or photography with NO embedded text or gibberish labels inside images",
-            },
+            "imageOptions": gamma_image_options,
             "additionalInstructions": lang_rule,
             "exportAs": "png",
         }
@@ -453,10 +464,7 @@ def main() -> None:
             "format": "presentation",
             "cardOptions": {"dimensions": "16x9"},
             "textOptions": {"language": gamma_lang},
-            "imageOptions": {
-                "source": image_source,
-                "style": "clean, minimalist editorial illustrations or photography with NO embedded text or gibberish labels inside images",
-            },
+            "imageOptions": gamma_image_options,
             "additionalInstructions": lang_rule,
             "exportAs": "png",
         }

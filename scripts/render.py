@@ -2141,6 +2141,7 @@ def main() -> None:
             gamma_subject_config=gamma_opts["gamma_subject_config"],
             language=gamma_opts["language"],
             language_code=gamma_opts["language_code"],
+            image_source=gamma_opts["image_source"],
         )
         result_gamma = render_gamma_deck_video(
             png_cards=png_cards,

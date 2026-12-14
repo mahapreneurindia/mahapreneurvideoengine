@@ -231,7 +231,21 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
         "gamma_subject_config": subj_cfg,
         "language": lang_name,
         "language_code": lang_code,
+        "image_source": _pick("imageSource") or _pick("image_source") or "pexels",
     }
+
+
+def build_gamma_image_options(raw_source: str | None) -> dict[str, Any]:
+    """Build Gamma imageOptions from pexels | pictographic | aiGenerated (default pexels)."""
+    norm = (raw_source or "pexels").strip()
+    if norm == "aiGenerated":
+        return {
+            "source": "aiGenerated",
+            "style": "clean minimalist editorial illustration, strictly NO embedded text, NO words, NO labels, NO watermarks",
+        }
+    if norm == "pictographic":
+        return {"source": "pictographic"}
+    return {"source": "pexels"}
 
 
 def _gamma_request_with_backoff(
@@ -415,6 +429,7 @@ def generate_gamma_deck_pngs(
     gamma_subject_config: dict[str, Any] | None = None,
     language: str = "Marathi",
     language_code: str = "mr",
+    image_source: str = "pexels",
 ) -> list[str]:
     """Generate PNG slides via Gamma v1.0 (template-first or auto-theme, never both) or fallback."""
     width, height = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
@@ -433,12 +448,9 @@ def generate_gamma_deck_pngs(
     dims = "9x16" if aspect_ratio == "9:16" else "16x9"
     headers = {"X-API-KEY": gamma_api_key, "Content-Type": "application/json"}
     clean_tpl = extract_gamma_template_id(gamma_template_id)
-    image_options = {
-        "source": "aiGenerated",
-        "style": (
-            "clean, minimalist editorial illustrations or photography with NO embedded text or gibberish "
-            "labels inside images; keep all data in clean tables/cards instead of tiny narrow chevron bars"
-        ),
+    image_options = build_gamma_image_options(image_source)
+    template_image_options = {
+        "style": "clean minimalist editorial visual, strictly NO embedded text, NO labels, NO watermarks",
     }
     lang_exclusion = (
         "with zero Marathi or Hindi words."
@@ -506,7 +518,7 @@ def generate_gamma_deck_pngs(
                         json_body={
                             "gammaId": clean_tpl,
                             "prompt": f"{input_text}\n\n{consistency_instructions}",
-                            "imageOptions": image_options,
+                            "imageOptions": template_image_options,
                             "additionalInstructions": consistency_instructions,
                             "exportAs": "png",
                         },
