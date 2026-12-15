@@ -124,8 +124,10 @@ def get_sarvam_audio(
     ugc_config: dict | None = None,
     lang_code: str = "mr-IN",
     pronunciation_overrides: dict[str, str] | None = None,
+    tts_provider: str | None = None,
+    voice_gender: str | None = None,
 ) -> str:
-    """Generate voiceover audio via Sarvam AI TTS with edge-tts and silence fallback."""
+    """Generate voiceover audio via primary edge-tts or opt-in Sarvam AI TTS."""
     audio_path = os.path.join(WORK_DIR, f"audio_{index}.wav")
     return synthesize_marathi_tts(
         text=text,
@@ -138,6 +140,8 @@ def get_sarvam_audio(
         speaker_slot=speaker_slot,
         ugc_config=ugc_config,
         pronunciation_overrides=pronunciation_overrides,
+        tts_provider=tts_provider,
+        voice_gender=voice_gender,
     )
 
 
@@ -1894,6 +1898,12 @@ def main() -> None:
         work_dir=WORK_DIR,
         course_meta=course_meta,
     )
+    tts_provider = str(
+        script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or ""
+    ).strip().lower() or None
+    voice_gender = str(
+        script_data.get("voice_gender") or data.get("voice_gender") or payload.get("voice_gender") or ""
+    ).strip().lower() or None
     tts_model = str(
         script_data.get("tts_model") or data.get("tts_model") or payload.get("tts_model") or ""
     ).strip() or None
@@ -2036,6 +2046,8 @@ def main() -> None:
             ugc_config=ugc_config if render_style == "ugc_clone" else None,
             lang_code=job_language,
             pronunciation_overrides=pronunciation_overrides,
+            tts_provider=tts_provider,
+            voice_gender=voice_gender,
         )
         if pacing_preset == "zack_explainer":
             audio_file = tighten_wav_silence(audio_file)

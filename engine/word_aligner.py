@@ -242,7 +242,7 @@ def align_scene_words(
     """Return timed 3-5 word caption phrases via Sarvam saaras:v4 (or proportional fallback)."""
     dur = float(duration_hint) if duration_hint and duration_hint > 0 else _get_audio_duration(audio_path)
 
-    # Free, instant WordBoundary timestamps from edge-tts when available
+    # Free, instant WordBoundary timestamps from edge-tts when available (paid Sarvam saaras:v4 STT disabled)
     if audio_path:
         wb_path = f"{audio_path}.words.json"
         if os.path.isfile(wb_path):
@@ -253,66 +253,6 @@ def align_scene_words(
                     return _group_words_into_phrases(wb_words, words_per_phrase=5, caption_style=caption_style)
             except Exception:
                 pass
-
-    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
-    try:
-        from tts_sarvam import is_sarvam_quota_exhausted, mark_sarvam_quota_exhausted
-    except Exception:
-        is_sarvam_quota_exhausted = lambda: False
-        mark_sarvam_quota_exhausted = lambda _r="": None
-
-    if api_key and not is_sarvam_quota_exhausted() and audio_path and os.path.isfile(audio_path) and 0.1 < dur < 29.5:
-        terms = extract_keyterms(script_text, extra_terms=keyterms)
-        try:
-            headers = {"api-subscription-key": api_key}
-            data: list[tuple[str, str]] = [
-                ("model", "saaras:v4"),
-                ("mode", "codemix"),
-                ("timestamp_granularity", "word"),
-                ("with_timestamps", "true"),
-            ]
-            clean_terms = [str(k).strip() for k in terms[:50] if str(k).strip()]
-            if clean_terms:
-                data.append(("keyterms", json.dumps(clean_terms, ensure_ascii=False)))
-
-            mime = "audio/wav" if audio_path.lower().endswith(".wav") else "audio/mpeg"
-            with open(audio_path, "rb") as af:
-                resp = requests.post(
-                    SARVAM_STT_URL,
-                    headers=headers,
-                    data=data,
-                    files={"file": (os.path.basename(audio_path), af, mime)},
-                    timeout=20,
-                )
-            if resp.status_code == 200:
-                body = resp.json()
-                raw_words = body.get("words") or (body.get("timestamps") or {}).get("words") or []
-                parsed: list[dict[str, Any]] = []
-                if isinstance(raw_words, list) and raw_words:
-                    for rw in raw_words:
-                        if isinstance(rw, dict):
-                            txt = str(rw.get("text") or rw.get("word") or "").strip()
-                            st = rw.get("start") if rw.get("start") is not None else rw.get("start_time")
-                            en = rw.get("end") if rw.get("end") is not None else rw.get("end_time")
-                            if txt and st is not None and en is not None:
-                                parsed.append({"text": txt, "start": float(st), "end": float(en)})
-                elif isinstance(body.get("timestamps"), dict):
-                    ts = body["timestamps"]
-                    w_list = ts.get("words") or []
-                    s_list = ts.get("start_time_seconds") or []
-                    e_list = ts.get("end_time_seconds") or []
-                    for txt, st, en in zip(w_list, s_list, e_list):
-                        if str(txt).strip():
-                            parsed.append({"text": str(txt).strip(), "start": float(st), "end": float(en)})
-
-                if parsed:
-                    return _group_words_into_phrases(parsed, words_per_phrase=5, caption_style=caption_style)
-            elif resp.status_code == 402 or "insufficient_quota_error" in resp.text:
-                mark_sarvam_quota_exhausted(f"STT HTTP {resp.status_code}")
-            else:
-                print(f"Sarvam saaras:v4 STT fallback (HTTP {resp.status_code}): {resp.text[:160]}")
-        except Exception as exc:
-            print(f"Sarvam saaras:v4 STT fallback ({exc})")
 
     if audio_path and os.path.isfile(audio_path):
         aligned = align_words_to_audio(audio_path, script_text, language=language)
