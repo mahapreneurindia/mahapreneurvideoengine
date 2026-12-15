@@ -1,8 +1,8 @@
-name: Watch URLs (Scheduled Change Detection)
+name: Watch URLs (On-Demand Change Detection)
 
 on:
-  schedule:
-    - cron: '0 */6 * * *'
+  repository_dispatch:
+    types: [watch_urls]
   workflow_dispatch:
     inputs:
       monitor_id:

@@ -27,6 +27,7 @@ if SCRIPT_DIR not in sys.path:
 from engine.audio_master import master_audio_ebu_r128
 from engine.brand_kit import resolve_brand_kit
 from engine.compositor import (
+    burn_synthetic_media_badge,
     render_2d_animation_video,
     render_ugc_clone_video,
     splice_course_slates_onto_video,
@@ -1904,7 +1905,39 @@ def main() -> None:
     )
     hybrid_charts = detect_hybrid_chart_shots(chapters)
     tenant_id = str(payload.get("tenant_id") or payload.get("tenantId") or data.get("tenant_id") or "default").strip()
-    print(f"[Engine] Resolved render_style={render_style} theme={theme_name} pacing_preset={pacing_preset} chart_scenes={list(hybrid_charts.keys())}")
+    presenter_mode = str(
+        script_data.get("presenter_mode") or data.get("presenter_mode") or payload.get("presenter_mode") or ""
+    ).strip().lower()
+    explicit_synthetic = bool(
+        script_data.get("contains_synthetic_media")
+        or data.get("contains_synthetic_media")
+        or payload.get("contains_synthetic_media")
+    )
+    raw_style_hint = str(
+        (ugc_config.get("primary_avatar") or {}).get("style_hint")
+        or script_data.get("style_hint")
+        or ""
+    ).strip().lower()
+    raw_style_input = str(
+        script_data.get("render_style") or data.get("render_style") or payload.get("render_style") or ""
+    ).strip().lower()
+    is_cartoon_or_2d = (
+        render_style == "2d_animation"
+        or raw_style_input == "cartoon_ugc"
+        or raw_style_hint in ("3d_cartoon", "cartoon", "2d_vector")
+        or presenter_mode in ("2d_vector", "cartoon", "2d_cartoon", "3d_cartoon")
+    )
+    contains_synthetic_media = bool(
+        not is_cartoon_or_2d
+        and (presenter_mode == "ugc_clone" or render_style == "ugc_clone" or explicit_synthetic)
+    )
+    synthetic_media_label = str(
+        script_data.get("synthetic_media_label")
+        or data.get("synthetic_media_label")
+        or payload.get("synthetic_media_label")
+        or "AI-Generated Presenter"
+    ).strip() or "AI-Generated Presenter"
+    print(f"[Engine] Resolved render_style={render_style} theme={theme_name} pacing_preset={pacing_preset} synthetic_media={contains_synthetic_media} chart_scenes={list(hybrid_charts.keys())}")
     with open(os.path.join(WORK_DIR, "render_meta.json"), "w", encoding="utf-8") as mf:
         json.dump(
             {
@@ -1915,6 +1948,7 @@ def main() -> None:
                 "pacing_preset": pacing_preset,
                 "thumbnail_path": covers.get("thumbnail_path"),
                 "reel_cover_path": covers.get("reel_cover_path"),
+                "contains_synthetic_media": contains_synthetic_media,
             },
             mf,
         )
@@ -2077,28 +2111,36 @@ def main() -> None:
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
     def _finalize_with_course_slates(body_mp4_path: str) -> None:
-        if not course_meta:
-            return
-        slates = render_lesson_slates(
-            course_meta=course_meta,
-            theme=theme,
-            brand_kit=brand_kit,
-            width=canvas_w,
-            height=canvas_h,
-            work_dir=WORK_DIR,
-        )
-        if slates.get("intro_mp4") or slates.get("outro_mp4"):
-            body_tmp = os.path.join(WORK_DIR, "lesson_body_noslates.mp4")
-            os.replace(body_mp4_path, body_tmp)
-            splice_course_slates_onto_video(
-                body_mp4=body_tmp,
-                intro_mp4=slates.get("intro_mp4"),
-                outro_mp4=slates.get("outro_mp4"),
+        if course_meta:
+            slates = render_lesson_slates(
+                course_meta=course_meta,
+                theme=theme,
+                brand_kit=brand_kit,
                 width=canvas_w,
                 height=canvas_h,
-                out_mp4=body_mp4_path,
                 work_dir=WORK_DIR,
-                fade_sec=0.25,
+            )
+            if slates.get("intro_mp4") or slates.get("outro_mp4"):
+                body_tmp = os.path.join(WORK_DIR, "lesson_body_noslates.mp4")
+                os.replace(body_mp4_path, body_tmp)
+                splice_course_slates_onto_video(
+                    body_mp4=body_tmp,
+                    intro_mp4=slates.get("intro_mp4"),
+                    outro_mp4=slates.get("outro_mp4"),
+                    width=canvas_w,
+                    height=canvas_h,
+                    out_mp4=body_mp4_path,
+                    work_dir=WORK_DIR,
+                    fade_sec=0.25,
+                )
+        if contains_synthetic_media:
+            burn_synthetic_media_badge(
+                input_mp4=body_mp4_path,
+                output_mp4=body_mp4_path,
+                label=synthetic_media_label,
+                width=canvas_w,
+                height=canvas_h,
+                work_dir=WORK_DIR,
             )
 
     bgm_enabled = bool(data.get("bgm_enabled", True))
@@ -2255,6 +2297,7 @@ def main() -> None:
             or ""
         ).strip()
         used_pexels_ids: set[str] = set()
+        stock_attributions: list[dict] = []
         scene_mp4s: list[str] = []
         scene_durs: list[float] = []
         for idx, item in enumerate(timeline_items):
@@ -2273,6 +2316,7 @@ def main() -> None:
                 pixabay_api_key=pixabay_key,
                 pexels_api_key=pexels_key,
                 brand_kit=brand_kit,
+                attributions_out=stock_attributions,
             )
             overlaid_mp4 = os.path.join(WORK_DIR, f"scene_overlaid_{idx}.mp4")
             composite_scene_overlays(
@@ -2290,6 +2334,15 @@ def main() -> None:
             )
             scene_mp4s.append(overlaid_mp4)
             scene_durs.append(dur)
+
+        if stock_attributions:
+            meta_file = os.path.join(WORK_DIR, "render_meta.json")
+            try:
+                meta_d = json.load(open(meta_file, encoding="utf-8")) if os.path.isfile(meta_file) else {}
+                meta_d["stock_attributions"] = stock_attributions
+                json.dump(meta_d, open(meta_file, "w", encoding="utf-8"))
+            except Exception:
+                pass
 
         stitch_scenes_with_xfade(
             scene_mp4s=scene_mp4s,

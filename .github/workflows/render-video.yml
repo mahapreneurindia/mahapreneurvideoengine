@@ -272,6 +272,12 @@ jobs:
               if k in res and res[k] is not None:
                   body[k] = res[k]
 
+          if meta.get("contains_synthetic_media") or res.get("contains_synthetic_media"):
+              body["contains_synthetic_media"] = True
+          stock_attrs = meta.get("stock_attributions") or res.get("stock_attributions")
+          if isinstance(stock_attrs, list) and stock_attrs:
+              body["stock_attributions"] = stock_attrs
+
           srt_candidate = str(meta.get("srt_path") or (f"/tmp/video-job/{job_id}.srt" if job_id else "") or "/tmp/video-job/final.srt")
           if srt_candidate and os.path.isfile(srt_candidate):
               try:

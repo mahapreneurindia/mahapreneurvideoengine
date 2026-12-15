@@ -770,6 +770,101 @@ def render_ugc_clone_video(
     }
 
 
+def burn_synthetic_media_badge(
+    input_mp4: str,
+    output_mp4: str,
+    label: str = "AI-Generated Presenter",
+    width: int = 1080,
+    height: int = 1920,
+    work_dir: str = "/tmp/video-job",
+) -> str:
+    """Burn a high-contrast synthetic-media disclosure pill inside the platform safe zone."""
+    if not input_mp4 or not os.path.isfile(input_mp4):
+        return input_mp4
+    badge_text = (label or "AI-Generated Presenter").strip() or "AI-Generated Presenter"
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    font_size = 24 if height > width else 22
+    font = None
+    for fpath in (
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+    ):
+        if os.path.isfile(fpath):
+            try:
+                font = ImageFont.truetype(fpath, font_size)
+                break
+            except Exception:
+                pass
+    if font is None:
+        font = ImageFont.load_default()
+
+    dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    d_draw = ImageDraw.Draw(dummy)
+    bbox = d_draw.textbbox((0, 0), badge_text, font=font)
+    text_w = max(20, bbox[2] - bbox[0])
+    text_h = max(16, bbox[3] - bbox[1])
+
+    pad_x = 18
+    pad_y = 10
+    dot_r = 6
+    dot_gap = 12
+    pill_w = pad_x * 2 + dot_r * 2 + dot_gap + text_w
+    pill_h = pad_y * 2 + text_h + 4
+    pill_w += pill_w % 2
+    pill_h += pill_h % 2
+
+    img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle(
+        [(1, 1), (pill_w - 2, pill_h - 2)],
+        radius=pill_h // 2,
+        fill=(15, 23, 42, 228),
+        outline=(245, 158, 11, 240),
+        width=2,
+    )
+    dot_cx = pad_x + dot_r
+    dot_cy = pill_h // 2
+    draw.ellipse(
+        [(dot_cx - dot_r, dot_cy - dot_r), (dot_cx + dot_r, dot_cy + dot_r)],
+        fill=(245, 158, 11, 255),
+    )
+    text_x = dot_cx + dot_r + dot_gap
+    text_y = (pill_h - text_h) // 2 - bbox[1]
+    draw.text((text_x, text_y), badge_text, font=font, fill=(255, 255, 255, 255))
+
+    os.makedirs(work_dir, exist_ok=True)
+    badge_png = os.path.join(work_dir, "synthetic_media_badge.png")
+    img.save(badge_png, "PNG")
+
+    safe_x = 40
+    safe_y = 144 if height > width else 36
+    tmp_out = output_mp4 + ".badge_tmp.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-i", input_mp4,
+            "-i", badge_png,
+            "-filter_complex", f"[0:v][1:v]overlay=x={safe_x}:y={safe_y}:format=auto[vout]",
+            "-map", "[vout]",
+            "-map", "0:a?",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            "-movflags", "+faststart",
+            tmp_out,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    os.replace(tmp_out, output_mp4)
+    print(f"[Disclosure] Burned synthetic-media badge '{badge_text}' at ({safe_x}, {safe_y})")
+    return output_mp4
+
+
 def splice_course_slates_onto_video(
     body_mp4: str,
     intro_mp4: str | None,
@@ -1238,6 +1333,101 @@ def render_ugc_clone_video(
         "fallback_scenes": fallback_scenes,
         "total_duration": round(total_duration, 2),
     }
+
+
+def burn_synthetic_media_badge(
+    input_mp4: str,
+    output_mp4: str,
+    label: str = "AI-Generated Presenter",
+    width: int = 1080,
+    height: int = 1920,
+    work_dir: str = "/tmp/video-job",
+) -> str:
+    """Burn a high-contrast synthetic-media disclosure pill inside the platform safe zone."""
+    if not input_mp4 or not os.path.isfile(input_mp4):
+        return input_mp4
+    badge_text = (label or "AI-Generated Presenter").strip() or "AI-Generated Presenter"
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    font_size = 24 if height > width else 22
+    font = None
+    for fpath in (
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+    ):
+        if os.path.isfile(fpath):
+            try:
+                font = ImageFont.truetype(fpath, font_size)
+                break
+            except Exception:
+                pass
+    if font is None:
+        font = ImageFont.load_default()
+
+    dummy = Image.new("RGBA", (10, 10), (0, 0, 0, 0))
+    d_draw = ImageDraw.Draw(dummy)
+    bbox = d_draw.textbbox((0, 0), badge_text, font=font)
+    text_w = max(20, bbox[2] - bbox[0])
+    text_h = max(16, bbox[3] - bbox[1])
+
+    pad_x = 18
+    pad_y = 10
+    dot_r = 6
+    dot_gap = 12
+    pill_w = pad_x * 2 + dot_r * 2 + dot_gap + text_w
+    pill_h = pad_y * 2 + text_h + 4
+    pill_w += pill_w % 2
+    pill_h += pill_h % 2
+
+    img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle(
+        [(1, 1), (pill_w - 2, pill_h - 2)],
+        radius=pill_h // 2,
+        fill=(15, 23, 42, 228),
+        outline=(245, 158, 11, 240),
+        width=2,
+    )
+    dot_cx = pad_x + dot_r
+    dot_cy = pill_h // 2
+    draw.ellipse(
+        [(dot_cx - dot_r, dot_cy - dot_r), (dot_cx + dot_r, dot_cy + dot_r)],
+        fill=(245, 158, 11, 255),
+    )
+    text_x = dot_cx + dot_r + dot_gap
+    text_y = (pill_h - text_h) // 2 - bbox[1]
+    draw.text((text_x, text_y), badge_text, font=font, fill=(255, 255, 255, 255))
+
+    os.makedirs(work_dir, exist_ok=True)
+    badge_png = os.path.join(work_dir, "synthetic_media_badge.png")
+    img.save(badge_png, "PNG")
+
+    safe_x = 40
+    safe_y = 144 if height > width else 36
+    tmp_out = output_mp4 + ".badge_tmp.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-i", input_mp4,
+            "-i", badge_png,
+            "-filter_complex", f"[0:v][1:v]overlay=x={safe_x}:y={safe_y}:format=auto[vout]",
+            "-map", "[vout]",
+            "-map", "0:a?",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            "-movflags", "+faststart",
+            tmp_out,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    os.replace(tmp_out, output_mp4)
+    print(f"[Disclosure] Burned synthetic-media badge '{badge_text}' at ({safe_x}, {safe_y})")
+    return output_mp4
 
 
 def splice_course_slates_onto_video(

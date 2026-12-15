@@ -136,6 +136,23 @@ def _score_candidate(page: dict) -> tuple[bool, int, str | None]:
     if not img_url:
         return False, 0, None
 
+    ext = info.get("extmetadata") or {}
+    raw_lic = (
+        (ext.get("LicenseShortName") or {}).get("value")
+        or (ext.get("License") or {}).get("value")
+        or ""
+    )
+    import sys as _sys
+    import os as _os
+    _repo_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    if _repo_root not in _sys.path:
+        _sys.path.insert(0, _repo_root)
+    from engine.broll_providers import is_commercial_safe_license
+
+    allowed, _lic_label, _needs_attr = is_commercial_safe_license(raw_lic)
+    if not allowed:
+        return False, 0, None
+
     meta_text = _extract_metadata_text(page, info)
     if any(term in meta_text for term in EXCLUDED_TITLE_TERMS):
         return False, 0, None

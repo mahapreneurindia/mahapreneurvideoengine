@@ -245,6 +245,7 @@ def fetch_scene_broll(
     pixabay_api_key: str | None = None,
     pexels_api_key: str | None = None,
     brand_kit: dict | None = None,
+    attributions_out: list[dict] | None = None,
 ) -> str:
     """Fetch B-roll: Coverr -> Wikimedia Commons -> Openverse -> Unsplash -> Gemini Still -> Procedural."""
     out_mp4 = os.path.join(work_dir, f"broll_{index}.mp4")
@@ -282,7 +283,11 @@ def fetch_scene_broll(
             raw_path = os.path.join(work_dir, f"wikimedia_raw_{index}{ext}")
             if _download_stream(item["url"], raw_path):
                 used_ids.add(item["id"])
-                print(f"Scene {index}: Wikimedia {item['kind']} '{query}' (id={item['id']})")
+                if attributions_out is not None and item.get("needs_attribution") and item.get("attribution"):
+                    attr = item["attribution"]
+                    if not any(a.get("sourceUrl") == attr.get("sourceUrl") for a in attributions_out):
+                        attributions_out.append(attr)
+                print(f"Scene {index}: Wikimedia {item['kind']} '{query}' (id={item['id']}, license={item.get('license', '')})")
                 if item["kind"] == "video":
                     return _normalize_video_broll(raw_path, out_mp4, width, height, duration)
                 return _ken_burns_photo_broll(raw_path, out_mp4, width, height, duration)
@@ -297,7 +302,11 @@ def fetch_scene_broll(
             raw_img = os.path.join(work_dir, f"openverse_img_{index}.jpg")
             if _download_stream(item["url"], raw_img):
                 used_ids.add(item["id"])
-                print(f"Scene {index}: Openverse photo '{query}' (id={item['id']})")
+                if attributions_out is not None and item.get("needs_attribution") and item.get("attribution"):
+                    attr = item["attribution"]
+                    if not any(a.get("sourceUrl") == attr.get("sourceUrl") for a in attributions_out):
+                        attributions_out.append(attr)
+                print(f"Scene {index}: Openverse photo '{query}' (id={item['id']}, license={item.get('license', '')})")
                 return _ken_burns_photo_broll(raw_img, out_mp4, width, height, duration)
     except Exception as exc:
         print(f"WARNING: Openverse search failed for '{query}': {exc}")
