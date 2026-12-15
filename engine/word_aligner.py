@@ -241,9 +241,27 @@ def align_scene_words(
 ) -> list[dict[str, Any]]:
     """Return timed 3-5 word caption phrases via Sarvam saaras:v4 (or proportional fallback)."""
     dur = float(duration_hint) if duration_hint and duration_hint > 0 else _get_audio_duration(audio_path)
-    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
 
-    if api_key and audio_path and os.path.isfile(audio_path) and 0.1 < dur < 29.5:
+    # Free, instant WordBoundary timestamps from edge-tts when available
+    if audio_path:
+        wb_path = f"{audio_path}.words.json"
+        if os.path.isfile(wb_path):
+            try:
+                with open(wb_path, "r", encoding="utf-8") as wf:
+                    wb_words = json.load(wf)
+                if isinstance(wb_words, list) and wb_words:
+                    return _group_words_into_phrases(wb_words, words_per_phrase=5, caption_style=caption_style)
+            except Exception:
+                pass
+
+    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+    try:
+        from tts_sarvam import is_sarvam_quota_exhausted, mark_sarvam_quota_exhausted
+    except Exception:
+        is_sarvam_quota_exhausted = lambda: False
+        mark_sarvam_quota_exhausted = lambda _r="": None
+
+    if api_key and not is_sarvam_quota_exhausted() and audio_path and os.path.isfile(audio_path) and 0.1 < dur < 29.5:
         terms = extract_keyterms(script_text, extra_terms=keyterms)
         try:
             headers = {"api-subscription-key": api_key}
@@ -289,6 +307,8 @@ def align_scene_words(
 
                 if parsed:
                     return _group_words_into_phrases(parsed, words_per_phrase=5, caption_style=caption_style)
+            elif resp.status_code == 402 or "insufficient_quota_error" in resp.text:
+                mark_sarvam_quota_exhausted(f"STT HTTP {resp.status_code}")
             else:
                 print(f"Sarvam saaras:v4 STT fallback (HTTP {resp.status_code}): {resp.text[:160]}")
         except Exception as exc:

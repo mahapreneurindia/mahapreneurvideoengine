@@ -41,6 +41,26 @@ _LANG_TTS_PROFILES: dict[str, tuple[str, str, str]] = {
     "mr": ("mr-IN", "kavya", "mr-IN-AarohiNeural"),
 }
 
+sarvam_quota_exhausted: bool = False
+
+
+def is_sarvam_quota_exhausted() -> bool:
+    """Return True if any Sarvam TTS/STT call returned HTTP 402 in this job."""
+    return bool(sarvam_quota_exhausted)
+
+
+def mark_sarvam_quota_exhausted(reason: str = "") -> None:
+    """Trip the per-job Sarvam 402 circuit breaker once and record telemetry fallback."""
+    global sarvam_quota_exhausted
+    if not sarvam_quota_exhausted:
+        sarvam_quota_exhausted = True
+        print(f"[SarvamCircuitBreaker] HTTP 402 quota exhausted ({reason}); switching remaining TTS/STT to edge-tts.", flush=True)
+    try:
+        from engine.telemetry import add_fallback
+        add_fallback("sarvam_quota_exhausted_edge_tts_fallback")
+    except Exception:
+        pass
+
 
 def resolve_sarvam_language_and_voice(
     language: str | None = None,
@@ -318,19 +338,43 @@ def _synthesize_edge_tts(text: str, output_path: str, voice: str = DEFAULT_EDGE_
         return False
 
     mp3_path = f"{output_path}.edge.mp3"
+    words_json_path = f"{output_path}.words.json"
+    word_events: list[dict[str, Any]] = []
     try:
         async def _run() -> None:
             communicate = edge_tts.Communicate(text, voice)
-            await communicate.save(mp3_path)
+            with open(mp3_path, "wb") as mp3_fh:
+                async for chunk in communicate.stream():
+                    ctype = chunk.get("type")
+                    if ctype == "audio":
+                        mp3_fh.write(chunk["data"])
+                    elif ctype == "WordBoundary":
+                        st_s = float(chunk.get("offset") or 0) / 10_000_000.0
+                        dur_s = float(chunk.get("duration") or 0) / 10_000_000.0
+                        wtxt = str(chunk.get("text") or "").strip()
+                        if wtxt:
+                            word_events.append({
+                                "text": wtxt,
+                                "start": round(st_s, 3),
+                                "end": round(max(st_s + 0.04, st_s + dur_s), 3),
+                            })
 
         asyncio.run(_run())
         if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) > 0:
             subprocess.run(
                 ["ffmpeg", "-i", mp3_path, "-ar", "22050", "-ac", "1", "-y", output_path],
                 check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
             os.remove(mp3_path)
-            print(f"Generated edge-tts fallback audio ({voice}) -> {output_path}")
+            if word_events:
+                try:
+                    with open(words_json_path, "w", encoding="utf-8") as wf:
+                        json.dump(word_events, wf, ensure_ascii=False)
+                except Exception:
+                    pass
+            print(f"Generated edge-tts fallback audio ({voice}, words={len(word_events)}) -> {output_path}")
             return True
     except Exception as exc:
         print(f"edge-tts fallback failed: {exc}")
@@ -454,6 +498,8 @@ def _request_sarvam_chunks(
                     chunk_paths.append(chunk_path)
                     continue
                 print(f"Sarvam API 200 response missing 'audios': {response.text}")
+            elif response.status_code == 402 or "insufficient_quota_error" in response.text:
+                mark_sarvam_quota_exhausted(f"TTS HTTP {response.status_code}")
             else:
                 print(f"Sarvam API error ({response.status_code}) for {label}: {response.text}")
         except Exception as exc:
@@ -536,18 +582,20 @@ def synthesize_marathi_tts(
         tts_model=tts_model, speaker=effective_speaker, lang_code=target_lang
     )
 
-    if key:
+    if key and not is_sarvam_quota_exhausted():
         chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)
 
         if _request_sarvam_chunks(chunks, output_path, key, target_lang, resolved_speaker, model, label):
             return output_path
 
-        # Graceful fallback to bulbul:v3 with classic speaker if v4-flash failed
-        if model != DEFAULT_SARVAM_MODEL:
+        # Graceful fallback to bulbul:v3 with classic speaker if v4-flash failed (unless 402 tripped)
+        if model != DEFAULT_SARVAM_MODEL and not is_sarvam_quota_exhausted():
             fb_speaker = resolved_speaker if resolved_speaker.lower() in CLASSIC_V3_SPEAKERS else "shubh"
             print(f"Falling back from {model} to {DEFAULT_SARVAM_MODEL} (speaker={fb_speaker}) for {label}...")
             if _request_sarvam_chunks(chunks, output_path, key, target_lang, fb_speaker, DEFAULT_SARVAM_MODEL, label):
                 return output_path
+    elif is_sarvam_quota_exhausted():
+        print(f"[SarvamCircuitBreaker] Skipping Sarvam TTS for {label}; using edge-tts directly.")
     else:
         print(f"WARNING: SARVAM_API_KEY is missing for {label}; trying edge-tts fallback.")
 

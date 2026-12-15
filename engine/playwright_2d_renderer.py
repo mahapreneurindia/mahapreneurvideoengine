@@ -1429,22 +1429,26 @@ class Playwright2DSession:
         html_content: str,
         duration: float,
         out_mp4: str,
-        fps: int = 30,
+        fps: int = 15,
+        out_fps: int = 30,
     ) -> str:
-        """Drive window.__setTime(t) at 30fps and pipe JPEG frames to FFmpeg."""
+        """Drive window.__setTime(t) at 15fps and pipe JPEG frames to FFmpeg outputting 30fps."""
         assert self._page is not None
         self._page.set_content(html_content, wait_until="load")
         self._page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()")
 
         dur = max(1.5, float(duration))
-        total_frames = max(45, int(round(dur * fps)))
+        cap_fps = max(10, int(fps))
+        target_fps = max(cap_fps, int(out_fps))
+        total_frames = max(int(round(1.5 * cap_fps)), int(round(dur * cap_fps)))
         err_log = f"{out_mp4}.ffmpeg.log"
         os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
         err_fh = open(err_log, "wb")
         proc = subprocess.Popen(
             [
                 "ffmpeg", "-y",
-                "-f", "image2pipe", "-vcodec", "mjpeg", "-r", str(fps), "-i", "-",
+                "-f", "image2pipe", "-vcodec", "mjpeg", "-r", str(cap_fps), "-i", "-",
+                "-vf", f"fps={target_fps}",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                 "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
             ],
@@ -1454,9 +1458,9 @@ class Playwright2DSession:
         assert proc.stdin is not None
         try:
             for f_idx in range(total_frames):
-                t_sec = f_idx / float(fps)
+                t_sec = f_idx / float(cap_fps)
                 self._page.evaluate(f"window.__setTime({t_sec:.4f})")
-                jpg_bytes = self._page.screenshot(type="jpeg", quality=92)
+                jpg_bytes = self._page.screenshot(type="jpeg", quality=90)
                 proc.stdin.write(jpg_bytes)
             proc.stdin.flush()
             proc.stdin.close()

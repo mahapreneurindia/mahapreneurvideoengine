@@ -1651,72 +1651,148 @@ def render_2d_animation_video(
     }
     has_multi_speaker = len(scene_roles & {"host", "expert"}) >= 2
 
-    scene_mp4s: list[str] = []
+    scene_mp4s: list[str] = [""] * len(timeline_items)
     global_srt_words: list[dict[str, Any]] = []
     hf_count = 0
     pw_count = 0
     fb_count = 0
     total_duration = 0.0
+    pw_tasks: list[dict[str, Any]] = []
 
-    pw_session = None
-    try:
-        pw_session = Playwright2DSession(canvas_w, canvas_h).__enter__()
-    except Exception as exc:
-        print(f"[2D-Playwright] Unavailable ({exc}); will use Pillow fallback if HyperFrames is absent.", flush=True)
-        pw_session = None
+    for idx, item in enumerate(timeline_items):
+        shot = planned_shots[idx] if idx < len(planned_shots) else planned_shots[-1]
+        dur = durations[idx]
+        shot["duration"] = dur
+        shot["start_sec"] = round(total_duration, 3)
+        scene_start_sec = total_duration
+        total_duration += dur
 
-    try:
-        for idx, item in enumerate(timeline_items):
-            shot = planned_shots[idx] if idx < len(planned_shots) else planned_shots[-1]
-            dur = durations[idx]
-            shot["duration"] = dur
-            shot["start_sec"] = round(total_duration, 3)
-            scene_start_sec = total_duration
-            total_duration += dur
-
-            audio_path = audio_files[idx] if idx < len(audio_files) else ""
-            mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
-            narration_txt = str(
-                item.get("narration_script") or item.get("narration") or item.get("text") or ""
-            )
-            captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
-            extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
-            caption_phrases = align_scene_words(
-                audio_path=audio_path,
-                script_text=narration_txt,
-                keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
-                duration_hint=dur,
-                caption_style=caption_style,
-                language=language or "mr-IN",
-            )
-            offset_ms = int(round(scene_start_sec * 1000.0))
-            global_caption_phrases: list[dict[str, Any]] = []
-            for ph in caption_phrases:
-                ph_st_ms = offset_ms + int(round(float(ph.get("start") or 0.0) * 1000.0))
-                ph_en_ms = offset_ms + int(round(float(ph.get("end") or 0.0) * 1000.0))
-                g_words: list[dict[str, Any]] = []
-                for w in (ph.get("words") or []):
-                    st_w = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
-                    en_w = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
-                    w_obj = {
+        audio_path = audio_files[idx] if idx < len(audio_files) else ""
+        mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
+        narration_txt = str(
+            item.get("narration_script") or item.get("narration") or item.get("text") or ""
+        )
+        captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
+        extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
+        caption_phrases = align_scene_words(
+            audio_path=audio_path,
+            script_text=narration_txt,
+            keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
+            duration_hint=dur,
+            caption_style=caption_style,
+            language=language or "mr-IN",
+        )
+        offset_ms = int(round(scene_start_sec * 1000.0))
+        for ph in caption_phrases:
+            for w in (ph.get("words") or []):
+                st_w = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
+                en_w = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
+                global_srt_words.append(
+                    {
                         "word": str(w.get("word") or w.get("text") or "").strip(),
                         "text": str(w.get("text") or w.get("word") or "").strip(),
                         "start_ms": offset_ms + st_w,
                         "end_ms": offset_ms + max(st_w + 40, en_w),
                     }
-                    g_words.append(w_obj)
-                    global_srt_words.append(w_obj)
-                global_caption_phrases.append(
-                    {
-                        **ph,
-                        "start_ms": ph_st_ms,
-                        "end_ms": max(ph_st_ms + 80, ph_en_ms),
-                        "words": g_words,
-                    }
                 )
 
-            scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
-            hf_out, _vars_path = render_hyperframes_scene(
+        scene_mp4 = os.path.join(work_dir, f"scene_{idx:02d}_2d.mp4")
+        hf_out, _vars_path = render_hyperframes_scene(
+            shot=shot,
+            theme=theme,
+            duration=dur,
+            width=canvas_w,
+            height=canvas_h,
+            out_mp4=scene_mp4,
+            work_dir=work_dir,
+            mouth_cues=mouth_cues,
+            lip_sync_fps=15,
+            captions=captions,
+            caption_phrases=caption_phrases,
+            caption_style=caption_style,
+            brand_kit=brand_kit,
+            chrome_swiftshader=(shot.get("shot_type") == "3d_cutaway_stage"),
+        )
+        if hf_out:
+            hf_count += 1
+            scene_mp4s[idx] = hf_out
+            continue
+
+        if render_style == "2d_animation":
+            sc_data = item.get("scene_data") if isinstance(item.get("scene_data"), dict) else {}
+            for extra_k in (
+                "visual_icon_type",
+                "scene_layout",
+                "comparison",
+                "chart_value",
+                "chart_bars",
+                "timeline_steps",
+            ):
+                if item.get(extra_k) is not None:
+                    shot[extra_k] = item[extra_k]
+                elif sc_data.get(extra_k) is not None:
+                    shot[extra_k] = sc_data[extra_k]
+
+            site_url = str(
+                item.get("website_url")
+                or item.get("snapshot_url")
+                or (item.get("scene_data") or {}).get("website_url")
+                or (item.get("scene_data") or {}).get("snapshot_url")
+                or shot.get("website_url")
+                or ""
+            ).strip()
+            site_snap = None
+            if site_url:
+                site_snap = capture_website_snapshot(
+                    site_url,
+                    os.path.join(work_dir, f"site_snap_{idx:02d}.png"),
+                    aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+                )
+            sp_role = str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower()
+            char_id = str(item.get("character_id") or sc_data.get("character_id") or "").strip()
+            chars_on = isinstance(characters_cfg, dict) and bool(characters_cfg) and bool(characters_cfg.get("enabled", True))
+            char_dna = resolve_character_dna(characters_cfg, speaker_role=sp_role or "host", character_id=char_id) if chars_on else None
+            char_pose = str(item.get("character_pose") or sc_data.get("character_pose") or "explaining").strip()
+            char_framing = str(item.get("character_framing") or sc_data.get("character_framing") or "").strip()
+
+            html_doc = build_scene_html(
+                shot=shot,
+                theme=theme,
+                width=canvas_w,
+                height=canvas_h,
+                duration=dur,
+                scene_start=scene_start_sec,
+                total_video_duration=max(target_video_dur, total_duration),
+                scene_index=idx,
+                total_scenes=len(timeline_items),
+                caption_phrases=caption_phrases,
+                brand_kit=brand_kit,
+                website_snapshot=site_snap,
+                speaker_role=sp_role,
+                show_speaker_badge=has_multi_speaker,
+                visual_preset=active_visual_preset,
+                characters_enabled=chars_on,
+                character_dna=char_dna,
+                character_pose=char_pose,
+                character_framing=char_framing,
+                seamless_loop=seamless_loop,
+                platform_target=active_platform,
+                custom_image_path=item.get("skia_img"),
+                language=language or "mr-IN",
+            )
+            pw_tasks.append({
+                "idx": idx,
+                "html": html_doc,
+                "dur": dur,
+                "out_mp4": scene_mp4,
+                "shot": shot,
+                "caption_phrases": caption_phrases,
+                "skia_img": item.get("skia_img"),
+                "is_outro": False,
+            })
+        else:
+            fb_count += 1
+            scene_mp4s[idx] = _render_fallback_2d_scene_mp4(
                 shot=shot,
                 theme=theme,
                 duration=dur,
@@ -1724,131 +1800,94 @@ def render_2d_animation_video(
                 height=canvas_h,
                 out_mp4=scene_mp4,
                 work_dir=work_dir,
-                mouth_cues=mouth_cues,
-                lip_sync_fps=15,
-                captions=captions,
+                skia_img_path=item.get("skia_img"),
                 caption_phrases=caption_phrases,
-                caption_style=caption_style,
                 brand_kit=brand_kit,
-                chrome_swiftshader=(shot.get("shot_type") == "3d_cutaway_stage"),
             )
-            if hf_out:
-                hf_count += 1
-                scene_mp4s.append(hf_out)
-                continue
 
-            pw_rendered = False
-            if pw_session is not None and render_style == "2d_animation":
-                try:
-                    sc_data = item.get("scene_data") if isinstance(item.get("scene_data"), dict) else {}
-                    for extra_k in (
-                        "visual_icon_type",
-                        "scene_layout",
-                        "comparison",
-                        "chart_value",
-                        "chart_bars",
-                        "timeline_steps",
-                    ):
-                        if item.get(extra_k) is not None:
-                            shot[extra_k] = item[extra_k]
-                        elif sc_data.get(extra_k) is not None:
-                            shot[extra_k] = sc_data[extra_k]
+    if has_branded_outro and render_style == "2d_animation":
+        outro_mp4 = os.path.join(work_dir, "scene_outro_2d.mp4")
+        outro_html = build_outro_html(
+            theme=theme,
+            width=canvas_w,
+            height=canvas_h,
+            duration=outro_dur,
+            brand_kit=brand_kit,
+            language=language or "mr-IN",
+        )
+        pw_tasks.append({
+            "idx": len(timeline_items),
+            "html": outro_html,
+            "dur": outro_dur,
+            "out_mp4": outro_mp4,
+            "is_outro": True,
+        })
 
-                    site_url = str(
-                        item.get("website_url")
-                        or item.get("snapshot_url")
-                        or (item.get("scene_data") or {}).get("website_url")
-                        or (item.get("scene_data") or {}).get("snapshot_url")
-                        or shot.get("website_url")
-                        or ""
-                    ).strip()
-                    site_snap = None
-                    if site_url:
-                        site_snap = capture_website_snapshot(
-                            site_url,
-                            os.path.join(work_dir, f"site_snap_{idx:02d}.png"),
-                            aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
-                        )
-                    sp_role = str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower()
-                    char_id = str(item.get("character_id") or sc_data.get("character_id") or "").strip()
-                    chars_on = isinstance(characters_cfg, dict) and bool(characters_cfg) and bool(characters_cfg.get("enabled", True))
-                    char_dna = resolve_character_dna(characters_cfg, speaker_role=sp_role or "host", character_id=char_id) if chars_on else None
-                    char_pose = str(item.get("character_pose") or sc_data.get("character_pose") or "explaining").strip()
-                    char_framing = str(item.get("character_framing") or sc_data.get("character_framing") or "").strip()
+    if pw_tasks:
+        from concurrent.futures import ThreadPoolExecutor
 
-                    html_doc = build_scene_html(
-                        shot=shot,
-                        theme=theme,
-                        width=canvas_w,
-                        height=canvas_h,
-                        duration=dur,
-                        scene_start=scene_start_sec,
-                        total_video_duration=max(target_video_dur, total_duration),
-                        scene_index=idx,
-                        total_scenes=len(timeline_items),
-                        caption_phrases=caption_phrases,
-                        brand_kit=brand_kit,
-                        website_snapshot=site_snap,
-                        speaker_role=sp_role,
-                        show_speaker_badge=has_multi_speaker,
-                        visual_preset=active_visual_preset,
-                        characters_enabled=chars_on,
-                        character_dna=char_dna,
-                        character_pose=char_pose,
-                        character_framing=char_framing,
-                        seamless_loop=seamless_loop,
-                        platform_target=active_platform,
-                        custom_image_path=item.get("skia_img"),
-                        language=language or "mr-IN",
-                    )
-                    pw_session.render_scene_mp4(html_doc, duration=dur, out_mp4=scene_mp4, fps=30)
-                    pw_count += 1
-                    pw_rendered = True
-                    scene_mp4s.append(scene_mp4)
-                    print(f"[2D-Playwright] Rendered scene {idx + 1}/{len(timeline_items)} ({dur:.2f}s @ 30fps)", flush=True)
-                except Exception as exc:
-                    print(f"[2D-Playwright] Scene {idx} render failed ({exc}); falling back to Pillow.", flush=True)
-
-            if not pw_rendered:
-                fb_count += 1
-                fb_out = _render_fallback_2d_scene_mp4(
-                    shot=shot,
-                    theme=theme,
-                    duration=dur,
-                    width=canvas_w,
-                    height=canvas_h,
-                    out_mp4=scene_mp4,
-                    work_dir=work_dir,
-                    skia_img_path=item.get("skia_img"),
-                    caption_phrases=caption_phrases,
-                    brand_kit=brand_kit,
-                )
-                scene_mp4s.append(fb_out)
-
-        if has_branded_outro and pw_session is not None and scene_mp4s:
+        def _pw_worker(worker_tasks: list[dict[str, Any]]) -> tuple[int, int, str | None]:
+            w_pw = 0
+            w_fb = 0
+            outro_res: str | None = None
             try:
-                outro_mp4 = os.path.join(work_dir, "scene_outro_2d.mp4")
-                outro_html = build_outro_html(
-                    theme=theme,
-                    width=canvas_w,
-                    height=canvas_h,
-                    duration=outro_dur,
-                    brand_kit=brand_kit,
-                    language=language or "mr-IN",
-                )
-                pw_session.render_scene_mp4(outro_html, duration=outro_dur, out_mp4=outro_mp4, fps=30)
-                scene_mp4s.append(outro_mp4)
-                durations.append(outro_dur)
-                pw_count += 1
-                print(f"[2D-Playwright] Rendered 2.2s Branded Outro Card", flush=True)
+                with Playwright2DSession(canvas_w, canvas_h) as sess:
+                    for t_item in worker_tasks:
+                        try:
+                            sess.render_scene_mp4(t_item["html"], duration=t_item["dur"], out_mp4=t_item["out_mp4"], fps=15, out_fps=30)
+                            w_pw += 1
+                            if t_item.get("is_outro"):
+                                outro_res = t_item["out_mp4"]
+                                print(f"[2D-Playwright] Rendered {t_item['dur']:.2f}s Branded Outro Card (15fps->30fps)", flush=True)
+                            else:
+                                scene_mp4s[t_item["idx"]] = t_item["out_mp4"]
+                                print(f"[2D-Playwright] Rendered scene {t_item['idx'] + 1}/{len(timeline_items)} ({t_item['dur']:.2f}s @ 15fps->30fps)", flush=True)
+                        except Exception as exc:
+                            print(f"[2D-Playwright] Task {t_item['idx']} failed ({exc}); using Pillow fallback.", flush=True)
+                            if not t_item.get("is_outro"):
+                                w_fb += 1
+                                scene_mp4s[t_item["idx"]] = _render_fallback_2d_scene_mp4(
+                                    shot=t_item["shot"],
+                                    theme=theme,
+                                    duration=t_item["dur"],
+                                    width=canvas_w,
+                                    height=canvas_h,
+                                    out_mp4=t_item["out_mp4"],
+                                    work_dir=work_dir,
+                                    skia_img_path=t_item.get("skia_img"),
+                                    caption_phrases=t_item.get("caption_phrases"),
+                                    brand_kit=brand_kit,
+                                )
             except Exception as exc:
-                print(f"[2D-Playwright] Branded Outro Card skipped ({exc})", flush=True)
-    finally:
-        if pw_session is not None:
-            try:
-                pw_session.__exit__(None, None, None)
-            except Exception:
-                pass
+                print(f"[2D-Playwright] Worker session failed ({exc}); using Pillow fallback.", flush=True)
+                for t_item in worker_tasks:
+                    if not t_item.get("is_outro") and not scene_mp4s[t_item["idx"]]:
+                        w_fb += 1
+                        scene_mp4s[t_item["idx"]] = _render_fallback_2d_scene_mp4(
+                            shot=t_item["shot"],
+                            theme=theme,
+                            duration=t_item["dur"],
+                            width=canvas_w,
+                            height=canvas_h,
+                            out_mp4=t_item["out_mp4"],
+                            work_dir=work_dir,
+                            skia_img_path=t_item.get("skia_img"),
+                            caption_phrases=t_item.get("caption_phrases"),
+                            brand_kit=brand_kit,
+                        )
+            return w_pw, w_fb, outro_res
+
+        buckets = [pw_tasks[0::2], pw_tasks[1::2]]
+        buckets = [b for b in buckets if b]
+        with ThreadPoolExecutor(max_workers=min(2, len(buckets))) as pool:
+            for w_pw, w_fb, outro_res in pool.map(_pw_worker, buckets):
+                pw_count += w_pw
+                fb_count += w_fb
+                if outro_res:
+                    scene_mp4s.append(outro_res)
+                    durations.append(outro_dur)
+
+    scene_mp4s = [p for p in scene_mp4s if p]
 
     mixed_audio_path = os.path.join(work_dir, "master_2d_mixed.wav")
     final_audio = mix_2d_audio_with_micro_sfx(
