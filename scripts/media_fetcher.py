@@ -330,6 +330,11 @@ def fetch_scene_broll(
         cue = str(scene.get("visual_cue") or query).strip()
         gem_img = os.path.join(work_dir, f"gemini_still_{index}.png")
         if generate_gemini_scene_still(cue, gemini_key, aspect_ratio=aspect_ratio, out_img=gem_img):
+            try:
+                from engine.telemetry import add_fallback
+                add_fallback("gemini_broll_fallback")
+            except Exception:
+                pass
             print(f"Scene {index}: Gemini scene still Ken Burns '{cue}'")
             return _ken_burns_photo_broll(gem_img, out_mp4, width, height, duration)
 

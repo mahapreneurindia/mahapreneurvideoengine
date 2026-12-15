@@ -553,22 +553,37 @@ def main() -> None:
             txt = narrations[idx] if idx < len(narrations) else ""
             wav_p = os.path.join(gamma_dir, f"slide_{idx:02d}.wav")
             if txt:
-                _, dur = synthesize_chapter_audio(
-                    text=txt,
-                    output_path=wav_p,
-                    language=language,
-                    voice_provider="sarvam",
-                    voice_id=speaker,
-                    sarvam_api_key=sarvam_api_key,
-                )
+                try:
+                    from engine.telemetry import telemetry_stage
+                    _tts_ctx = telemetry_stage("tts_ms", WORK_DIR)
+                except Exception:
+                    from contextlib import nullcontext
+                    _tts_ctx = nullcontext()
+                with _tts_ctx:
+                    _, dur = synthesize_chapter_audio(
+                        text=txt,
+                        output_path=wav_p,
+                        language=language,
+                        voice_provider="sarvam",
+                        voice_id=speaker,
+                        sarvam_api_key=sarvam_api_key,
+                    )
             else:
                 create_silence_wav(wav_p, 3.0)
                 dur = get_audio_duration(wav_p)
             wav_paths.append(wav_p)
             durations.append(dur)
 
-        _compile_stillimage_mp4(png_paths, wav_paths, durations, args.output, width=1920, height=1080, watermark_png=wm_png)
-        mp4_url = _upload_artifact(args.output, f"{job_id}/final.mp4", "video/mp4")
+        try:
+            from engine.telemetry import get_render_report, inc_usage, telemetry_stage
+            inc_usage("gamma_decks", 1, WORK_DIR)
+            with telemetry_stage("render_ms", WORK_DIR):
+                _compile_stillimage_mp4(png_paths, wav_paths, durations, args.output, width=1920, height=1080, watermark_png=wm_png)
+            with telemetry_stage("upload_ms", WORK_DIR):
+                mp4_url = _upload_artifact(args.output, f"{job_id}/final.mp4", "video/mp4")
+        except Exception:
+            _compile_stillimage_mp4(png_paths, wav_paths, durations, args.output, width=1920, height=1080, watermark_png=wm_png)
+            mp4_url = _upload_artifact(args.output, f"{job_id}/final.mp4", "video/mp4")
         result_payload["video_url"] = mp4_url
         result_payload["supabase_url"] = mp4_url
 
@@ -586,6 +601,11 @@ def main() -> None:
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             )
 
+    try:
+        from engine.telemetry import get_render_report
+        result_payload["render_report"] = get_render_report(WORK_DIR)
+    except Exception:
+        pass
     with open(args.result_out, "w", encoding="utf-8") as rf:
         json.dump(result_payload, rf, indent=2, ensure_ascii=False)
     print(f"Wrote Gamma upload result manifest -> {args.result_out}")

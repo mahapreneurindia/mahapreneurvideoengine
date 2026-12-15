@@ -171,6 +171,7 @@ def upload_single_file(
     nextjs_url = (os.environ.get("NEXTJS_APP_URL") or "").strip().rstrip("/")
     webhook_secret = (os.environ.get("VIDEO_WEBHOOK_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
 
+    _t0 = _time.monotonic()
     try:
         if nextjs_url:
             return _upload_via_signed_url(
@@ -213,6 +214,11 @@ def upload_single_file(
         print(public_url)
         return public_url
     finally:
+        try:
+            from engine.telemetry import record_stage_ms
+            record_stage_ms("upload_ms", int(round((_time.monotonic() - _t0) * 1000.0)))
+        except Exception:
+            pass
         if temp_compressed and os.path.exists(temp_compressed):
             try:
                 os.remove(temp_compressed)

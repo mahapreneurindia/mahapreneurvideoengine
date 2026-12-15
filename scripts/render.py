@@ -49,6 +49,7 @@ from engine.shot_planner import (
     resolve_ugc_config,
 )
 from engine.thumbnail_generator import generate_job_covers
+from engine.telemetry import init_telemetry, telemetry_stage
 from engine.ugc_clone import resolve_fal_api_key
 
 from audio_mixer import master_broadcast_audio
@@ -1745,6 +1746,7 @@ def main() -> None:
     args = parser.parse_args()
 
     os.makedirs(WORK_DIR, exist_ok=True)
+    init_telemetry(WORK_DIR, reset=True)
     with open(args.payload, "r", encoding="utf-8") as f:
         loaded_payload = json.load(f)
     payload = loaded_payload if isinstance(loaded_payload, dict) else {}
@@ -2112,56 +2114,60 @@ def main() -> None:
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
     def _finalize_with_course_slates(body_mp4_path: str) -> None:
         if course_meta:
-            slates = render_lesson_slates(
-                course_meta=course_meta,
-                theme=theme,
-                brand_kit=brand_kit,
-                width=canvas_w,
-                height=canvas_h,
-                work_dir=WORK_DIR,
-            )
+            with telemetry_stage("slides_ms", WORK_DIR):
+                slates = render_lesson_slates(
+                    course_meta=course_meta,
+                    theme=theme,
+                    brand_kit=brand_kit,
+                    width=canvas_w,
+                    height=canvas_h,
+                    work_dir=WORK_DIR,
+                )
             if slates.get("intro_mp4") or slates.get("outro_mp4"):
                 body_tmp = os.path.join(WORK_DIR, "lesson_body_noslates.mp4")
                 os.replace(body_mp4_path, body_tmp)
-                splice_course_slates_onto_video(
-                    body_mp4=body_tmp,
-                    intro_mp4=slates.get("intro_mp4"),
-                    outro_mp4=slates.get("outro_mp4"),
+                with telemetry_stage("render_ms", WORK_DIR):
+                    splice_course_slates_onto_video(
+                        body_mp4=body_tmp,
+                        intro_mp4=slates.get("intro_mp4"),
+                        outro_mp4=slates.get("outro_mp4"),
+                        width=canvas_w,
+                        height=canvas_h,
+                        out_mp4=body_mp4_path,
+                        work_dir=WORK_DIR,
+                        fade_sec=0.25,
+                    )
+        if contains_synthetic_media:
+            with telemetry_stage("render_ms", WORK_DIR):
+                burn_synthetic_media_badge(
+                    input_mp4=body_mp4_path,
+                    output_mp4=body_mp4_path,
+                    label=synthetic_media_label,
                     width=canvas_w,
                     height=canvas_h,
-                    out_mp4=body_mp4_path,
                     work_dir=WORK_DIR,
-                    fade_sec=0.25,
                 )
-        if contains_synthetic_media:
-            burn_synthetic_media_badge(
-                input_mp4=body_mp4_path,
-                output_mp4=body_mp4_path,
-                label=synthetic_media_label,
-                width=canvas_w,
-                height=canvas_h,
-                work_dir=WORK_DIR,
-            )
 
     bgm_enabled = bool(data.get("bgm_enabled", True))
     if render_style == "ugc_clone":
-        result_ugc = render_ugc_clone_video(
-            timeline_items=timeline_items,
-            audio_files=audio_files,
-            theme_name=theme_name,
-            theme=theme,
-            canvas_w=canvas_w,
-            canvas_h=canvas_h,
-            work_dir=WORK_DIR,
-            master_audio_path=master_audio_path,
-            output_mp4=args.output,
-            ugc_config=ugc_config,
-            fal_api_key=fal_api_key,
-            job_id=job_id,
-            bgm_enabled=bgm_enabled,
-            brand_kit=brand_kit,
-            pacing_preset=pacing_preset,
-        )
+        with telemetry_stage("render_ms", WORK_DIR):
+            result_ugc = render_ugc_clone_video(
+                timeline_items=timeline_items,
+                audio_files=audio_files,
+                theme_name=theme_name,
+                theme=theme,
+                canvas_w=canvas_w,
+                canvas_h=canvas_h,
+                work_dir=WORK_DIR,
+                master_audio_path=master_audio_path,
+                output_mp4=args.output,
+                ugc_config=ugc_config,
+                fal_api_key=fal_api_key,
+                job_id=job_id,
+                bgm_enabled=bgm_enabled,
+                brand_kit=brand_kit,
+                pacing_preset=pacing_preset,
+            )
         _finalize_with_course_slates(args.output)
         print(f"Final ugc_clone video saved to {args.output}: {result_ugc}")
         return
@@ -2169,35 +2175,37 @@ def main() -> None:
     if render_style == "gamma_deck":
         gamma_key = resolve_gamma_api_key(payload)
         gamma_opts = extract_gamma_options(payload)
-        png_cards = generate_gamma_deck_pngs(
-            video_title=video_title,
-            chapters=chapters,
-            aspect_ratio=aspect_ratio,
-            gamma_api_key=gamma_key,
-            work_dir=WORK_DIR,
-            theme=theme,
-            brand_kit=brand_kit,
-            gamma_template_id=gamma_opts["gamma_template_id"],
-            gamma_theme_hint=gamma_opts["gamma_theme_hint"],
-            detected_subject=gamma_opts["detected_subject"],
-            gamma_subject_config=gamma_opts["gamma_subject_config"],
-            language=gamma_opts["language"],
-            language_code=gamma_opts["language_code"],
-            image_source=gamma_opts["image_source"],
-        )
-        result_gamma = render_gamma_deck_video(
-            png_cards=png_cards,
-            timeline_items=timeline_items,
-            theme_name=theme_name,
-            theme=theme,
-            canvas_w=canvas_w,
-            canvas_h=canvas_h,
-            work_dir=WORK_DIR,
-            master_audio_path=master_audio_path,
-            output_mp4=args.output,
-            bgm_enabled=bgm_enabled,
-            pacing_preset=pacing_preset,
-        )
+        with telemetry_stage("slides_ms", WORK_DIR):
+            png_cards = generate_gamma_deck_pngs(
+                video_title=video_title,
+                chapters=chapters,
+                aspect_ratio=aspect_ratio,
+                gamma_api_key=gamma_key,
+                work_dir=WORK_DIR,
+                theme=theme,
+                brand_kit=brand_kit,
+                gamma_template_id=gamma_opts["gamma_template_id"],
+                gamma_theme_hint=gamma_opts["gamma_theme_hint"],
+                detected_subject=gamma_opts["detected_subject"],
+                gamma_subject_config=gamma_opts["gamma_subject_config"],
+                language=gamma_opts["language"],
+                language_code=gamma_opts["language_code"],
+                image_source=gamma_opts["image_source"],
+            )
+        with telemetry_stage("render_ms", WORK_DIR):
+            result_gamma = render_gamma_deck_video(
+                png_cards=png_cards,
+                timeline_items=timeline_items,
+                theme_name=theme_name,
+                theme=theme,
+                canvas_w=canvas_w,
+                canvas_h=canvas_h,
+                work_dir=WORK_DIR,
+                master_audio_path=master_audio_path,
+                output_mp4=args.output,
+                bgm_enabled=bgm_enabled,
+                pacing_preset=pacing_preset,
+            )
         _finalize_with_course_slates(args.output)
         print(f"Final gamma_deck video saved to {args.output}: {result_gamma}", flush=True)
         return
@@ -2238,28 +2246,29 @@ def main() -> None:
             or payload.get("language")
             or "mr-IN"
         ).strip()
-        result_2d = render_2d_animation_video(
-            timeline_items=timeline_items,
-            audio_files=audio_files,
-            theme_name=theme_name,
-            theme=theme,
-            canvas_w=canvas_w,
-            canvas_h=canvas_h,
-            work_dir=WORK_DIR,
-            master_audio_path=master_audio_path,
-            output_mp4=args.output,
-            bgm_enabled=bgm_enabled,
-            brand_kit=brand_kit,
-            render_style=effective_render_style,
-            pacing_preset=pacing_preset,
-            visual_preset=requested_visual_preset,
-            job_id=job_id,
-            characters_cfg=characters_cfg if isinstance(characters_cfg, dict) else None,
-            seamless_loop=seamless_loop,
-            platform_target=platform_target,
-            outro_narration=outro_narration,
-            language=job_language,
-        )
+        with telemetry_stage("render_ms", WORK_DIR):
+            result_2d = render_2d_animation_video(
+                timeline_items=timeline_items,
+                audio_files=audio_files,
+                theme_name=theme_name,
+                theme=theme,
+                canvas_w=canvas_w,
+                canvas_h=canvas_h,
+                work_dir=WORK_DIR,
+                master_audio_path=master_audio_path,
+                output_mp4=args.output,
+                bgm_enabled=bgm_enabled,
+                brand_kit=brand_kit,
+                render_style=effective_render_style,
+                pacing_preset=pacing_preset,
+                visual_preset=requested_visual_preset,
+                job_id=job_id,
+                characters_cfg=characters_cfg if isinstance(characters_cfg, dict) else None,
+                seamless_loop=seamless_loop,
+                platform_target=platform_target,
+                outro_narration=outro_narration,
+                language=job_language,
+            )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()
         if srt_out and os.path.isfile(srt_out):
@@ -2303,35 +2312,37 @@ def main() -> None:
         for idx, item in enumerate(timeline_items):
             ch_src = chapters[idx]
             dur = float(item["duration"])
-            broll_mp4 = fetch_scene_broll(
-                index=idx,
-                scene=ch_src,
-                width=canvas_w,
-                height=canvas_h,
-                duration=dur,
-                theme=theme,
-                work_dir=WORK_DIR,
-                used_ids=used_pexels_ids,
-                fallback_title=video_title,
-                pixabay_api_key=pixabay_key,
-                pexels_api_key=pexels_key,
-                brand_kit=brand_kit,
-                attributions_out=stock_attributions,
-            )
+            with telemetry_stage("broll_ms", WORK_DIR):
+                broll_mp4 = fetch_scene_broll(
+                    index=idx,
+                    scene=ch_src,
+                    width=canvas_w,
+                    height=canvas_h,
+                    duration=dur,
+                    theme=theme,
+                    work_dir=WORK_DIR,
+                    used_ids=used_pexels_ids,
+                    fallback_title=video_title,
+                    pixabay_api_key=pixabay_key,
+                    pexels_api_key=pexels_key,
+                    brand_kit=brand_kit,
+                    attributions_out=stock_attributions,
+                )
             overlaid_mp4 = os.path.join(WORK_DIR, f"scene_overlaid_{idx}.mp4")
-            composite_scene_overlays(
-                broll_mp4=broll_mp4,
-                out_mp4=overlaid_mp4,
-                scene=ch_src,
-                scene_index=idx,
-                total_scenes=len(timeline_items),
-                width=canvas_w,
-                height=canvas_h,
-                duration=dur,
-                theme=theme,
-                brand_name=brand_name,
-                font_path=font_path,
-            )
+            with telemetry_stage("render_ms", WORK_DIR):
+                composite_scene_overlays(
+                    broll_mp4=broll_mp4,
+                    out_mp4=overlaid_mp4,
+                    scene=ch_src,
+                    scene_index=idx,
+                    total_scenes=len(timeline_items),
+                    width=canvas_w,
+                    height=canvas_h,
+                    duration=dur,
+                    theme=theme,
+                    brand_name=brand_name,
+                    font_path=font_path,
+                )
             scene_mp4s.append(overlaid_mp4)
             scene_durs.append(dur)
 
@@ -2344,13 +2355,14 @@ def main() -> None:
             except Exception:
                 pass
 
-        stitch_scenes_with_xfade(
-            scene_mp4s=scene_mp4s,
-            durations=scene_durs,
-            master_audio_wav=final_audio_path,
-            out_mp4=args.output,
-            fade_sec=0.35,
-        )
+        with telemetry_stage("render_ms", WORK_DIR):
+            stitch_scenes_with_xfade(
+                scene_mp4s=scene_mp4s,
+                durations=scene_durs,
+                master_audio_wav=final_audio_path,
+                out_mp4=args.output,
+                fade_sec=0.35,
+            )
         _finalize_with_course_slates(args.output)
         print(f"Final broadcast video saved to {args.output}")
         return
@@ -2362,20 +2374,21 @@ def main() -> None:
     )
 
     # 3. Render continuous 30fps 2D world canvas with smooth camera transitions
-    render_world_canvas(
-        cards=cards,
-        master_audio_path=final_audio_path,
-        total_duration=cursor_sec,
-        theme=theme,
-        title_font=title_font,
-        badge_font=badge_font,
-        hb_font=hb_font,
-        upem=upem,
-        font_path=font_path,
-        output_path=args.output,
-        canvas_w=canvas_w,
-        canvas_h=canvas_h,
-    )
+    with telemetry_stage("render_ms", WORK_DIR):
+        render_world_canvas(
+            cards=cards,
+            master_audio_path=final_audio_path,
+            total_duration=cursor_sec,
+            theme=theme,
+            title_font=title_font,
+            badge_font=badge_font,
+            hb_font=hb_font,
+            upem=upem,
+            font_path=font_path,
+            output_path=args.output,
+            canvas_w=canvas_w,
+            canvas_h=canvas_h,
+        )
     _finalize_with_course_slates(args.output)
     print(f"Final continuous 2D explainer video saved to {args.output}")
 

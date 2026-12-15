@@ -223,6 +223,18 @@ def generate_ugc_avatar_clip(
                         if chunk:
                             fh.write(chunk)
                 shutil.copyfile(cached_mp4, out_mp4)
+                try:
+                    import wave
+                    from engine.telemetry import inc_usage
+                    dur_s = 0.0
+                    try:
+                        with wave.open(wav_path, "rb") as wf:
+                            dur_s = wf.getnframes() / float(wf.getframerate() or 22050)
+                    except Exception:
+                        dur_s = 0.0
+                    inc_usage("fal_seconds", dur_s if dur_s > 0 else 5.0)
+                except Exception:
+                    pass
                 return out_mp4
             if state in ("FAILED", "CANCELLED", "ERROR"):
                 print(f"fal.ai job failed ({model_id}): {st_json}")

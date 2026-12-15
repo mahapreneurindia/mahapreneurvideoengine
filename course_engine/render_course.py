@@ -57,7 +57,13 @@ def _post_webhook(
         headers["x-webhook-secret"] = secret
     if tok:
         headers["x-job-token"] = tok
-    send_body = {**body, "job_token": tok} if tok and "job_token" not in body else body
+    send_body = {**body, "job_token": tok} if tok and "job_token" not in body else dict(body)
+    if "render_report" not in send_body:
+        try:
+            from engine.telemetry import get_render_report
+            send_body["render_report"] = get_render_report()
+        except Exception:
+            pass
     try:
         resp = requests.post(callback_url, json=send_body, headers=headers, timeout=15)
         print(f"Webhook POST {send_body.get('status')} -> HTTP {resp.status_code}")

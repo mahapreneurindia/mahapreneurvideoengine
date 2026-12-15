@@ -385,12 +385,22 @@ def resolve_tts_model_and_speaker(
 
     if raw_model == DEFAULT_SARVAM_MODEL and chosen in LEGACY_VOICE_TO_V3:
         chosen = LEGACY_VOICE_TO_V3[chosen]
+        try:
+            from engine.telemetry import add_fallback
+            add_fallback("sarvam_voice_normalized")
+        except Exception:
+            pass
 
     valid_set = MODEL_VALID_VOICES.get(raw_model)
     if valid_set and chosen not in valid_set:
         safe_lang_fallback = "ritu" if "hi" in (lang_code or "").lower() else "shubh"
         print(f"[SarvamTTS] Voice {chosen!r} invalid for {raw_model}; mapping safely to {safe_lang_fallback!r}")
         chosen = safe_lang_fallback
+        try:
+            from engine.telemetry import add_fallback
+            add_fallback("sarvam_voice_normalized")
+        except Exception:
+            pass
     return raw_model, chosen
 
 
@@ -423,7 +433,18 @@ def _request_sarvam_chunks(
             f"(model={model}, speaker={speaker}, chars={len(chunk)})..."
         )
         try:
-            response = requests.post(SARVAM_TTS_URL, json=payload, headers=headers, timeout=30)
+            from engine.telemetry import inc_usage, telemetry_stage
+        except Exception:
+            inc_usage = None
+            telemetry_stage = None
+        try:
+            if inc_usage is not None:
+                inc_usage("sarvam_chars", len(chunk))
+            if telemetry_stage is not None:
+                with telemetry_stage("tts_ms"):
+                    response = requests.post(SARVAM_TTS_URL, json=payload, headers=headers, timeout=30)
+            else:
+                response = requests.post(SARVAM_TTS_URL, json=payload, headers=headers, timeout=30)
             print(f"Sarvam TTS {label} HTTP status: {response.status_code}")
             if response.status_code == 200:
                 audios = response.json().get("audios") or []

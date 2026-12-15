@@ -372,6 +372,11 @@ def generate_gemini_scene_still(
             os.makedirs(os.path.dirname(os.path.abspath(out_img)), exist_ok=True)
             Path(out_img).write_bytes(base64.b64decode(b64))
             if os.path.getsize(out_img) > 512:
+                try:
+                    from engine.telemetry import inc_usage
+                    inc_usage("gemini_image_calls", 1)
+                except Exception:
+                    pass
                 return out_img
         except Exception as exc:
             print(f"Gemini still ({model_id}) skipped ({exc})")

@@ -278,6 +278,20 @@ jobs:
           if isinstance(stock_attrs, list) and stock_attrs:
               body["stock_attributions"] = stock_attrs
 
+          render_report = res.get("render_report") or meta.get("render_report")
+          if not render_report:
+              try:
+                  from engine.telemetry import get_render_report
+                  render_report = get_render_report("/tmp/video-job")
+              except Exception:
+                  render_report = {
+                      "total_ms": 0,
+                      "stages_ms": {"tts_ms": 0, "broll_ms": 0, "slides_ms": 0, "render_ms": 0, "upload_ms": 0},
+                      "usage": {"sarvam_chars": 0, "gemini_image_calls": 0, "fal_seconds": 0, "gamma_decks": 0},
+                      "fallbacks_fired": [],
+                  }
+          body["render_report"] = render_report
+
           srt_candidate = str(meta.get("srt_path") or (f"/tmp/video-job/{job_id}.srt" if job_id else "") or "/tmp/video-job/final.srt")
           if srt_candidate and os.path.isfile(srt_candidate):
               try:

@@ -464,7 +464,13 @@ def generate_gamma_deck_pngs(
 
     if not gamma_api_key:
         print("[GammaDeck] GAMMA_API_KEY missing; using local Noto Devanagari editorial fallback.")
-        return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
+        try:
+            from engine.telemetry import add_fallback, telemetry_stage
+            add_fallback("gamma_fallback_to_html")
+            with telemetry_stage("slides_ms"):
+                return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
+        except Exception:
+            return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
     input_text, num_cards = build_gamma_deck_input(
         video_title, chapters, language=language, language_code=language_code
@@ -623,9 +629,19 @@ def generate_gamma_deck_pngs(
             dst = os.path.join(cards_dir, f"card_{idx:03d}.png")
             normalized.append(_resize_pad_card(rp, dst, width, height, bg_rgb))
         print(f"[GammaDeck] Prepared {len(normalized)} normalized PNG card(s) ({width}x{height}).")
+        try:
+            from engine.telemetry import inc_usage
+            inc_usage("gamma_decks", 1)
+        except Exception:
+            pass
         return normalized
     except Exception as exc:
         print(f"[GammaDeck] API fallback triggered ({exc})")
+        try:
+            from engine.telemetry import add_fallback
+            add_fallback("gamma_fallback_to_html")
+        except Exception:
+            pass
         return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
 
