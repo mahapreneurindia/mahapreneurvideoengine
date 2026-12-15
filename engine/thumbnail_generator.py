@@ -39,7 +39,7 @@ def build_cover_variables(
         "highlight_stat": (highlight_stat or "35% अनुदान").strip()[:32],
         "lesson_badge": lesson_badge,
         "character": character,
-        "header_pill": brand_kit.get("brand_name") or theme.get("header_pill") or "शासकीय योजना",
+        "header_pill": brand_kit.get("brand_name") or theme.get("header_pill") or "Key Insights",
         "brand_kit": brand_kit,
         "theme_name": str(theme.get("name") or "govt_scheme"),
         "bg_top": brand_kit.get("primary_hex") or "#0B1F3A",

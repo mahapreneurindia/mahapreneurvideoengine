@@ -125,8 +125,9 @@ def resolve_brand_kit(
     outro_tagline = str(
         raw_kit.get("outro_tagline")
         or raw_kit.get("outroTagline")
+        or raw_kit.get("outro_cta")
         or raw_kit.get("cta_text")
-        or "दररोज अशाच माहितीसाठी फॉलो करा!"
+        or ""
     ).strip()
 
     raw_overrides = raw_kit.get("pronunciation_overrides") or raw_kit.get("pronunciationOverrides") or {}

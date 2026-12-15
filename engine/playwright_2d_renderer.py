@@ -169,19 +169,24 @@ def _parse_chart_pct(raw: Any, fallback: float = 35.0) -> float:
     return max(5.0, min(100.0, val))
 
 
-def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, Any] | None = None) -> str:
+def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, Any] | None = None, lang_short: str = "en") -> str:
     """Return self-contained animated SVG vector scene markup driven by JS __setTime(t)."""
     shot_d = shot if isinstance(shot, dict) else {}
     stat_short = html.escape((stat_txt or "")[:18])
+    lang = (lang_short or "en").split("-")[0].strip().lower()
 
     if svg_type == "comparison_split":
         cmp = shot_d.get("comparison") if isinstance(shot_d.get("comparison"), dict) else {}
-        left_lbl = html.escape(transliterate_marathi_text(str(cmp.get("left_label") or "Allowed ✅").strip()))
-        right_lbl = html.escape(transliterate_marathi_text(str(cmp.get("right_label") or "Banned ❌").strip()))
+        def_l = "Pros" if lang == "en" else ("लाभ" if lang == "hi" else "फायदे")
+        def_r = "Cons" if lang == "en" else ("चुनौतियाँ" if lang == "hi" else "मर्यादा")
+        left_lbl = html.escape(transliterate_marathi_text(str(cmp.get("left_label") or def_l).strip()))
+        right_lbl = html.escape(transliterate_marathi_text(str(cmp.get("right_label") or def_r).strip()))
         raw_l = cmp.get("left_points") or [
             transliterate_marathi_text(str(b)) for b in (shot_d.get("bullets") or [])[:2]
-        ] or ["पात्र उद्योग व प्रक्रिया", "नोंदणीकृत प्रकल्प"]
-        raw_r = cmp.get("right_points") or ["तंबाखू / मद्य उत्पादने", "प्रदूषणकारी उद्योग"]
+        ]
+        raw_r = cmp.get("right_points") or [
+            transliterate_marathi_text(str(b)) for b in (shot_d.get("bullets") or [])[2:4]
+        ]
         l_items = "".join(
             f'<div class="cmp-pt cmp-pt-r">✓ {html.escape(transliterate_marathi_text(str(p))[:44])}</div>'
             for p in list(raw_l)[:3]
@@ -206,6 +211,9 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
     if svg_type == "donut_chart":
         pct = _parse_chart_pct(shot_d.get("chart_value") if shot_d.get("chart_value") is not None else stat_txt, 35.0)
         lbl = stat_short or f"{int(round(pct))}%"
+        cd = shot_d.get("chart_data") if isinstance(shot_d.get("chart_data"), dict) else {}
+        lbl_main = html.escape(str(cd.get("primary_label") or ("Highlight" if lang == "en" else ("मुख्य हिस्सा" if lang == "hi" else "मुख्य भाग")))[:18])
+        lbl_rest = html.escape(str(cd.get("secondary_label") or ("Remaining" if lang == "en" else ("शेष" if lang == "hi" else "उर्वरित")))[:18])
         return f"""
         <svg viewBox="0 0 420 260" class="hero-svg" data-kind="donut_chart" data-target-pct="{pct:.1f}">
           <g transform="translate(150, 130)">
@@ -218,52 +226,53 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           <g transform="translate(265, 86)">
             <rect width="136" height="36" rx="10" fill="rgba(15,23,42,0.86)" stroke="{accent}" stroke-width="1.5"/>
             <circle cx="18" cy="18" r="6" fill="{accent}"/>
-            <text x="32" y="23" fill="#FFFFFF" font-size="15" font-weight="700">लाभ / अनुदान</text>
+            <text x="32" y="23" fill="#FFFFFF" font-size="15" font-weight="700">{lbl_main}</text>
           </g>
           <g transform="translate(265, 136)">
             <rect width="136" height="36" rx="10" fill="rgba(15,23,42,0.86)" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
             <circle cx="18" cy="18" r="6" fill="#64748B"/>
-            <text x="32" y="23" fill="#CBD5E1" font-size="15" font-weight="600">उर्वरित हिस्सा</text>
+            <text x="32" y="23" fill="#CBD5E1" font-size="15" font-weight="600">{lbl_rest}</text>
           </g>
         </svg>"""
 
     if svg_type == "bar_chart":
-        raw_bars = shot_d.get("chart_bars") if isinstance(shot_d.get("chart_bars"), list) and shot_d.get("chart_bars") else [
-            {"label": "वर्ष १", "value": 42, "highlight": False},
-            {"label": "वर्ष २", "value": 68, "highlight": False},
-            {"label": "वर्ष ३", "value": 96, "highlight": True},
-        ]
-        bars = list(raw_bars)[:4]
-        max_v = max([float(b.get("value") or 1) for b in bars] + [1.0])
-        n_b = len(bars)
-        slot_w = 340.0 / max(1, n_b)
-        bar_w = min(56.0, slot_w * 0.56)
-        bars_svg = []
-        for bi, b in enumerate(bars):
-            val = float(b.get("value") or 0)
-            bar_h = max(18.0, (val / max_v) * 142.0)
-            bx = 44.0 + bi * slot_w + (slot_w - bar_w) * 0.5
-            fill_c = accent if b.get("highlight") or bi == n_b - 1 else "#38BDF8"
-            lbl = html.escape(transliterate_marathi_text(str(b.get("label") or f"टप्पा {bi + 1}")[:12]))
-            v_lbl = html.escape(str(int(val) if val.is_integer() else round(val, 1)))
-            bars_svg.append(
-                f'<g class="anim-bar" data-idx="{bi}" data-target-h="{bar_h:.1f}" data-base-y="206">'
-                f'<rect id="bar-rect-{bi}" x="{bx:.1f}" y="206" width="{bar_w:.1f}" height="0" rx="8" fill="{fill_c}"/>'
-                f'<text id="bar-val-{bi}" x="{bx + bar_w / 2:.1f}" y="{200 - bar_h:.1f}" text-anchor="middle" fill="#FFFFFF" font-size="17" font-weight="800" opacity="0">{v_lbl}</text>'
-                f'<text x="{bx + bar_w / 2:.1f}" y="232" text-anchor="middle" fill="#CBD5E1" font-size="15" font-weight="600">{lbl}</text>'
-                f'</g>'
-            )
-        return f"""
-        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="bar_chart">
-          <line x1="36" y1="206" x2="388" y2="206" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
-          {''.join(bars_svg)}
-        </svg>"""
+        cd = shot_d.get("chart_data") if isinstance(shot_d.get("chart_data"), dict) else {}
+        raw_bars = shot_d.get("chart_bars") or cd.get("bars") or cd.get("items")
+        if not isinstance(raw_bars, list) or not raw_bars:
+            svg_type = "stat_pulse"
+        else:
+            bars = list(raw_bars)[:4]
+            max_v = max([float(b.get("value") or 1) for b in bars] + [1.0])
+            n_b = len(bars)
+            slot_w = 340.0 / max(1, n_b)
+            bar_w = min(56.0, slot_w * 0.56)
+            bars_svg = []
+            for bi, b in enumerate(bars):
+                val = float(b.get("value") or 0)
+                bar_h = max(18.0, (val / max_v) * 142.0)
+                bx = 44.0 + bi * slot_w + (slot_w - bar_w) * 0.5
+                fill_c = accent if b.get("highlight") or bi == n_b - 1 else "#38BDF8"
+                lbl = html.escape(transliterate_marathi_text(str(b.get("label") or f"#{bi + 1}")[:12]))
+                v_lbl = html.escape(str(int(val) if val.is_integer() else round(val, 1)))
+                bars_svg.append(
+                    f'<g class="anim-bar" data-idx="{bi}" data-target-h="{bar_h:.1f}" data-base-y="206">'
+                    f'<rect id="bar-rect-{bi}" x="{bx:.1f}" y="206" width="{bar_w:.1f}" height="0" rx="8" fill="{fill_c}"/>'
+                    f'<text id="bar-val-{bi}" x="{bx + bar_w / 2:.1f}" y="{200 - bar_h:.1f}" text-anchor="middle" fill="#FFFFFF" font-size="17" font-weight="800" opacity="0">{v_lbl}</text>'
+                    f'<text x="{bx + bar_w / 2:.1f}" y="232" text-anchor="middle" fill="#CBD5E1" font-size="15" font-weight="600">{lbl}</text>'
+                    f'</g>'
+                )
+            return f"""
+            <svg viewBox="0 0 420 260" class="hero-svg" data-kind="bar_chart">
+              <line x1="36" y1="206" x2="388" y2="206" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+              {''.join(bars_svg)}
+            </svg>"""
 
     if svg_type == "timeline_steps":
-        raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or ["नोंदणी", "दस्तऐवज", "मंजुरी", "लाभ"]
+        step_word = "Step" if lang == "en" else ("चरण" if lang == "hi" else "टप्पा")
+        raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or []
         steps = [transliterate_marathi_text(str(s).strip())[:16] for s in list(raw_steps) if str(s).strip()][:4]
-        if len(steps) < 3:
-            steps = ["नोंदणी", "तपासणी", "मंजुरी"]
+        if len(steps) < 2:
+            steps = [f"{step_word} 1", f"{step_word} 2", f"{step_word} 3"]
         n_s = len(steps)
         xs = [56 + i * ((364 - 56) / max(1, n_s - 1)) for i in range(n_s)]
         nodes_svg = []
@@ -283,6 +292,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           {''.join(nodes_svg)}
         </svg>"""
     if svg_type == "portal_apply":
+        cta_lbl = "Apply Online" if lang == "en" else ("ऑनलाइन आवेदन" if lang == "hi" else "ऑनलाईन अर्ज")
         return f"""
         <svg viewBox="0 0 420 260" class="hero-svg" data-kind="portal_apply">
           <rect x="48" y="34" width="324" height="192" rx="16" fill="#0F172A" stroke="{accent}" stroke-width="2.5"/>
@@ -293,7 +303,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           <rect x="76" y="122" width="190" height="18" rx="8" fill="rgba(255,255,255,0.08)"/>
           <g id="svg-portal-btn" transform="translate(135, 160)">
             <rect width="150" height="44" rx="12" fill="{accent}"/>
-            <text x="75" y="29" text-anchor="middle" fill="#0F172A" font-size="18" font-weight="800">ऑनलाइन अर्ज</text>
+            <text x="75" y="29" text-anchor="middle" fill="#0F172A" font-size="18" font-weight="800">{cta_lbl}</text>
           </g>
           <g id="svg-cursor" transform="translate(260, 195)">
             <polygon points="0,0 0,28 8,21 15,32 20,29 13,18 23,18" fill="#FFFFFF" stroke="#0F172A" stroke-width="2"/>
@@ -305,27 +315,25 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         </svg>"""
 
     if svg_type == "documents_checklist":
-        return f"""
-        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="documents_checklist">
-          <g id="doc-card-1" transform="translate(64, 34)">
-            <rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
-            <circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-1" opacity="0.2"/>
-            <path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-            <text x="64" y="34" fill="#FFFFFF" font-size="20" font-weight="700">आधार व पॅन कार्ड</text>
-          </g>
-          <g id="doc-card-2" transform="translate(64, 102)">
-            <rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
-            <circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-2" opacity="0.2"/>
-            <path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-            <text x="64" y="34" fill="#FFFFFF" font-size="20" font-weight="700">प्रकल्प अहवाल (DPR)</text>
-          </g>
-          <g id="doc-card-3" transform="translate(64, 170)">
-            <rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>
-            <circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-3" opacity="0.2"/>
-            <path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-            <text x="64" y="34" fill="#FFFFFF" font-size="20" font-weight="700">बँक पासबुक व रहिवासी</text>
-          </g>
-        </svg>"""
+        raw_chk = shot_d.get("checklist_items") or shot_d.get("bullets") or []
+        chk_items = [html.escape(transliterate_marathi_text(str(c).strip())[:24]) for c in list(raw_chk) if str(c).strip()][:3]
+        if chk_items:
+            cards_svg = []
+            for ci, c_txt in enumerate(chk_items):
+                cy = 34 + ci * 68
+                cards_svg.append(
+                    f'<g id="doc-card-{ci + 1}" transform="translate(64, {cy})">'
+                    f'<rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>'
+                    f'<circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-{ci + 1}" opacity="0.2"/>'
+                    f'<path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>'
+                    f'<text x="64" y="34" fill="#FFFFFF" font-size="18" font-weight="700">{c_txt}</text>'
+                    f'</g>'
+                )
+            return f"""
+            <svg viewBox="0 0 420 260" class="hero-svg" data-kind="documents_checklist">
+              {''.join(cards_svg)}
+            </svg>"""
+        svg_type = "stat_pulse"
 
     if svg_type == "eligibility_age":
         badge_val = stat_short or "18+"
@@ -513,10 +521,15 @@ def build_outro_html(
     brand_primary = _rgb_to_hex(bk.get("primary_color") or bk.get("primary_hex") or theme.get("bg_top"), "#0F172A")
     brand_accent = _rgb_to_hex(bk.get("accent_color") or bk.get("accent_hex") or theme.get("accent"), "#F59E0B")
     bg_bottom = _rgb_to_hex(theme.get("bg_bottom"), "#071428")
-    brand_name = _loc(str(bk.get("brand_name") or theme.get("header_pill") or "Mahapreneur").strip())
+    brand_name = _loc(str(bk.get("brand_name") or theme.get("header_pill") or "Creator Studio").strip())
     handle = str(bk.get("handle") or bk.get("social_handle") or "").strip()
-    default_tag = "Follow for more insights!" if lang_short == "en" else "दररोज अशाच माहितीसाठी फॉलो करा!"
-    tagline = _loc(str(bk.get("outro_tagline") or bk.get("cta_text") or default_tag).strip())
+    if lang_short == "en":
+        default_tag = f"Follow {brand_name} for daily updates."
+    elif lang_short == "hi":
+        default_tag = f"दैनिक अपडेट्स के लिए {brand_name} को फॉलो करें।"
+    else:
+        default_tag = f"दररोजच्या अपडेट्ससाठी {brand_name} ला फॉलो करा."
+    tagline = _loc(str(bk.get("outro_tagline") or bk.get("outro_cta") or bk.get("cta_text") or default_tag).strip())
     logo_path = str(bk.get("logo_path") or "").strip()
     font_css = _font_face_css()
 
@@ -746,6 +759,9 @@ def build_scene_html(
     header_txt = _loc(
         str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "Key Insights").strip()
     )
+    step_counter_txt = f"{scene_index + 1:02d} / {max(1, total_scenes):02d}"
+    if is_portrait:
+        watermark_html = f'<div class="corner-wm step-badge">{html.escape(step_counter_txt)}</div>'
 
     raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
     if not raw_bullets and shot.get("narration"):
@@ -754,8 +770,8 @@ def build_scene_html(
             s.strip()
             for s in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"]))
             if s.strip()
-        ][:4]
-    bullets = [_loc(str(b).strip()) for b in raw_bullets if str(b).strip()][:4]
+        ][:3]
+    bullets = [_loc(str(b).strip()) for b in raw_bullets if str(b).strip()][:3]
 
     if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
         base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
@@ -764,7 +780,7 @@ def build_scene_html(
         base_visual_markup = f'<div class="custom-img-wrap"><img src="{img_uri}" class="custom-img" alt="scene"/></div>'
     else:
         svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
-        base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot)
+        base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot, lang_short=lang_short)
 
     active_framing = resolve_character_framing(character_framing, scene_index, total_scenes) if characters_enabled else "chart_cutaway"
     if characters_enabled and active_framing != "chart_cutaway":
@@ -818,7 +834,12 @@ def build_scene_html(
     role_norm = str(speaker_role or "").strip().lower()
     speaker_badge_html = ""
     if show_speaker_badge and role_norm in ("host", "expert"):
-        sp_lbl = "🎙️ सूत्रधार" if role_norm == "host" else "💡 तज्ज्ञ"
+        if lang_short == "en":
+            sp_lbl = "🎙️ Host" if role_norm == "host" else "💡 Expert"
+        elif lang_short == "hi":
+            sp_lbl = "🎙️ होस्ट" if role_norm == "host" else "💡 विशेषज्ञ"
+        else:
+            sp_lbl = "🎙️ सूत्रधार" if role_norm == "host" else "💡 तज्ज्ञ"
         sp_cls = "speaker-host" if role_norm == "host" else "speaker-expert"
         speaker_badge_html = f'<div class="speaker-badge {sp_cls}" id="speaker-badge">{sp_lbl}</div>'
 
@@ -844,27 +865,28 @@ def build_scene_html(
     active_platform = resolve_platform_target(platform_target)
     if is_portrait and active_platform in ("universal", "meta"):
         stage_layout_css = """
-        .stage { flex-direction: column; padding: 150px 128px 440px 54px; gap: 20px; justify-content: space-between; }
-        .hero-box { width: 100%; height: 42%; min-height: 400px; }
-        .card-box { width: 100%; height: 46%; min-height: 460px; padding: 30px 34px; }
+        .stage { flex-direction: column; padding: 196px 128px 340px 54px; gap: 18px; justify-content: flex-start; }
+        .hero-box { width: 100%; height: 42%; min-height: 460px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
+        .card-box { width: 100%; height: 36%; min-height: 360px; padding: 8px 4px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; justify-content: flex-start; gap: 16px; }
         .headline { font-size: 40px; line-height: 1.24; }
-        .bullet-item { font-size: 25px; line-height: 1.35; }
-        .caption-wrap { bottom: 332px; left: 0; right: 0; }
-        .caption-pill { width: 88%; font-size: 38px; padding: 16px 28px; }
-        .top-pill { top: 136px; left: 54px; }
-        .corner-wm { top: 136px; right: 132px; }
+        .bullet-item { font-size: 26px; line-height: 1.38; }
+        .caption-wrap { bottom: 14%; left: 54px; right: 128px; }
+        .caption-pill { width: 100%; font-size: 38px; padding: 8px 12px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 14px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.98); }
+        .top-pill { top: 136px; left: 54px; background: rgba(15, 23, 42, 0.72); border: 1.5px solid var(--brand-accent); font-size: 22px; padding: 8px 20px; }
+        .corner-wm { top: 136px; right: 128px; }
         .speaker-badge { top: 196px; left: 54px; }
         """
     elif is_portrait:
         stage_layout_css = """
-        .stage { flex-direction: column; padding: 145px 56px 410px 56px; gap: 20px; justify-content: space-between; }
-        .hero-box { width: 100%; height: 42%; min-height: 410px; }
-        .card-box { width: 100%; height: 46%; min-height: 480px; padding: 32px 36px; }
+        .stage { flex-direction: column; padding: 190px 56px 320px 56px; gap: 18px; justify-content: flex-start; }
+        .hero-box { width: 100%; height: 42%; min-height: 460px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
+        .card-box { width: 100%; height: 36%; min-height: 360px; padding: 8px 4px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; justify-content: flex-start; gap: 16px; }
         .headline { font-size: 40px; line-height: 1.24; }
-        .bullet-item { font-size: 25px; line-height: 1.35; }
-        .caption-wrap { bottom: 296px; left: 0; right: 0; }
-        .caption-pill { width: 88%; font-size: 38px; padding: 16px 28px; }
-        .corner-wm { right: 152px; }
+        .bullet-item { font-size: 26px; line-height: 1.38; }
+        .caption-wrap { bottom: 14%; left: 56px; right: 56px; }
+        .caption-pill { width: 100%; font-size: 38px; padding: 8px 12px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 14px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.98); }
+        .top-pill { top: 136px; left: 56px; background: rgba(15, 23, 42, 0.72); border: 1.5px solid var(--brand-accent); font-size: 22px; padding: 8px 20px; }
+        .corner-wm { top: 136px; right: 152px; }
         """
     else:
         stage_layout_css = """
@@ -1317,22 +1339,25 @@ window.__setTime = function(t) {{
   const coins = document.getElementById('svg-coins');
   if (coins) coins.setAttribute('transform', `translate(115, ${{(178 - 10 * easeOut(t / 0.8) + Math.sin(t * 2.5) * 3).toFixed(1)}})`);
 
-  // Synchronized karaoke caption pill indexed against global video timestamp t_ms
-  const globalTMs = (SCENE_START + t) * 1000.0;
+  // Synchronized karaoke caption pill bound strictly to THIS scene's local timestamp t_ms
+  const localTMs = t * 1000.0;
   const capEl = document.getElementById('caption-pill');
   if (capEl) {{
     let active = null;
     for (const p of PHRASES) {{
-      const pStMs = (p.start_ms !== undefined) ? p.start_ms : ((SCENE_START + (p.start || 0)) * 1000.0);
-      const pEnMs = (p.end_ms !== undefined) ? p.end_ms : ((SCENE_START + (p.end || 9999)) * 1000.0);
-      if (globalTMs >= pStMs && globalTMs <= pEnMs) {{ active = p; break; }}
+      const pStMs = (p.start_ms !== undefined) ? p.start_ms : ((p.start || 0) * 1000.0);
+      const pEnMs = (p.end_ms !== undefined) ? p.end_ms : ((p.end || 9999) * 1000.0);
+      if (localTMs >= pStMs && localTMs <= pEnMs) {{ active = p; break; }}
     }}
-    if (!active && PHRASES.length) active = PHRASES[PHRASES.length - 1];
+    if (!active && PHRASES.length) {{
+      const firstSt = (PHRASES[0].start_ms !== undefined) ? PHRASES[0].start_ms : ((PHRASES[0].start || 0) * 1000.0);
+      active = (localTMs < firstSt) ? PHRASES[0] : PHRASES[PHRASES.length - 1];
+    }}
     if (active && active.words && active.words.length) {{
       capEl.innerHTML = active.words.map((w) => {{
-        const stMs = (w.start_ms !== undefined) ? w.start_ms : ((SCENE_START + (w.start || 0)) * 1000.0);
-        const enMs = (w.end_ms !== undefined) ? w.end_ms : ((SCENE_START + (w.end || 0)) * 1000.0);
-        const isHit = globalTMs >= stMs && globalTMs <= enMs;
+        const stMs = (w.start_ms !== undefined) ? w.start_ms : ((w.start || 0) * 1000.0);
+        const enMs = (w.end_ms !== undefined) ? w.end_ms : ((w.end || 0) * 1000.0);
+        const isHit = localTMs >= stMs && localTMs <= enMs;
         const safe = String(w.text || w.word || '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
         return isHit ? `<span class="cap-active">${{safe}}</span>` : safe;
       }}).join(' ');

@@ -285,7 +285,7 @@ def stitch_scenes_with_xfade(
             [
                 "ffmpeg", "-i", scene_mp4s[0], "-i", master_audio_wav,
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
-                "-movflags", "+faststart", "-shortest", "-y", out_mp4,
+                "-movflags", "+faststart", "-y", out_mp4,
             ],
             capture_output=True,
             text=True,
@@ -300,17 +300,22 @@ def stitch_scenes_with_xfade(
     cmd.extend(["-i", master_audio_wav])
 
     filters: list[str] = []
-    prev = "0:v"
-    offset = max(0.2, durations[0] - fade_sec)
-    for i in range(1, n):
-        trans = XFADE_TRANSITIONS[(i - 1) % len(XFADE_TRANSITIONS)]
-        out_lbl = "vout" if i == n - 1 else f"vx{i}"
-        filters.append(
-            f"[{prev}][{i}:v]xfade=transition={trans}:duration={fade_sec:.2f}:offset={offset:.3f}[{out_lbl}]"
-        )
-        prev = out_lbl
-        if i < n - 1:
-            offset += max(0.2, durations[i] - fade_sec)
+    if fade_sec <= 0.0:
+        in_pads = "".join(f"[{i}:v]" for i in range(n))
+        filters.append(f"{in_pads}concat=n={n}:v=1:a=0[vout]")
+        prev = "vout"
+    else:
+        prev = "0:v"
+        offset = max(0.2, durations[0] - fade_sec)
+        for i in range(1, n):
+            trans = XFADE_TRANSITIONS[(i - 1) % len(XFADE_TRANSITIONS)]
+            out_lbl = "vout" if i == n - 1 else f"vx{i}"
+            filters.append(
+                f"[{prev}][{i}:v]xfade=transition={trans}:duration={fade_sec:.2f}:offset={offset:.3f}[{out_lbl}]"
+            )
+            prev = out_lbl
+            if i < n - 1:
+                offset += max(0.2, durations[i] - fade_sec)
 
     cmd.extend(
         [
@@ -320,7 +325,7 @@ def stitch_scenes_with_xfade(
             "-c:v", "libx264", "-preset", "medium", "-crf", "26",
             "-maxrate", "2500k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k",
-            "-movflags", "+faststart", "-shortest", "-y", out_mp4,
+            "-movflags", "+faststart", "-y", out_mp4,
         ]
     )
     proc = subprocess.run(cmd, capture_output=True, text=True)

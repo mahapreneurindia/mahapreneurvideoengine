@@ -752,7 +752,7 @@ def render_ugc_clone_video(
         pacing_preset=pacing_preset,
     )
 
-    fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
+    fade_sec = 0.0 if canvas_h > canvas_w else (0.15 if pacing_preset == "zack_explainer" else 0.35)
     stitch_scenes_with_xfade(
         scene_mp4s=scene_mp4s,
         durations=durations,
@@ -1317,7 +1317,7 @@ def render_ugc_clone_video(
         pacing_preset=pacing_preset,
     )
 
-    fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
+    fade_sec = 0.0 if canvas_h > canvas_w else (0.15 if pacing_preset == "zack_explainer" else 0.35)
     stitch_scenes_with_xfade(
         scene_mp4s=scene_mp4s,
         durations=durations,
@@ -1570,7 +1570,7 @@ def render_2d_animation_video(
         else plan_2d_shots(chapters, theme_name)
     )
     caption_style = "center_pop" if pacing_preset == "zack_explainer" else "lower_third"
-    fade_sec = 0.15 if pacing_preset == "zack_explainer" else 0.35
+    fade_sec = 0.0 if canvas_h > canvas_w else (0.15 if pacing_preset == "zack_explainer" else 0.35)
     active_visual_preset = resolve_visual_preset(visual_preset, job_id=job_id)
     active_platform = resolve_platform_target(platform_target)
     print(
@@ -1592,12 +1592,14 @@ def render_2d_animation_video(
 
     if has_branded_outro:
         lang_short = (language or "mr-IN").split("-")[0].strip().lower()
-        default_outro_line = (
-            "Follow and subscribe for more insights!"
-            if lang_short == "en"
-            else "अशाच माहितीपूर्ण व्हिडिओंसाठी चॅनलला फॉलो आणि सबस्क्राईब करा!"
-        )
-        outro_text = (outro_narration or "").strip() or default_outro_line
+        bname = str(bk.get("brand_name") or "").strip()
+        if lang_short == "en":
+            default_outro_line = f"Follow {bname} for daily updates." if bname else "Follow for daily updates."
+        elif lang_short == "hi":
+            default_outro_line = f"दैनिक अपडेट्स के लिए {bname} को फॉलो करें।" if bname else "दैनिक अपडेट्स के लिए फॉलो करें।"
+        else:
+            default_outro_line = f"दररोजच्या अपडेट्ससाठी {bname} ला फॉलो करा." if bname else "दररोजच्या अपडेट्ससाठी फॉलो करा."
+        outro_text = (outro_narration or bk.get("outro_cta") or bk.get("outro_tagline") or "").strip() or default_outro_line
         outro_wav = os.path.join(work_dir, "audio_outro.wav")
         synthesize_marathi_tts(
             text=outro_text,
@@ -1607,7 +1609,7 @@ def render_2d_animation_video(
             pronunciation_overrides=bk.get("pronunciation_overrides") if isinstance(bk.get("pronunciation_overrides"), dict) else None,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
-        outro_dur = max(1.8, outro_audio_dur + 0.15)
+        outro_dur = max(2.8, outro_audio_dur + 0.8)
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
             lst_p = os.path.join(work_dir, "master_with_outro.txt")
@@ -1784,7 +1786,7 @@ def render_2d_animation_video(
                         total_video_duration=max(target_video_dur, total_duration),
                         scene_index=idx,
                         total_scenes=len(timeline_items),
-                        caption_phrases=global_caption_phrases,
+                        caption_phrases=caption_phrases,
                         brand_kit=brand_kit,
                         website_snapshot=site_snap,
                         speaker_role=sp_role,
