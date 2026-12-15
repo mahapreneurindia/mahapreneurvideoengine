@@ -119,6 +119,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           INPUT_RENDER_MODE: ${{ inputs.render_mode }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
@@ -166,6 +167,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
         run: |
@@ -193,6 +195,7 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           SUPABASE_BASE_URL: ${{ secrets.SUPABASE_URL }}
           JOB_STATUS: ${{ job.status }}
@@ -219,6 +222,7 @@ jobs:
           pdata = raw_payload.get("client_payload", raw_payload) if isinstance(raw_payload, dict) else {}
 
           job_id = os.environ.get("JOB_ID") or str(pdata.get("job_id") or pdata.get("jobId") or "")
+          job_token = (os.environ.get("JOB_TOKEN") or str(pdata.get("job_token") or "")).strip()
           tenant_id = os.environ.get("TENANT_ID") or str(pdata.get("tenant_id") or pdata.get("tenantId") or "")
           base = os.environ.get("SUPABASE_BASE_URL", "").rstrip("/")
           status = os.environ.get("FINAL_STATUS", "failed")
@@ -254,6 +258,7 @@ jobs:
               "jobId": job_id,
               "tenantId": tenant_id,
               "job_id": job_id,
+              "job_token": job_token,
               "tenant_id": tenant_id,
               "status": status,
               "videoUrl": final_url,
@@ -281,6 +286,7 @@ jobs:
           )
 
           SECRET=$(printf '%s' "${VIDEO_WEBHOOK_SECRET:-$WEBHOOK_SECRET}" | tr -d '\r\n' | xargs)
+          JOB_TOKEN_HDR=$(printf '%s' "${JOB_TOKEN}" | tr -d '\r\n' | xargs)
           echo "Posting webhook to: $WEBHOOK_URL"
           rm -f /tmp/webhook_resp.txt
           HTTP_CODE=$(curl -sS --max-time 30 --retry 3 --retry-delay 3 --retry-all-errors \
@@ -288,6 +294,7 @@ jobs:
             -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "x-webhook-secret: $SECRET" \
+            -H "x-job-token: $JOB_TOKEN_HDR" \
             -H "Authorization: Bearer $SECRET" \
             -d "$WEBHOOK_BODY" || true)
 

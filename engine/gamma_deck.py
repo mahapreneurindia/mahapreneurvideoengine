@@ -36,16 +36,41 @@ def _natural_sort_key(path: str) -> list:
 
 
 def resolve_gamma_api_key(payload: dict[str, Any] | None = None) -> str:
-    """Resolve GAMMA_API_KEY from payload or environment and mask in CI logs."""
-    key = ""
-    if isinstance(payload, dict):
+    """Resolve GAMMA_API_KEY: env secret -> Next.js /api/video/job-config -> legacy payload fallback."""
+    key = (os.environ.get("GAMMA_API_KEY") or "").strip()
+
+    if not key:
+        nextjs_url = (os.environ.get("NEXTJS_APP_URL") or "").strip().rstrip("/")
+        sec = (os.environ.get("VIDEO_WEBHOOK_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
+        job_id = ""
+        job_token = (os.environ.get("JOB_TOKEN") or "").strip()
+        if isinstance(payload, dict):
+            data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+            job_id = str(payload.get("job_id") or payload.get("jobId") or data.get("job_id") or "").strip()
+            job_token = job_token or str(payload.get("job_token") or data.get("job_token") or "").strip()
+        if nextjs_url and (sec or job_token):
+            try:
+                hdrs = {}
+                if sec:
+                    hdrs["x-webhook-secret"] = sec
+                if job_token:
+                    hdrs["x-job-token"] = job_token
+                q = f"?jobId={job_id}" if job_id else ""
+                resp = requests.get(f"{nextjs_url}/api/video/job-config{q}", headers=hdrs, timeout=10)
+                if resp.status_code == 200:
+                    cfg = resp.json()
+                    key = str(cfg.get("gammaApiKey") or cfg.get("gamma_api_key") or "").strip()
+            except Exception:
+                pass
+
+    if not key and isinstance(payload, dict):
         data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-        for src in (payload, data):
-            if src.get("gamma_api_key"):
+        script = payload.get("script") if isinstance(payload.get("script"), dict) else {}
+        for src in (script, data, payload):
+            if isinstance(src, dict) and src.get("gamma_api_key"):
                 key = str(src["gamma_api_key"]).strip()
                 break
-    if not key:
-        key = (os.environ.get("GAMMA_API_KEY") or "").strip()
+
     if key and os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::add-mask::{key}")
     return key

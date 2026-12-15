@@ -397,6 +397,9 @@ def run_clipper_job(payload: dict[str, Any], work_dir: str = "/tmp/video-job") -
 
     pdata = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else payload
     job_id = str(pdata.get("job_id") or pdata.get("jobId") or payload.get("job_id") or "clipjob").strip()
+    job_token = str(os.environ.get("JOB_TOKEN") or pdata.get("job_token") or payload.get("job_token") or "").strip()
+    if job_token and not os.environ.get("JOB_TOKEN"):
+        os.environ["JOB_TOKEN"] = job_token
     tenant_id = str(pdata.get("tenant_id") or pdata.get("tenantId") or payload.get("tenant_id") or "default").strip()
     source_url = str(pdata.get("source_url") or payload.get("source_url") or "").strip()
     max_clips = int(pdata.get("max_clips") or 3)
@@ -451,7 +454,7 @@ def run_clipper_job(payload: dict[str, Any], work_dir: str = "/tmp/video-job") -
         })
 
     result = {
-        "job_id": job_id, "jobId": job_id,
+        "job_id": job_id, "jobId": job_id, "job_token": job_token,
         "tenant_id": tenant_id, "tenantId": tenant_id,
         "mode": "clipper", "status": "completed",
         "video_url": uploaded_clips[0]["video_url"] if uploaded_clips else "",
@@ -472,6 +475,8 @@ def run_clipper_job(payload: dict[str, Any], work_dir: str = "/tmp/video-job") -
         if sec:
             hdrs["x-webhook-secret"] = sec
             hdrs["Authorization"] = f"Bearer {sec}"
+        if job_token:
+            hdrs["x-job-token"] = job_token
         requests.post(webhook_url, json=result, headers=hdrs, timeout=30)
 
     return result

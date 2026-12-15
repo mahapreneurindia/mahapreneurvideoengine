@@ -41,6 +41,7 @@ def _post_webhook(
     callback_url: str | None,
     webhook_secret: str | None,
     body: dict,
+    job_token: str = "",
 ) -> None:
     if not callback_url:
         return
@@ -50,12 +51,16 @@ def _post_webhook(
         or os.getenv("VIDEO_WEBHOOK_SECRET")
         or ""
     ).strip()
+    tok = (job_token or os.getenv("JOB_TOKEN") or "").strip()
     headers = {"Content-Type": "application/json"}
     if secret:
         headers["x-webhook-secret"] = secret
+    if tok:
+        headers["x-job-token"] = tok
+    send_body = {**body, "job_token": tok} if tok and "job_token" not in body else body
     try:
-        resp = requests.post(callback_url, json=body, headers=headers, timeout=15)
-        print(f"Webhook POST {body.get('status')} -> HTTP {resp.status_code}")
+        resp = requests.post(callback_url, json=send_body, headers=headers, timeout=15)
+        print(f"Webhook POST {send_body.get('status')} -> HTTP {resp.status_code}")
     except Exception as exc:
         print(f"WARNING: Webhook POST failed: {exc}")
 
@@ -175,6 +180,9 @@ def main() -> None:
     payload = _load_payload(args.payload_file)
     course_project_id = str(payload.get("course_project_id") or "")
     tenant_id = str(payload.get("tenant_id") or "")
+    job_token = str(os.getenv("JOB_TOKEN") or payload.get("job_token") or "").strip()
+    if job_token and not os.getenv("JOB_TOKEN"):
+        os.environ["JOB_TOKEN"] = job_token
     course_title = str(payload.get("course_title") or "Course")
     language = str(payload.get("language") or "en-IN")
     voice_provider = str(payload.get("voice_provider") or "sarvam")

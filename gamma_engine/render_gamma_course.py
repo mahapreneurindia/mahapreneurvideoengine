@@ -370,10 +370,15 @@ def main() -> None:
     if isinstance(data.get("script_data"), dict):
         data = {**data, **data["script_data"]}
 
+    from engine.gamma_deck import resolve_gamma_api_key
+
     job_id = str(data.get("job_id") or os.environ.get("JOB_ID") or "gamma_job").strip()
-    gamma_api_key = str(data.get("gamma_api_key") or os.environ.get("GAMMA_API_KEY") or "").strip()
+    job_token = str(os.environ.get("JOB_TOKEN") or data.get("job_token") or "").strip()
+    if job_token and not os.environ.get("JOB_TOKEN"):
+        os.environ["JOB_TOKEN"] = job_token
+    gamma_api_key = resolve_gamma_api_key(data)
     if not gamma_api_key:
-        raise RuntimeError("GAMMA_API_KEY is missing from payload and environment.")
+        raise RuntimeError("GAMMA_API_KEY is missing from environment, job-config, and payload.")
 
     render_mode = str(data.get("render_mode") or "gamma_course").strip().lower()
     gamma_mode = str(

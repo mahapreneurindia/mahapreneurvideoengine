@@ -88,6 +88,7 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           COURSE_PAYLOAD_JSON: ${{ inputs.payload_json }}
           COURSE_PAYLOAD_URL: ${{ inputs.payload_url }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}

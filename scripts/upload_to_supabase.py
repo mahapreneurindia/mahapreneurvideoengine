@@ -87,17 +87,22 @@ def _upload_via_signed_url(
     content_type: str,
     nextjs_url: str,
     webhook_secret: str,
+    job_token: str = "",
 ) -> str:
     """Request signedUploadUrl from Next.js and stream file via HTTP PUT with retries."""
     import time as _time
 
     sign_endpoint = f"{nextjs_url.rstrip('/')}/api/video/signed-upload-url"
+    tok = (job_token or os.environ.get("JOB_TOKEN") or "").strip()
     hdrs = {"Content-Type": "application/json"}
     if webhook_secret:
         hdrs["x-webhook-secret"] = webhook_secret
+    if tok:
+        hdrs["x-job-token"] = tok
     req_body = {
         "tenantId": tenant_id or "default",
         "jobId": job_id or "default",
+        "jobToken": tok,
         "filename": filename,
         "contentType": content_type,
     }
@@ -142,6 +147,7 @@ def upload_single_file(
     remote_name: str | None = None,
     object_key: str | None = None,
     tenant_id: str = "default",
+    job_token: str = "",
 ) -> str:
     """Upload one asset via Next.js signed-upload-url (primary) or SUPABASE_SERVICE_KEY (local fallback)."""
     if not os.path.exists(file_path):
@@ -175,6 +181,7 @@ def upload_single_file(
                 content_type=resolved_ctype,
                 nextjs_url=nextjs_url,
                 webhook_secret=webhook_secret,
+                job_token=job_token,
             )
 
         if not supabase_url or not supabase_key:
@@ -250,6 +257,9 @@ def main():
         or pdata.get("tenantId")
         or "default"
     )
+    job_token = (os.environ.get("JOB_TOKEN") or str(pdata.get("job_token") or "")).strip()
+    if job_token and not os.environ.get("JOB_TOKEN"):
+        os.environ["JOB_TOKEN"] = job_token
     aspect_ratio = str(meta.get("aspect_ratio") or pdata.get("aspect_ratio") or "16:9")
     render_style = str(
         meta.get("render_style")
