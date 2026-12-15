@@ -113,6 +113,9 @@ jobs:
           HEYGEN_API_KEY: ${{ secrets.HEYGEN_API_KEY }}
           FAL_API_KEY: ${{ secrets.FAL_API_KEY }}
           GAMMA_API_KEY: ${{ secrets.GAMMA_API_KEY }}
+          NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
+          VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
@@ -157,6 +160,9 @@ jobs:
 
       - name: Upload to Supabase Storage
         env:
+          NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
+          VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}

@@ -79,17 +79,71 @@ def compress_video_for_upload(input_path: str) -> str:
     return temp_path
 
 
+def _upload_via_signed_url(
+    upload_path: str,
+    job_id: str,
+    tenant_id: str,
+    filename: str,
+    content_type: str,
+    nextjs_url: str,
+    webhook_secret: str,
+) -> str:
+    """Request signedUploadUrl from Next.js and stream file via HTTP PUT with retries."""
+    import time as _time
+
+    sign_endpoint = f"{nextjs_url.rstrip('/')}/api/video/signed-upload-url"
+    hdrs = {"Content-Type": "application/json"}
+    if webhook_secret:
+        hdrs["x-webhook-secret"] = webhook_secret
+    req_body = {
+        "tenantId": tenant_id or "default",
+        "jobId": job_id or "default",
+        "filename": filename,
+        "contentType": content_type,
+    }
+    resp = requests.post(sign_endpoint, json=req_body, headers=hdrs, timeout=30)
+    if resp.status_code not in (200, 201):
+        raise RuntimeError(f"signed-upload-url failed ({resp.status_code}): {resp.text[:300]}")
+    data = resp.json()
+    signed_url = str(data.get("signedUploadUrl") or data.get("signedUrl") or data.get("uploadUrl") or "").strip()
+    public_url = str(data.get("publicUrl") or "").strip()
+    if not signed_url or not public_url:
+        raise RuntimeError("signed-upload-url response missing signedUploadUrl or publicUrl")
+
+    safe_target = signed_url.split("?", 1)[0]
+    put_headers = {"Content-Type": content_type, "x-upsert": "true"}
+    last_exc: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            print(f"Uploading {upload_path} via signed PUT (attempt {attempt}/3) -> {safe_target}")
+            with open(upload_path, "rb") as f:
+                put_resp = requests.put(signed_url, data=f, headers=put_headers, timeout=180)
+            if put_resp.status_code in (200, 201, 204):
+                print(f"Signed-URL upload successful -> {public_url}")
+                return public_url
+            if put_resp.status_code >= 500 or put_resp.status_code == 429:
+                last_exc = RuntimeError(f"Signed PUT HTTP {put_resp.status_code}")
+                _time.sleep(2 * attempt)
+                continue
+            raise RuntimeError(f"Signed PUT failed ({put_resp.status_code}): {put_resp.text[:300]}")
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last_exc = exc
+            _time.sleep(2 * attempt)
+    raise RuntimeError(f"Signed PUT exhausted retries: {last_exc}")
+
+
 def upload_single_file(
     file_path: str,
     job_id: str,
-    supabase_url: str,
-    supabase_key: str,
+    supabase_url: str = "",
+    supabase_key: str = "",
     bucket: str = "media",
     content_type: str | None = None,
     remote_name: str | None = None,
     object_key: str | None = None,
+    tenant_id: str = "default",
 ) -> str:
-    """Upload one asset (MP4/PNG) to Supabase Storage idempotently with 45MB safeguard."""
+    """Upload one asset via Next.js signed-upload-url (primary) or SUPABASE_SERVICE_KEY (local fallback)."""
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"File not found at {file_path}")
 
@@ -107,16 +161,33 @@ def upload_single_file(
     file_name = remote_name or os.path.basename(file_path)
     resolved_key = (object_key or f"{job_id}/{file_name}").lstrip("/")
     resolved_ctype = content_type or ("image/png" if resolved_key.lower().endswith(".png") else "video/mp4")
-    endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{resolved_key}"
-    headers = {
-        "Authorization": f"Bearer {supabase_key}",
-        "apikey": supabase_key,
-        "Content-Type": resolved_ctype,
-        "x-upsert": "true",
-    }
+
+    nextjs_url = (os.environ.get("NEXTJS_APP_URL") or "").strip().rstrip("/")
+    webhook_secret = (os.environ.get("VIDEO_WEBHOOK_SECRET") or os.environ.get("WEBHOOK_SECRET") or "").strip()
 
     try:
-        print(f"Uploading {upload_path} to {endpoint}...")
+        if nextjs_url:
+            return _upload_via_signed_url(
+                upload_path=upload_path,
+                job_id=job_id,
+                tenant_id=tenant_id,
+                filename=resolved_key,
+                content_type=resolved_ctype,
+                nextjs_url=nextjs_url,
+                webhook_secret=webhook_secret,
+            )
+
+        if not supabase_url or not supabase_key:
+            raise RuntimeError("NEXTJS_APP_URL and SUPABASE_SERVICE_KEY/ROLE_KEY are both missing.")
+
+        endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{resolved_key}"
+        headers = {
+            "Authorization": f"Bearer {supabase_key}",
+            "apikey": supabase_key,
+            "Content-Type": resolved_ctype,
+            "x-upsert": "true",
+        }
+        print(f"Uploading {upload_path} to {endpoint} (local key fallback)...")
         with open(upload_path, "rb") as f:
             response = requests.post(endpoint, headers=headers, data=f, timeout=120)
         if response.status_code in (400, 409) and (
@@ -125,22 +196,21 @@ def upload_single_file(
             print(f"Object already exists ({response.status_code}); retrying with PUT...")
             with open(upload_path, "rb") as f:
                 response = requests.put(endpoint, headers=headers, data=f, timeout=120)
+
+        if response.status_code not in (200, 201):
+            raise RuntimeError(
+                f"Upload failed! Status code: {response.status_code}\nResponse: {response.text}"
+            )
+        public_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{resolved_key}"
+        print("Upload successful!")
+        print(public_url)
+        return public_url
     finally:
         if temp_compressed and os.path.exists(temp_compressed):
             try:
                 os.remove(temp_compressed)
             except OSError:
                 pass
-
-    if response.status_code not in (200, 201):
-        raise RuntimeError(
-            f"Upload failed! Status code: {response.status_code}\nResponse: {response.text}"
-        )
-
-    public_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{resolved_key}"
-    print("Upload successful!")
-    print(public_url)
-    return public_url
 
 
 def main():
@@ -151,12 +221,13 @@ def main():
     parser.add_argument("--result-out", default=None)
     args = parser.parse_args()
 
+    nextjs_url = (os.environ.get("NEXTJS_APP_URL") or "").strip().rstrip("/")
     supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
-    supabase_key = os.environ.get("SUPABASE_SERVICE_KEY")
+    supabase_key = (os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "media").strip() or "media"
 
-    if not supabase_url or not supabase_key:
-        print("Error: SUPABASE_URL or SUPABASE_SERVICE_KEY environment variables missing.")
+    if not nextjs_url and (not supabase_url or not supabase_key):
+        print("Error: NEXTJS_APP_URL or SUPABASE_URL/SUPABASE_SERVICE_KEY must be set.")
         sys.exit(1)
 
     job_dir = os.path.dirname(os.path.abspath(args.file_path))
@@ -208,7 +279,7 @@ def main():
                     suffix=str(item.get("label") or f"var{idx_v}"),
                 )
                 v_url = upload_single_file(
-                    v_path, args.job_id, supabase_url, supabase_key, bucket, object_key=v_key
+                    v_path, args.job_id, supabase_url, supabase_key, bucket, object_key=v_key, tenant_id=tenant_id
                 )
                 variations.append(
                     {
@@ -229,7 +300,7 @@ def main():
                     render_style=render_style,
                 )
                 primary_url = upload_single_file(
-                    args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key
+                    args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key, tenant_id=tenant_id
                 )
             if args.result_out:
                 with open(args.result_out, "w", encoding="utf-8") as rf:
@@ -248,7 +319,7 @@ def main():
                 suffix="documentary_master",
             )
             primary_url = upload_single_file(
-                args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key
+                args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key, tenant_id=tenant_id
             )
             result_data = {
                 "video_url": primary_url,
@@ -269,7 +340,7 @@ def main():
                 )
                 result_data["stitched_cover_url"] = upload_single_file(
                     sc_path, args.job_id, supabase_url, supabase_key, bucket,
-                    content_type="image/png", object_key=sc_key,
+                    content_type="image/png", object_key=sc_key, tenant_id=tenant_id,
                 )
             if args.result_out:
                 with open(args.result_out, "w", encoding="utf-8") as rf:
@@ -284,7 +355,7 @@ def main():
                 render_style=render_style,
             )
             primary_url = upload_single_file(
-                args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key
+                args.file_path, args.job_id, supabase_url, supabase_key, bucket, object_key=main_key, tenant_id=tenant_id
             )
             result_data: dict = {"video_url": primary_url, "object_key": main_key}
             thumb_p = meta.get("thumbnail_path")
@@ -298,7 +369,7 @@ def main():
                 )
                 result_data["thumbnail_url"] = upload_single_file(
                     thumb_p, args.job_id, supabase_url, supabase_key, bucket,
-                    content_type="image/png", object_key=thumb_key,
+                    content_type="image/png", object_key=thumb_key, tenant_id=tenant_id,
                 )
             reel_p = meta.get("reel_cover_path")
             if reel_p and os.path.isfile(reel_p):
@@ -311,7 +382,7 @@ def main():
                 )
                 result_data["reel_cover_url"] = upload_single_file(
                     reel_p, args.job_id, supabase_url, supabase_key, bucket,
-                    content_type="image/png", object_key=reel_key,
+                    content_type="image/png", object_key=reel_key, tenant_id=tenant_id,
                 )
             if args.result_out:
                 with open(args.result_out, "w", encoding="utf-8") as rf:

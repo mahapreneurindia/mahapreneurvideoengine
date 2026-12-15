@@ -137,7 +137,17 @@ def _build_lesson_audio(
     return mixed_wav
 
 
-def _upload_to_supabase(local_mp4: str, object_path: str) -> str:
+def _upload_to_supabase(
+    local_mp4: str,
+    object_path: str,
+    tenant_id: str = "default",
+    job_id: str = "course",
+) -> str:
+    scripts_dir = os.path.join(REPO_ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from upload_to_supabase import upload_single_file
+
     supabase_url = (os.getenv("SUPABASE_URL") or "").rstrip("/")
     service_key = (
         os.getenv("SUPABASE_SERVICE_KEY")
@@ -145,30 +155,16 @@ def _upload_to_supabase(local_mp4: str, object_path: str) -> str:
         or ""
     ).strip()
     bucket = (os.getenv("SUPABASE_STORAGE_BUCKET") or "videos").strip() or "videos"
-
-    if not supabase_url or not service_key:
-        raise RuntimeError("SUPABASE_URL or SUPABASE_SERVICE_KEY is missing.")
-
-    endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
-    headers = {
-        "Authorization": f"Bearer {service_key}",
-        "apikey": service_key,
-        "Content-Type": "video/mp4",
-        "x-upsert": "true",
-    }
-    print(f"Uploading {local_mp4} -> {endpoint}")
-    with open(local_mp4, "rb") as f:
-        resp = requests.post(endpoint, headers=headers, data=f, timeout=120)
-    if resp.status_code in (400, 409) and (
-        "KeyAlreadyExists" in resp.text or "Duplicate" in resp.text
-    ):
-        print(f"Object already exists ({resp.status_code}); retrying with PUT...")
-        with open(local_mp4, "rb") as f:
-            resp = requests.put(endpoint, headers=headers, data=f, timeout=120)
-    if resp.status_code not in (200, 201):
-        raise RuntimeError(f"Supabase upload failed ({resp.status_code}): {resp.text}")
-
-    return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
+    return upload_single_file(
+        file_path=local_mp4,
+        job_id=job_id,
+        supabase_url=supabase_url,
+        supabase_key=service_key,
+        bucket=bucket,
+        content_type="video/mp4",
+        object_key=object_path,
+        tenant_id=tenant_id,
+    )
 
 
 def main() -> None:
@@ -277,7 +273,12 @@ def main() -> None:
             )
 
             object_path = f"{storage_prefix}/courses/{course_project_id}/lesson_{mod_num}_{les_num}.mp4"
-            video_url = _upload_to_supabase(out_mp4, object_path)
+            video_url = _upload_to_supabase(
+                out_mp4,
+                object_path,
+                tenant_id=tenant_id or "default",
+                job_id=lesson_id or course_project_id or "course",
+            )
 
             _post_webhook(
                 callback_url,

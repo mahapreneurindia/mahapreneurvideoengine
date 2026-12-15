@@ -321,8 +321,19 @@ def _compile_stillimage_mp4(
     return out_mp4
 
 
-def _upload_artifact(local_path: str, object_subpath: str, content_type: str) -> str:
-    """Upload an artifact to Supabase Storage with x-upsert: true and PUT fallback."""
+def _upload_artifact(
+    local_path: str,
+    object_subpath: str,
+    content_type: str,
+    tenant_id: str = "default",
+    job_id: str = "gamma_job",
+) -> str:
+    """Upload an artifact via Next.js signed-upload-url (primary) or SUPABASE_SERVICE_KEY (fallback)."""
+    scripts_dir = os.path.join(REPO_ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from upload_to_supabase import upload_single_file
+
     supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
     supabase_key = (
         os.environ.get("SUPABASE_SERVICE_KEY")
@@ -330,27 +341,16 @@ def _upload_artifact(local_path: str, object_subpath: str, content_type: str) ->
         or ""
     ).strip()
     bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "media").strip() or "media"
-    if not supabase_url or not supabase_key:
-        raise RuntimeError("SUPABASE_URL or SUPABASE_SERVICE_KEY is missing.")
-
-    endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_subpath}"
-    headers = {
-        "Authorization": f"Bearer {supabase_key}",
-        "apikey": supabase_key,
-        "Content-Type": content_type,
-        "x-upsert": "true",
-    }
-    print(f"Uploading {local_path} -> {endpoint}")
-    with open(local_path, "rb") as fh:
-        resp = requests.post(endpoint, headers=headers, data=fh, timeout=180)
-    if resp.status_code in (400, 409) and (
-        "KeyAlreadyExists" in resp.text or "Duplicate" in resp.text
-    ):
-        with open(local_path, "rb") as fh:
-            resp = requests.put(endpoint, headers=headers, data=fh, timeout=180)
-    if resp.status_code not in (200, 201):
-        raise RuntimeError(f"Supabase upload failed ({resp.status_code}): {resp.text}")
-    return f"{supabase_url}/storage/v1/object/public/{bucket}/{object_subpath}"
+    return upload_single_file(
+        file_path=local_path,
+        job_id=job_id,
+        supabase_url=supabase_url,
+        supabase_key=supabase_key,
+        bucket=bucket,
+        content_type=content_type,
+        object_key=object_subpath,
+        tenant_id=tenant_id,
+    )
 
 
 def main() -> None:
