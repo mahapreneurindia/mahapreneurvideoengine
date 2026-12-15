@@ -16,7 +16,9 @@ COMMONS_API_URL = "https://commons.wikimedia.org/w/api.php"
 OPENVERSE_API_URL = "https://api.openverse.org/v1/images/"
 COVERR_API_URL = "https://api.coverr.co/videos"
 UNSPLASH_API_URL = "https://api.unsplash.com/search/photos"
-GEMINI_IMAGE_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
+GEMINI_IMAGE_MODELS = ("gemini-3.1-flash-image-preview", "gemini-3.1-flash-image")
+GEMINI_IMAGE_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_IMAGE_MODELS[0]}:generateContent"
+GEMINI_TEXT_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.1-flash-lite-preview", "gemini-2.5-flash"]
 
 _BAD_COMMONS_TERMS = (
     "svg", "icon", "logo", "diagram", "chart", "flag_of", "coat_of_arms", "locator", "map_of",
@@ -205,7 +207,7 @@ def generate_gemini_scene_still(
     aspect_ratio: str = "16:9",
     out_img: str = "",
 ) -> str | None:
-    """Tier 5: Generate a text-free photorealistic scene still via Gemini 2.5 Flash Image."""
+    """Tier 5: Generate a text-free photorealistic scene still via Gemini 3.1 Flash Image (with fallback)."""
     if not api_key or not visual_cue or not out_img:
         return None
     ar = "9:16" if aspect_ratio == "9:16" else "16:9"
@@ -213,32 +215,35 @@ def generate_gemini_scene_still(
         f"Photorealistic editorial photograph of {visual_cue}. "
         f"Aspect ratio {ar}. Clean natural lighting, Indian context, no text, no watermarks, no logos."
     )
-    try:
-        resp = requests.post(
-            f"{GEMINI_IMAGE_URL}?key={api_key}",
-            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]},
-            },
-            timeout=45,
-        )
-        if resp.status_code != 200:
-            print(f"Gemini still skipped (HTTP {resp.status_code}): {resp.text[:160]}")
-            return None
-        cands = resp.json().get("candidates") or []
-        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-        b64 = ""
-        for p in parts:
-            inline = p.get("inlineData") or p.get("inline_data") or {}
-            if inline.get("data"):
-                b64 = inline["data"]
-                break
-        if not b64:
-            return None
-        os.makedirs(os.path.dirname(os.path.abspath(out_img)), exist_ok=True)
-        Path(out_img).write_bytes(base64.b64decode(b64))
-        return out_img if os.path.getsize(out_img) > 512 else None
-    except Exception as exc:
-        print(f"Gemini still generation skipped ({exc})")
-        return None
+    for model_id in GEMINI_IMAGE_MODELS:
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+        try:
+            resp = requests.post(
+                f"{endpoint}?key={api_key}",
+                headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseModalities": ["IMAGE"]},
+                },
+                timeout=45,
+            )
+            if resp.status_code != 200:
+                print(f"Gemini still ({model_id}) skipped (HTTP {resp.status_code}): {resp.text[:160]}")
+                continue
+            cands = resp.json().get("candidates") or []
+            parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            b64 = ""
+            for p in parts:
+                inline = p.get("inlineData") or p.get("inline_data") or {}
+                if inline.get("data"):
+                    b64 = inline["data"]
+                    break
+            if not b64:
+                continue
+            os.makedirs(os.path.dirname(os.path.abspath(out_img)), exist_ok=True)
+            Path(out_img).write_bytes(base64.b64decode(b64))
+            if os.path.getsize(out_img) > 512:
+                return out_img
+        except Exception as exc:
+            print(f"Gemini still ({model_id}) skipped ({exc})")
+    return None

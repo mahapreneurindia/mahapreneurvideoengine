@@ -14,10 +14,26 @@ SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 DEFAULT_SARVAM_SPEAKER = "kavya"
 DEFAULT_SARVAM_MODEL = "bulbul:v3"
 V4_SARVAM_MODEL = "bulbul:v4-flash"
-CLASSIC_V3_SPEAKERS = {"shubh", "priya", "kavya", "meera", "pavithra", "maitreyi", "arvind", "amol", "amartya", "diya", "neel", "misha", "vian", "arjun", "maya", "anushka", "abhilash", "manisha", "vidya", "arya", "karun", "hitesh"}
+MODEL_VALID_VOICES: dict[str, set[str]] = {
+    "bulbul:v3": {
+        "shubh", "ritu", "kavya", "priya", "meera", "pavithra", "maitreyi",
+        "arvind", "amol", "amartya", "diya", "neel", "misha", "vian",
+        "arjun", "maya", "arya", "karun", "hitesh",
+    },
+    "bulbul:v4-flash": {
+        "shubh", "ritu", "kavya", "priya", "meera", "amelia", "rohan",
+    },
+}
+CLASSIC_V3_SPEAKERS = MODEL_VALID_VOICES["bulbul:v3"]
+LEGACY_VOICE_TO_V3: dict[str, str] = {
+    "abhilash": "shubh",
+    "anushka": "ritu",
+    "manisha": "kavya",
+    "vidya": "ritu",
+}
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
-MAX_SARVAM_CHUNK_CHARS = 450
-DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "abhilash", "expert": "anushka"}
+MAX_SARVAM_CHUNK_CHARS = 1500
+DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "shubh", "expert": "ritu"}
 
 _LANG_TTS_PROFILES: dict[str, tuple[str, str, str]] = {
     "en": ("en-IN", "shubh", "en-IN-PrabhatNeural"),
@@ -201,25 +217,31 @@ def normalize_text_for_tts(
 
 
 def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> list[str]:
-    """Split text on sentence boundaries (।, ., ?, !) into chunks <= max_chars without truncation."""
-    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
-    if not cleaned:
+    """Paragraph-aware chunking up to ~1500 chars, preserving paragraph/sentence boundaries."""
+    raw = (text or "").strip()
+    if not raw:
         return []
+    cleaned = re.sub(r"\s+", " ", raw).strip()
     if len(cleaned) <= max_chars:
         return [cleaned]
 
-    sentences = [s.strip() for s in re.split(r"(?<=[।.!?])\s+", cleaned) if s.strip()]
+    paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n+", raw) if p.strip()]
+    units: list[str] = []
+    for para in paragraphs:
+        if len(para) <= max_chars:
+            units.append(para)
+        else:
+            units.extend(s.strip() for s in re.split(r"(?<=[।.!?])\s+", para) if s.strip())
+
     chunks: list[str] = []
     buf = ""
-    for sent in sentences:
-        if len(sent) > max_chars:
+    for unit in units:
+        if len(unit) > max_chars:
             if buf:
                 chunks.append(buf)
                 buf = ""
-            # Split long sentence on word boundaries without losing trailing words
-            words = sent.split(" ")
             sub = ""
-            for w in words:
+            for w in unit.split(" "):
                 if len(sub) + len(w) + 1 <= max_chars:
                     sub = f"{sub} {w}".strip()
                 else:
@@ -230,12 +252,12 @@ def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> lis
                 buf = sub
             continue
 
-        if len(buf) + len(sent) + 1 <= max_chars:
-            buf = f"{buf} {sent}".strip()
+        if len(buf) + len(unit) + 1 <= max_chars:
+            buf = f"{buf} {unit}".strip()
         else:
             if buf:
                 chunks.append(buf)
-            buf = sent
+            buf = unit
     if buf:
         chunks.append(buf)
     assert " ".join(chunks) == cleaned, f"TTS chunking mismatch: {len(' '.join(chunks))} != {len(cleaned)}"
@@ -350,21 +372,26 @@ def resolve_ugc_speaker(
 def resolve_tts_model_and_speaker(
     tts_model: str | None = None,
     speaker: str | None = None,
+    lang_code: str = "mr-IN",
 ) -> tuple[str, str]:
-    """Resolve Sarvam TTS model & speaker with bulbul:v4-flash support and bulbul:v3 fallback."""
-    chosen_speaker = (
+    """Resolve Sarvam TTS model (bulbul:v3 default) & validate voice ID against MODEL_VALID_VOICES."""
+    raw_model = (
+        (tts_model or os.environ.get("SARVAM_TTS_MODEL") or os.environ.get("SARVAM_MODEL") or DEFAULT_SARVAM_MODEL).strip()
+    ) or DEFAULT_SARVAM_MODEL
+    chosen = (
         (speaker or os.environ.get("SARVAM_SPEAKER") or DEFAULT_SARVAM_SPEAKER).strip()
         or DEFAULT_SARVAM_SPEAKER
-    )
-    raw_model = (
-        (tts_model or os.environ.get("SARVAM_TTS_MODEL") or os.environ.get("SARVAM_MODEL") or "").strip()
-    )
-    if raw_model:
-        return raw_model, chosen_speaker
-    # Default safely to bulbul:v4-flash when a v4 persona ID is supplied, else bulbul:v3
-    if chosen_speaker.lower() not in CLASSIC_V3_SPEAKERS:
-        return V4_SARVAM_MODEL, chosen_speaker
-    return DEFAULT_SARVAM_MODEL, chosen_speaker
+    ).lower()
+
+    if raw_model == DEFAULT_SARVAM_MODEL and chosen in LEGACY_VOICE_TO_V3:
+        chosen = LEGACY_VOICE_TO_V3[chosen]
+
+    valid_set = MODEL_VALID_VOICES.get(raw_model)
+    if valid_set and chosen not in valid_set:
+        safe_lang_fallback = "ritu" if "hi" in (lang_code or "").lower() else "shubh"
+        print(f"[SarvamTTS] Voice {chosen!r} invalid for {raw_model}; mapping safely to {safe_lang_fallback!r}")
+        chosen = safe_lang_fallback
+    return raw_model, chosen
 
 
 def _request_sarvam_chunks(
@@ -484,7 +511,9 @@ def synthesize_marathi_tts(
         if (ugc_config is not None or str(speaker_slot).lower() == "secondary")
         else lang_default_speaker
     )
-    model, resolved_speaker = resolve_tts_model_and_speaker(tts_model=tts_model, speaker=effective_speaker)
+    model, resolved_speaker = resolve_tts_model_and_speaker(
+        tts_model=tts_model, speaker=effective_speaker, lang_code=target_lang
+    )
 
     if key:
         chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)

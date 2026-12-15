@@ -163,7 +163,8 @@ def main() -> None:
                 assert loaded["shot_type"] == shot["shot_type"]
 
     # 4. Verify TTS model resolution, brand_kit, word_aligner fallback, 2d_data_chart, and covers
-    assert resolve_tts_model_and_speaker(speaker="custom_v4_persona")[0] == "bulbul:v4-flash"
+    assert resolve_tts_model_and_speaker(tts_model="bulbul:v4-flash", speaker="amelia") == ("bulbul:v4-flash", "amelia")
+    assert resolve_tts_model_and_speaker(speaker="abhilash") == ("bulbul:v3", "shubh")
     assert resolve_tts_model_and_speaker(speaker="shubh")[0] == "bulbul:v3"
 
     assert any(s["shot_type"] == "2d_data_chart" and s.get("chart_data") for s in shots), "Expected 2d_data_chart shot"

@@ -13,7 +13,12 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from tts_sarvam import normalize_text_for_tts, resolve_sarvam_language_and_voice
+from tts_sarvam import (
+    _split_tts_chunks,
+    normalize_text_for_tts,
+    resolve_sarvam_language_and_voice,
+    resolve_tts_model_and_speaker,
+)
 
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 DEFAULT_SARVAM_SPEAKERS = {
@@ -185,8 +190,9 @@ def _synthesize_sarvam(
         return False
 
     lang, speaker, _ = resolve_sarvam_language_and_voice(language=language, speaker=voice_id)
+    _, speaker = resolve_tts_model_and_speaker(tts_model="bulbul:v3", speaker=speaker, lang_code=lang)
     norm_text = normalize_text_for_tts(text, language=lang)
-    chunks = _split_sentences(norm_text, max_chars=450)
+    chunks = _split_tts_chunks(norm_text, max_chars=1500)
     if not chunks:
         return False
 
