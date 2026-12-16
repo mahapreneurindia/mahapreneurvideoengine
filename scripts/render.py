@@ -126,6 +126,8 @@ def get_sarvam_audio(
     pronunciation_overrides: dict[str, str] | None = None,
     tts_provider: str | None = None,
     voice_gender: str | None = None,
+    brand_name: str = "",
+    brand_pronunciation: str = "",
 ) -> str:
     """Generate voiceover audio via primary edge-tts or opt-in Sarvam AI TTS."""
     audio_path = os.path.join(WORK_DIR, f"audio_{index}.wav")
@@ -142,6 +144,8 @@ def get_sarvam_audio(
         pronunciation_overrides=pronunciation_overrides,
         tts_provider=tts_provider,
         voice_gender=voice_gender,
+        brand_name=brand_name,
+        brand_pronunciation=brand_pronunciation,
     )
 
 
@@ -1898,6 +1902,12 @@ def main() -> None:
         work_dir=WORK_DIR,
         course_meta=course_meta,
     )
+    brand_pronunciation = str(
+        script_data.get("brand_pronunciation") or data.get("brand_pronunciation") or payload.get("brand_pronunciation") or ""
+    ).strip()
+    presenter_name_root = str(
+        script_data.get("presenter_name") or data.get("presenter_name") or payload.get("presenter_name") or ""
+    ).strip()
     tts_provider = str(
         script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or ""
     ).strip().lower() or None
@@ -2013,6 +2023,18 @@ def main() -> None:
                 or ""
             )
         )
+        # Dedupe closing CTA on final body scene when Branded Outro Card will speak it
+        if i == len(chapters) - 1 and len(chapters) > 1 and (brand_kit.get("brand_name") or brand_kit.get("outro_tagline")):
+            stripped_n = re.sub(
+                r"(?:\s*(?:Follow\s+[^.!?]*?(?:for\s+daily\s+updates|for\s+more\s+insights|for\s+updates)[.!?]?|दररोज[^\u0964.!?]*फॉलो\s*करा[\u0964.!?]?|दैनिक[^\u0964.!?]*फॉलो\s*करें[\u0964.!?]?))\s*$",
+                "",
+                narration,
+                flags=re.IGNORECASE,
+            ).strip()
+            if len(stripped_n) >= 12:
+                narration = stripped_n
+        if presenter_name_root and not chapter.get("presenter_name"):
+            chapter["presenter_name"] = presenter_name_root
         map_location = chapter.get("map_location") or chapter.get("location")
         custom_image_url = chapter.get("custom_image_url") or chapter.get("image_url")
         highlight_stat = chapter.get("highlight_stat") or chapter.get("stamp_text")
@@ -2048,6 +2070,8 @@ def main() -> None:
             pronunciation_overrides=pronunciation_overrides,
             tts_provider=tts_provider,
             voice_gender=voice_gender,
+            brand_name=brand_kit.get("brand_name", ""),
+            brand_pronunciation=brand_pronunciation,
         )
         if pacing_preset == "zack_explainer":
             audio_file = tighten_wav_silence(audio_file)
@@ -2280,6 +2304,11 @@ def main() -> None:
                 platform_target=platform_target,
                 outro_narration=outro_narration,
                 language=job_language,
+                tts_provider=tts_provider,
+                voice_gender=voice_gender,
+                tts_model=tts_model,
+                tts_speaker=tts_speaker,
+                brand_pronunciation=brand_pronunciation,
             )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()

@@ -115,9 +115,19 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
         ]
     ).lower()
 
-    if any(k in blob for k in ("पूर्वी", "आता", "तुलना", "before", "after", " vs ")):
-        return "comparison_split"
-    if any(k in blob for k in ("roi", "वाढ", "नफा", "उत्पन्न", "growth", "bar")):
+    has_pros_cons = bool(
+        isinstance(shot.get("pros"), list) and shot.get("pros")
+        and isinstance(shot.get("cons"), list) and shot.get("cons")
+    ) or bool(
+        isinstance(shot.get("comparison"), dict)
+        and shot["comparison"].get("left_points")
+        and shot["comparison"].get("right_points")
+    )
+    if has_pros_cons or any(k in blob for k in ("पूर्वी", "आता", "तुलना", " vs ")):
+        if has_pros_cons:
+            return "comparison_split"
+        return "timeline_steps"
+    if isinstance(shot.get("chart_data"), dict) or isinstance(shot.get("chart_bars"), list):
         return "bar_chart"
     if any(k in blob for k in ("कागदपत्र", "दस्तऐवज", "आधार", "पॅन", "aadhaar", "pan", "dpr", "project report", "document", "प्रकल्प अहवाल")):
         return "documents_checklist"
@@ -131,13 +141,13 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
         return "domicile_maharashtra"
     if any(k in blob for k in ("पुरवठा", "साखळी", "supply", "ग्राहक", "बाजार", "मार्केट", "विक्री", "प्रक्रिया", "टप्पे", "step", "process")):
         return "timeline_steps"
-    if any(k in blob for k in ("₹", "%", "लाख", "कोटी", "अनुदान", "कर्ज", "सबसिडी", "subsidy", "loan", "margin", "व्याज", "रक्कम", "rupee")):
+    if re.search(r"(?:₹|\$|%|\b(?:rs\.?|inr|cr|crore|lakh|lakhs|subsidy|fee|fees|loan|margin|rupee|rupees)\b|लाख|कोटी|अनुदान|कर्ज|सबसिडी|व्याज|रक्कम)", blob, re.IGNORECASE):
         return "donut_chart"
     if any(k in blob for k in ("शेती", "दूध", "डेअरी", "कुक्कुट", "बकरी", "मत्स्य", "पीक", "कृषि", "farm", "dairy", "agri")):
         return "agriculture_dairy"
     if shot_type == "cta_endcard":
         return "cta_outro"
-    return "donut_chart" if scene_index % 2 == 0 else "timeline_steps"
+    return "stat_pulse" if scene_index % 2 == 0 else "timeline_steps"
 
 
 _NUM_RE = re.compile(r"(₹\s*[\d०-९.,–-]+(?:\s*(?:लाख|कोटी|हजार|%))?|[\d०-९]+(?:[.,–-][\d०-९]+)*\s*(?:%|लाख|कोटी|हजार|\+))")
@@ -443,23 +453,14 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           <circle cx="210" cy="166" r="8" fill="#0F172A"/>
         </svg>"""
 
-    # Default & subsidy_chart: animated Rupee coins + percentage radial gauge
+    # Default stat_pulse: clean metric/people ring without currency coin icons
+    ring_lbl = stat_short or f"#{shot_d.get('index', 0) + 1:02d}"
     return f"""
-    <svg viewBox="0 0 420 260" class="hero-svg" data-kind="subsidy_chart">
-      <g id="svg-coins" transform="translate(115, 178)">
-        <ellipse cx="0" cy="24" rx="52" ry="14" fill="#B45309"/>
-        <rect x="-52" y="6" width="104" height="18" fill="#D97706"/>
-        <ellipse cx="0" cy="6" rx="52" ry="14" fill="{accent}"/>
-        <ellipse cx="0" cy="-16" rx="52" ry="14" fill="#FBBF24"/>
-        <ellipse cx="0" cy="-38" rx="52" ry="14" fill="#FDE047" stroke="#FFFFFF" stroke-width="2"/>
-        <text x="0" y="-31" text-anchor="middle" fill="#0F172A" font-size="24" font-weight="900">₹</text>
-      </g>
-      <g transform="translate(292, 130)">
-        <circle cx="0" cy="0" r="68" fill="rgba(15,23,42,0.85)" stroke="rgba(255,255,255,0.14)" stroke-width="14"/>
-        <circle id="svg-donut" cx="0" cy="0" r="68" fill="none" stroke="{accent}" stroke-width="14"
-                stroke-linecap="round" stroke-dasharray="427" stroke-dashoffset="427" transform="rotate(-90 0 0)"/>
-        <text x="0" y="10" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="800">{stat_short or '३५%'}</text>
-      </g>
+    <svg viewBox="0 0 420 260" class="hero-svg" data-kind="stat_pulse">
+      <circle cx="210" cy="130" r="96" fill="none" stroke="{accent}" stroke-width="2" stroke-opacity="0.22"/>
+      <circle id="svg-ripple-1" cx="210" cy="130" r="68" fill="none" stroke="{accent}" stroke-width="3" stroke-opacity="0.45"/>
+      <circle cx="210" cy="130" r="68" fill="rgba(15,23,42,0.88)" stroke="{accent}" stroke-width="6"/>
+      <text x="210" y="140" text-anchor="middle" fill="#FFFFFF" font-size="30" font-weight="900">{ring_lbl}</text>
     </svg>"""
 
 
@@ -757,20 +758,25 @@ def build_scene_html(
     )
     stat_txt = _loc(str(shot.get("highlight_stat") or shot.get("stat") or "").strip())
     header_txt = _loc(
-        str((brand_kit or {}).get("brand_name") or theme.get("header_pill") or "Key Insights").strip()
+        str((brand_kit or {}).get("brand_name") or "Updates").strip()
     )
     step_counter_txt = f"{scene_index + 1:02d} / {max(1, total_scenes):02d}"
     if is_portrait:
         watermark_html = f'<div class="corner-wm step-badge">{html.escape(step_counter_txt)}</div>'
 
-    raw_bullets = shot.get("bullets") or shot.get("points") or shot.get("steps") or []
+    raw_bullets = shot.get("bullets") or shot.get("points") or []
     if not raw_bullets and shot.get("narration"):
-        # Split on full sentence boundaries only — never chop words mid-sentence
-        raw_bullets = [
+        # Split on full sentence boundaries first; if single long sentence, split cleanly on clause boundaries
+        sents = [
             s.strip()
             for s in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"]))
             if s.strip()
-        ][:3]
+        ]
+        if len(sents) < 2 and len(sents) == 1 and len(sents[0]) > 60:
+            clauses = [c.strip(" ,;-") for c in re.split(r",\s+|;\s+|\s+—\s+", sents[0]) if c.strip(" ,;-")]
+            if len(clauses) >= 2:
+                sents = clauses
+        raw_bullets = sents[:3]
     bullets = [_loc(str(b).strip()) for b in raw_bullets if str(b).strip()][:3]
 
     if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
@@ -792,9 +798,9 @@ def build_scene_html(
             is_speaking=True,
             include_all_visemes=True,
         )
-        c_name = html.escape(str((character_dna or {}).get("name") or "").strip())
+        c_name = html.escape(str(shot.get("presenter_name") or (character_dna or {}).get("presenter_name") or (character_dna or {}).get("name") or "").strip())
         c_role = html.escape(str((character_dna or {}).get("role_label") or "").strip())
-        c_tag = f'<div class="char-tag">{c_name}{f" · {c_role}" if c_role else ""}</div>' if (c_name or c_role) else ""
+        c_tag = f'<div class="char-tag">{c_name}{f" · {c_role}" if (c_name and c_role) else ""}</div>' if c_name else ""
         if active_framing == "presenter_spotlight":
             hero_inner_markup = f'<div class="char-spotlight" data-framing="presenter_spotlight">{char_svg}{c_tag}</div>'
         elif active_framing == "split_with_chart":
@@ -922,8 +928,9 @@ html, body {{
   position: absolute; top: 34px; right: 56px; z-index: 25;
   display: inline-flex; align-items: center; gap: 10px;
   padding: 8px 18px; border-radius: 999px;
-  background: rgba(15, 23, 42, 0.68); border: 1.5px solid rgba(255,255,255,0.20);
-  opacity: 0.86;
+  background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(255,255,255,0.38);
+  color: #FFFFFF; font-size: 20px; font-weight: 800;
+  opacity: 1;
 }}
 .wm-img {{ width: 32px; height: 32px; object-fit: contain; border-radius: 8px; }}
 .wm-mono {{

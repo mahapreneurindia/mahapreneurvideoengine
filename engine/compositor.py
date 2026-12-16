@@ -1520,6 +1520,11 @@ def render_2d_animation_video(
     platform_target: str = "universal",
     outro_narration: str = "",
     language: str = "mr-IN",
+    tts_provider: str | None = None,
+    voice_gender: str | None = None,
+    tts_model: str | None = None,
+    tts_speaker: str | None = None,
+    brand_pronunciation: str = "",
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1606,7 +1611,13 @@ def render_2d_animation_video(
             output_path=outro_wav,
             lang_code=language or "mr-IN",
             label="outro",
+            tts_model=tts_model,
+            speaker=tts_speaker,
             pronunciation_overrides=bk.get("pronunciation_overrides") if isinstance(bk.get("pronunciation_overrides"), dict) else None,
+            tts_provider=tts_provider,
+            voice_gender=voice_gender,
+            brand_name=bname,
+            brand_pronunciation=brand_pronunciation,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
         outro_dur = max(2.8, outro_audio_dur + 0.8)
@@ -1682,6 +1693,14 @@ def render_2d_animation_video(
             caption_style=caption_style,
             language=language or "mr-IN",
         )
+        scene_words_path = os.path.join(work_dir, f"scene_{idx}_words.json")
+        try:
+            with open(scene_words_path, "w", encoding="utf-8") as swf:
+                json.dump(caption_phrases, swf, ensure_ascii=False)
+            with open(scene_words_path, "r", encoding="utf-8") as swf:
+                isolated_phrases = json.load(swf)
+        except Exception:
+            isolated_phrases = list(caption_phrases)
         offset_ms = int(round(scene_start_sec * 1000.0))
         for ph in caption_phrases:
             for w in (ph.get("words") or []):
@@ -1765,7 +1784,7 @@ def render_2d_animation_video(
                 total_video_duration=max(target_video_dur, total_duration),
                 scene_index=idx,
                 total_scenes=len(timeline_items),
-                caption_phrases=caption_phrases,
+                caption_phrases=isolated_phrases,
                 brand_kit=brand_kit,
                 website_snapshot=site_snap,
                 speaker_role=sp_role,

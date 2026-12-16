@@ -33,8 +33,8 @@ VALID_MOUTH_SHAPES = ("rest", "open_mid", "open_wide", "smile")
 VALID_FRAMINGS = ("presenter_spotlight", "split_with_chart", "corner_pip", "chart_cutaway")
 
 DEFAULT_HOST_DNA: dict[str, Any] = {
-    "name": "आरव",
-    "role_label": "सूत्रधार",
+    "name": "",
+    "role_label": "",
     "gender": "male",
     "outfit_style": "banker_advisor",
     "skin_tone": "#D89B74",
@@ -45,8 +45,8 @@ DEFAULT_HOST_DNA: dict[str, Any] = {
 }
 
 DEFAULT_EXPERT_DNA: dict[str, Any] = {
-    "name": "डॉ. अनन्या",
-    "role_label": "तज्ज्ञ",
+    "name": "",
+    "role_label": "",
     "gender": "female",
     "outfit_style": "indian_kurta",
     "skin_tone": "#DFAB86",

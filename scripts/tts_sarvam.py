@@ -223,6 +223,8 @@ def normalize_text_for_tts(
     text: str,
     language: str = "mr",
     custom_overrides: dict[str, str] | None = None,
+    brand_name: str = "",
+    brand_pronunciation: str = "",
 ) -> str:
     """Normalize symbols, acronyms, and vocabulary via phonetic_dict.json + per-tenant overrides (TTS-only)."""
     if not text:
@@ -260,6 +262,19 @@ def normalize_text_for_tts(
     # 2. Per-tenant custom overrides take highest precedence over default dictionary
     if isinstance(custom_overrides, dict) and custom_overrides:
         out = _apply_word_map(out, custom_overrides)
+
+    # 2b. Optional brand_pronunciation or automatic CamelCase spacing (e.g. FoodAgriSathi -> Food Agri Sathi)
+    b_name = str(brand_name or "").strip()
+    b_pron = str(brand_pronunciation or "").strip()
+    if b_name:
+        has_custom = isinstance(custom_overrides, dict) and any(
+            k.strip().lower() == b_name.lower() for k in custom_overrides
+        )
+        if b_pron:
+            out = re.sub(rf"\b{re.escape(b_name)}\b", b_pron, out, flags=re.IGNORECASE)
+        elif not has_custom and re.search(r"[a-z][A-Z]", b_name):
+            spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", b_name)
+            out = re.sub(rf"\b{re.escape(b_name)}\b", spaced, out)
 
     # 3. Language dictionary acronyms & vocabulary fixes
     acronyms = lang_cfg.get("acronyms") if isinstance(lang_cfg.get("acronyms"), dict) else {}
@@ -593,6 +608,8 @@ def synthesize_marathi_tts(
     pronunciation_overrides: dict[str, str] | None = None,
     tts_provider: str | None = None,
     voice_gender: str | None = None,
+    brand_name: str = "",
+    brand_pronunciation: str = "",
 ) -> str:
     """Generate WAV audio via primary edge-tts (Rs 0) or opt-in Sarvam AI with 402 circuit breaker."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -607,7 +624,13 @@ def synthesize_marathi_tts(
         speaker=speaker,
     )
     cleaned_input = sanitize_tts_text(text or "")
-    cleaned_input = normalize_text_for_tts(cleaned_input, language=target_lang, custom_overrides=pronunciation_overrides)
+    cleaned_input = normalize_text_for_tts(
+        cleaned_input,
+        language=target_lang,
+        custom_overrides=pronunciation_overrides,
+        brand_name=brand_name,
+        brand_pronunciation=brand_pronunciation,
+    )
     if not cleaned_input:
         print(f"WARNING: Empty narration for {label}; using 3s fallback silence.")
         return _create_silence_wav(output_path, seconds=3)

@@ -137,13 +137,20 @@ def resolve_brand_kit(
         else {}
     )
 
+    p_dict = payload if isinstance(payload, dict) else {}
+    sd_dict = p_dict.get("script_data") if isinstance(p_dict.get("script_data"), dict) else {}
+    d_dict = p_dict.get("data") if isinstance(p_dict.get("data"), dict) else {}
+    resolved_brand_name = str(
+        raw_kit.get("brand_name")
+        or raw_kit.get("enterprise_name")
+        or sd_dict.get("brand_name")
+        or d_dict.get("brand_name")
+        or p_dict.get("brand_name")
+        or ""
+    ).strip()
+
     kit = {
-        "brand_name": str(
-            raw_kit.get("brand_name")
-            or raw_kit.get("enterprise_name")
-            or resolved_theme.get("header_pill")
-            or ""
-        ).strip(),
+        "brand_name": resolved_brand_name,
         "logo_url": logo_url,
         "logo_path": logo_path,
         "primary_hex": primary_hex,

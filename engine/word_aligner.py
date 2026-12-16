@@ -250,6 +250,16 @@ def align_scene_words(
                 with open(wb_path, "r", encoding="utf-8") as wf:
                     wb_words = json.load(wf)
                 if isinstance(wb_words, list) and wb_words:
+                    first_st = float(wb_words[0].get("start") or 0.0)
+                    if first_st > 2.0:
+                        wb_words = [
+                            {
+                                **w,
+                                "start": round(max(0.0, float(w.get("start") or 0.0) - first_st), 3),
+                                "end": round(max(0.04, float(w.get("end") or 0.0) - first_st), 3),
+                            }
+                            for w in wb_words
+                        ]
                     return _group_words_into_phrases(wb_words, words_per_phrase=5, caption_style=caption_style)
             except Exception:
                 pass
