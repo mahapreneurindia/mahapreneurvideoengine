@@ -284,7 +284,9 @@ def stitch_scenes_with_xfade(
         proc = subprocess.run(
             [
                 "ffmpeg", "-i", scene_mp4s[0], "-i", master_audio_wav,
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "24",
+                "-maxrate", "2200k", "-bufsize", "4400k", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "96k",
                 "-movflags", "+faststart", "-y", out_mp4,
             ],
             capture_output=True,
@@ -322,9 +324,9 @@ def stitch_scenes_with_xfade(
             "-filter_complex", ";".join(filters),
             "-map", f"[{prev}]",
             "-map", f"{n}:a",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "26",
-            "-maxrate", "2500k", "-bufsize", "5000k", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "24",
+            "-maxrate", "2200k", "-bufsize", "4400k", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k",
             "-movflags", "+faststart", "-y", out_mp4,
         ]
     )

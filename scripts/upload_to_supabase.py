@@ -55,28 +55,30 @@ def build_unique_object_key(
     return f"videos/{safe_tenant}/{safe_job}/{filename}"
 
 
-def compress_video_for_upload(input_path: str) -> str:
-    """Re-encode video to stay comfortably below Supabase's 50 MB upload limit."""
+def compress_video_for_upload(input_path: str, reason: str = "size > 45 MB") -> str:
+    """Re-encode video (~8.5 MB target) to stay comfortably below Supabase's upload limit."""
     fd, temp_path = tempfile.mkstemp(suffix=".mp4", prefix="compressed_")
     os.close(fd)
+    before_mb = os.path.getsize(input_path) / (1024 * 1024)
     cmd = [
         "ffmpeg",
         "-i", input_path,
         "-c:v", "libx264",
         "-preset", "fast",
-        "-crf", "30",
-        "-maxrate", "1800k",
-        "-bufsize", "3600k",
+        "-crf", "28",
+        "-maxrate", "900k",
+        "-bufsize", "1800k",
+        "-pix_fmt", "yuv420p",
         "-c:a", "aac",
-        "-b:a", "96k",
+        "-b:a", "64k",
         "-movflags", "+faststart",
         "-y",
         temp_path,
     ]
-    print(f"File exceeds 45 MB; compressing {input_path} -> {temp_path}...")
-    subprocess.run(cmd, check=True)
-    compressed_mb = os.path.getsize(temp_path) / (1024 * 1024)
-    print(f"Compressed file size: {compressed_mb:.2f} MB")
+    print(f"Compressing {input_path} ({before_mb:.2f} MB, reason={reason}) -> {temp_path}...", flush=True)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    after_mb = os.path.getsize(temp_path) / (1024 * 1024)
+    print(f"Compressed file size: {before_mb:.2f} MB -> {after_mb:.2f} MB", flush=True)
     return temp_path
 
 
@@ -119,23 +121,36 @@ def _upload_via_signed_url(
     safe_target = signed_url.split("?", 1)[0]
     put_headers = {"Content-Type": content_type, "x-upsert": "true"}
     last_exc: Exception | None = None
-    for attempt in range(1, 4):
-        try:
-            print(f"Uploading {upload_path} via signed PUT (attempt {attempt}/3) -> {safe_target}")
-            with open(upload_path, "rb") as f:
-                put_resp = requests.put(signed_url, data=f, headers=put_headers, timeout=180)
-            if put_resp.status_code in (200, 201, 204):
-                print(f"Signed-URL upload successful -> {public_url}")
-                return public_url
-            if put_resp.status_code >= 500 or put_resp.status_code == 429:
-                last_exc = RuntimeError(f"Signed PUT HTTP {put_resp.status_code}")
+    active_path = upload_path
+    compressed_413: str | None = None
+    try:
+        for attempt in range(1, 4):
+            try:
+                print(f"Uploading {active_path} via signed PUT (attempt {attempt}/3) -> {safe_target}", flush=True)
+                with open(active_path, "rb") as f:
+                    put_resp = requests.put(signed_url, data=f, headers=put_headers, timeout=180)
+                if put_resp.status_code in (200, 201, 204):
+                    print(f"Signed-URL upload successful -> {public_url}", flush=True)
+                    return public_url
+                if (put_resp.status_code == 413 or "EntityTooLarge" in put_resp.text) and compressed_413 is None and active_path.lower().endswith(".mp4"):
+                    compressed_413 = compress_video_for_upload(active_path, reason="HTTP 413 EntityTooLarge")
+                    active_path = compressed_413
+                    continue
+                if put_resp.status_code >= 500 or put_resp.status_code == 429:
+                    last_exc = RuntimeError(f"Signed PUT HTTP {put_resp.status_code}")
+                    _time.sleep(2 * attempt)
+                    continue
+                raise RuntimeError(f"Signed PUT failed ({put_resp.status_code}): {put_resp.text[:300]}")
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                last_exc = exc
                 _time.sleep(2 * attempt)
-                continue
-            raise RuntimeError(f"Signed PUT failed ({put_resp.status_code}): {put_resp.text[:300]}")
-        except (requests.Timeout, requests.ConnectionError) as exc:
-            last_exc = exc
-            _time.sleep(2 * attempt)
-    raise RuntimeError(f"Signed PUT exhausted retries: {last_exc}")
+        raise RuntimeError(f"Signed PUT exhausted retries: {last_exc}")
+    finally:
+        if compressed_413 and os.path.exists(compressed_413):
+            try:
+                os.remove(compressed_413)
+            except OSError:
+                pass
 
 
 def upload_single_file(
