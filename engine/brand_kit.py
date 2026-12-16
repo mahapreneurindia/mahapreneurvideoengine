@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
 import re
@@ -58,15 +59,16 @@ def _download_logo_once(logo_url: str, cache_dir: Path) -> str:
             if existing.is_file() and 0 < existing.stat().st_size <= MAX_LOGO_BYTES:
                 return str(existing)
 
-        resp = requests.get(url, timeout=10, stream=True)
+        resp = requests.get(url, timeout=5, stream=True)
         if resp.status_code != 200:
             print(f"brand_kit logo skipped (HTTP {resp.status_code}): {url}")
             return ""
         ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         ext = _ALLOWED_MIMES.get(ctype)
-        if not ext:
+        if not ext and not ctype.startswith("image/"):
             print(f"brand_kit logo skipped (unsupported MIME {ctype!r}): {url}")
             return ""
+        ext = ext or ".png"
 
         chunks: list[bytes] = []
         total = 0
@@ -126,6 +128,17 @@ def resolve_brand_kit(
         or ""
     ).strip()
     logo_path = _download_logo_once(logo_url, cache_dir or BRAND_CACHE_DIR) if logo_url else ""
+    logo_data_uri = ""
+    if logo_path and os.path.isfile(logo_path):
+        try:
+            raw_b = Path(logo_path).read_bytes()
+            if raw_b:
+                ext_l = Path(logo_path).suffix.lower()
+                mime_map = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml"}
+                mime_t = mime_map.get(ext_l, "image/png")
+                logo_data_uri = f"data:{mime_t};base64,{base64.b64encode(raw_b).decode('ascii')}"
+        except Exception:
+            logo_data_uri = ""
 
     primary_hex = _normalize_hex(
         raw_kit.get("primary_color") or raw_kit.get("primary_hex") or raw_kit.get("primaryColor"),
@@ -173,6 +186,7 @@ def resolve_brand_kit(
         "brand_name": resolved_brand_name,
         "logo_url": logo_url,
         "logo_path": logo_path,
+        "logo_data_uri": logo_data_uri,
         "primary_hex": primary_hex,
         "primary_color": primary_hex,
         "accent_hex": accent_hex,

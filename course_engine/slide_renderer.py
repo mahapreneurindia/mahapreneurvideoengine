@@ -441,7 +441,7 @@ def _draw_process_steps(
     latin_path: str | None,
     deva_path: str | None,
 ) -> None:
-    steps = chapter.get("steps") or chapter.get("items") or ["Step 1", "Step 2", "Step 3"]
+    steps = chapter.get("steps") or chapter.get("items") or []
     steps = [str(s).strip() for s in steps if str(s).strip()][:5]
     n = len(steps)
     if n == 0:

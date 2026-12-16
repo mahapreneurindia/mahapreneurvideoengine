@@ -1603,7 +1603,7 @@ def render_2d_animation_video(
             default_outro_line = f"दैनिक अपडेट्स के लिए {bname} को फॉलो करें।" if bname else "दैनिक अपडेट्स के लिए फॉलो करें।"
         else:
             default_outro_line = f"दररोजच्या अपडेट्ससाठी {bname} ला फॉलो करा." if bname else "दररोजच्या अपडेट्ससाठी फॉलो करा."
-        outro_text = (outro_narration or bk.get("outro_cta") or bk.get("outro_tagline") or "").strip() or default_outro_line
+        outro_text = (bk.get("outro_cta") or bk.get("outro_tagline") or bk.get("cta_text") or "").strip() or default_outro_line
         outro_wav = os.path.join(work_dir, "audio_outro.wav")
         synthesize_marathi_tts(
             text=outro_text,
@@ -1619,7 +1619,7 @@ def render_2d_animation_video(
             brand_pronunciation=brand_pronunciation,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
-        outro_dur = max(3.2, outro_audio_dur + 0.8)
+        outro_dur = max(2.6, outro_audio_dur + 0.6)
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
             lst_p = os.path.join(work_dir, "master_with_outro.txt")

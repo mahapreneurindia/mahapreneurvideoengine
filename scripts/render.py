@@ -2023,6 +2023,7 @@ def main() -> None:
         or data.get("use_stock_broll")
         or payload.get("use_stock_broll")
     )
+    first_body_speaker: str | None = None
     for i, chapter in enumerate(chapters):
         scene_title = str(
             chapter.get("scene") or chapter.get("title") or f"प्रकरण {i + 1}"
@@ -2070,6 +2071,8 @@ def main() -> None:
             speaker_voices=speaker_voices if isinstance(speaker_voices, dict) else None,
             fallback_speaker=tts_speaker,
         )
+        if first_body_speaker is None and resolved_voice:
+            first_body_speaker = resolved_voice
         audio_file = get_sarvam_audio(
             narration,
             i,
@@ -2319,7 +2322,7 @@ def main() -> None:
                 tts_provider=tts_provider,
                 voice_gender=voice_gender,
                 tts_model=tts_model,
-                tts_speaker=tts_speaker,
+                tts_speaker=tts_speaker or first_body_speaker,
                 brand_pronunciation=brand_pronunciation,
                 include_outro=include_outro,
             )

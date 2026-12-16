@@ -150,6 +150,27 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
     return "stat_pulse" if scene_index % 2 == 0 else "timeline_steps"
 
 
+_ABBR_DOT_RE = re.compile(
+    r"(?i)\b(?:dr|mr|mrs|ms|prof|sr|jr|rs|no|dept|govt|ltd|pvt|inc|co|st|vs|etc|e\.g|i\.e|approx|fig|vol|u\.s|u\.k)\.(?=\s)"
+    r"|\b[A-Za-z]\.(?=\s+[A-Za-z])"
+    r"|(?<=\d)\.(?=\d)"
+)
+
+
+def _split_sentences_abbr_safe(text: str) -> list[str]:
+    """Split text into complete sentences without breaking abbreviations, initials, or decimals."""
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    protected = _ABBR_DOT_RE.sub(lambda m: m.group(0).replace(".", "\u0000"), raw)
+    parts = [
+        p.replace("\u0000", ".").strip()
+        for p in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", protected)
+        if p.strip()
+    ]
+    return parts
+
+
 _NUM_RE = re.compile(r"(₹\s*[\d०-९.,–-]+(?:\s*(?:लाख|कोटी|हजार|%))?|[\d०-९]+(?:[.,–-][\d०-९]+)*\s*(?:%|लाख|कोटी|हजार|\+))")
 
 
@@ -278,29 +299,34 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
             </svg>"""
 
     if svg_type == "timeline_steps":
-        step_word = "Step" if lang == "en" else ("चरण" if lang == "hi" else "टप्पा")
         raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or []
-        steps = [transliterate_marathi_text(str(s).strip())[:16] for s in list(raw_steps) if str(s).strip()][:4]
+        steps = []
+        for s in list(raw_steps):
+            words_s = [w for w in transliterate_marathi_text(str(s).strip()).split() if w]
+            if words_s:
+                steps.append(" ".join(words_s[:3])[:18])
+        steps = steps[:4]
         if len(steps) < 2:
-            steps = [f"{step_word} 1", f"{step_word} 2", f"{step_word} 3"]
-        n_s = len(steps)
-        xs = [56 + i * ((364 - 56) / max(1, n_s - 1)) for i in range(n_s)]
-        nodes_svg = []
-        for si, (sx, st_lbl) in enumerate(zip(xs, steps)):
-            nodes_svg.append(
-                f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 122)">'
-                f'<circle r="28" fill="#0F172A" stroke="{accent}" stroke-width="3.5" id="tl-circle-{si}"/>'
-                f'<text y="7" text-anchor="middle" fill="#FFFFFF" font-size="20" font-weight="800">{si + 1}</text>'
-                f'<text y="56" text-anchor="middle" fill="#E2E8F0" font-size="15" font-weight="600">{html.escape(st_lbl)}</text>'
-                f'</g>'
-            )
-        return f"""
-        <svg viewBox="0 0 420 260" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
-          <line x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="rgba(255,255,255,0.18)" stroke-width="6" stroke-linecap="round"/>
-          <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="{accent}" stroke-width="6"
-                stroke-dasharray="{xs[-1] - xs[0]:.1f}" stroke-dashoffset="{xs[-1] - xs[0]:.1f}" data-len="{xs[-1] - xs[0]:.1f}" stroke-linecap="round"/>
-          {''.join(nodes_svg)}
-        </svg>"""
+            svg_type = "stat_pulse"
+        else:
+            n_s = len(steps)
+            xs = [56 + i * ((364 - 56) / max(1, n_s - 1)) for i in range(n_s)]
+            nodes_svg = []
+            for si, (sx, st_lbl) in enumerate(zip(xs, steps)):
+                nodes_svg.append(
+                    f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 122)">'
+                    f'<circle r="28" fill="#0F172A" stroke="{accent}" stroke-width="3.5" id="tl-circle-{si}"/>'
+                    f'<text y="7" text-anchor="middle" fill="#FFFFFF" font-size="20" font-weight="800">{si + 1}</text>'
+                    f'<text y="56" text-anchor="middle" fill="#E2E8F0" font-size="15" font-weight="600">{html.escape(st_lbl)}</text>'
+                    f'</g>'
+                )
+            return f"""
+            <svg viewBox="0 0 420 260" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
+              <line x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="rgba(255,255,255,0.18)" stroke-width="6" stroke-linecap="round"/>
+              <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="{accent}" stroke-width="6"
+                    stroke-dasharray="{xs[-1] - xs[0]:.1f}" stroke-dashoffset="{xs[-1] - xs[0]:.1f}" data-len="{xs[-1] - xs[0]:.1f}" stroke-linecap="round"/>
+              {''.join(nodes_svg)}
+            </svg>"""
     if svg_type == "portal_apply":
         cta_lbl = "Apply Online" if lang == "en" else ("ऑनलाइन आवेदन" if lang == "hi" else "ऑनलाईन अर्ज")
         return f"""
@@ -531,13 +557,22 @@ def build_outro_html(
     else:
         default_tag = f"दररोजच्या अपडेट्ससाठी {brand_name} ला फॉलो करा."
     tagline = _loc(str(bk.get("outro_tagline") or bk.get("outro_cta") or bk.get("cta_text") or default_tag).strip())
+    logo_data_uri = str(bk.get("logo_data_uri") or "").strip()
     logo_path = str(bk.get("logo_path") or "").strip()
+    if not logo_data_uri and logo_path and os.path.isfile(logo_path):
+        try:
+            import base64 as _b64
+            raw_b = Path(logo_path).read_bytes()
+            if raw_b:
+                logo_data_uri = f"data:image/png;base64,{_b64.b64encode(raw_b).decode('ascii')}"
+        except Exception:
+            logo_data_uri = ""
     font_css = _font_face_css()
 
-    if logo_path and os.path.isfile(logo_path):
-        logo_el = f'<img src="{Path(logo_path).resolve().as_uri()}" class="outro-logo" alt="logo"/>'
+    if logo_data_uri.startswith("data:image/"):
+        logo_el = f'<img src="{logo_data_uri}" class="outro-logo" alt=""/>'
     else:
-        mono = html.escape((brand_name or "M")[0].upper())
+        mono = html.escape((brand_name or "U")[0].upper())
         logo_el = f'<div class="outro-mono">{mono}</div>'
 
     handle_html = f'<div class="outro-handle" id="outro-handle">{html.escape(handle)}</div>' if handle else ""
@@ -760,24 +795,29 @@ def build_scene_html(
     header_txt = _loc(
         str((brand_kit or {}).get("brand_name") or "Updates").strip()
     )
-    pill_logo_path = str((brand_kit or {}).get("logo_path") or "").strip()
-    pill_logo_html = (
-        f'<img src="{Path(pill_logo_path).resolve().as_uri()}" class="pill-logo" alt=""/>'
-        if pill_logo_path and os.path.isfile(pill_logo_path)
-        else ""
-    )
+    pill_logo_uri = str((brand_kit or {}).get("logo_data_uri") or "").strip()
+    if not pill_logo_uri:
+        pill_logo_path = str((brand_kit or {}).get("logo_path") or "").strip()
+        if pill_logo_path and os.path.isfile(pill_logo_path):
+            try:
+                import base64 as _b64
+                raw_b = Path(pill_logo_path).read_bytes()
+                if raw_b:
+                    pill_logo_uri = f"data:image/png;base64,{_b64.b64encode(raw_b).decode('ascii')}"
+            except Exception:
+                pill_logo_uri = ""
+    if pill_logo_uri.startswith("data:image/"):
+        pill_logo_html = f'<img src="{pill_logo_uri}" class="pill-logo" alt=""/>'
+    else:
+        pill_mono = html.escape((header_txt or "U")[0].upper())
+        pill_logo_html = f'<span class="pill-mono">{pill_mono}</span>'
     step_counter_txt = f"{scene_index + 1:02d} / {max(1, total_scenes):02d}"
     if is_portrait:
         watermark_html = f'<div class="corner-wm step-badge">{html.escape(step_counter_txt)}</div>'
 
     raw_bullets = shot.get("bullets") or shot.get("points") or []
     if not raw_bullets and shot.get("narration"):
-        # Split on full sentence boundaries first; if single long sentence, split cleanly on clause boundaries
-        sents = [
-            s.strip()
-            for s in re.split(r"(?<=[।.!?])\s+|\s*[।]\s*", str(shot["narration"]))
-            if s.strip()
-        ]
+        sents = _split_sentences_abbr_safe(str(shot["narration"]))
         if len(sents) < 2 and len(sents) == 1 and len(sents[0]) > 60:
             clauses = [c.strip(" ,;-") for c in re.split(r",\s+|;\s+|\s+—\s+", sents[0]) if c.strip(" ,;-")]
             if len(clauses) >= 2:
@@ -1002,9 +1042,15 @@ html, body {{
   box-shadow: 0 10px 24px rgba(0,0,0,0.35);
 }}
 .top-pill::before {{
-  content: ''; width: 10px; height: 10px; border-radius: 99px; background: {accent};
+  display: none;
 }}
 .pill-logo {{ width: 24px; height: 24px; object-fit: contain; border-radius: 6px; }}
+.pill-mono {{
+  width: 24px; height: 24px; border-radius: 99px;
+  background: {accent}; color: #0F172A;
+  font-size: 14px; font-weight: 900;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}}
 .stage {{
   position: relative; z-index: 10; width: 100%; height: 100%; display: flex;
 }}
