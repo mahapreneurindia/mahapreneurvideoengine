@@ -56,18 +56,29 @@ def build_unique_object_key(
 
 
 def compress_video_for_upload(input_path: str, reason: str = "size > 45 MB") -> str:
-    """Re-encode video (~8.5 MB target) to stay comfortably below Supabase's upload limit."""
+    """Re-encode video (~38 MB max target for long-form, ~8.5 MB for shorts) to fit Supabase upload."""
     fd, temp_path = tempfile.mkstemp(suffix=".mp4", prefix="compressed_")
     os.close(fd)
     before_mb = os.path.getsize(input_path) / (1024 * 1024)
+    dur_sec = 60.0
+    try:
+        out_d = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", input_path],
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8").strip()
+        if out_d:
+            dur_sec = max(1.0, float(out_d))
+    except Exception:
+        pass
+    target_v_kbps = max(280, min(1200, int((38 * 8192) / dur_sec - 64)))
     cmd = [
         "ffmpeg",
         "-i", input_path,
         "-c:v", "libx264",
         "-preset", "fast",
         "-crf", "28",
-        "-maxrate", "900k",
-        "-bufsize", "1800k",
+        "-maxrate", f"{target_v_kbps}k",
+        "-bufsize", f"{target_v_kbps * 2}k",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "64k",
@@ -75,7 +86,7 @@ def compress_video_for_upload(input_path: str, reason: str = "size > 45 MB") -> 
         "-y",
         temp_path,
     ]
-    print(f"Compressing {input_path} ({before_mb:.2f} MB, reason={reason}) -> {temp_path}...", flush=True)
+    print(f"Compressing {input_path} ({before_mb:.2f} MB, dur={dur_sec:.1f}s, maxrate={target_v_kbps}k, reason={reason}) -> {temp_path}...", flush=True)
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     after_mb = os.path.getsize(temp_path) / (1024 * 1024)
     print(f"Compressed file size: {before_mb:.2f} MB -> {after_mb:.2f} MB", flush=True)

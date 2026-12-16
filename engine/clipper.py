@@ -393,7 +393,7 @@ def render_branded_vertical_clip(
 
 def run_clipper_job(payload: dict[str, Any], work_dir: str = "/tmp/video-job") -> dict[str, Any]:
     """Execute full Magic AI Clipper 2.0 pipeline, upload clips to Supabase, and POST webhook."""
-    from upload_to_supabase import resolve_supabase_config, upload_single_file
+    from upload_to_supabase import upload_single_file
 
     pdata = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else payload
     job_id = str(pdata.get("job_id") or pdata.get("jobId") or payload.get("job_id") or "clipjob").strip()

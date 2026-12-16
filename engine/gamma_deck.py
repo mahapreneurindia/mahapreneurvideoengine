@@ -231,22 +231,26 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
             "language_code": "mr",
         }
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    script_data = payload.get("script_data") if isinstance(payload.get("script_data"), dict) else {}
     script = payload.get("script") if isinstance(payload.get("script"), dict) else {}
 
     def _pick(key: str) -> str:
-        for src in (script, data, payload):
+        for src in (script_data, script, data, payload):
             if isinstance(src, dict) and src.get(key):
                 return str(src[key]).strip()
         return ""
 
     subj_cfg = {}
-    for src in (script, data, payload):
+    for src in (script_data, script, data, payload):
         if isinstance(src, dict) and isinstance(src.get("gamma_subject_config"), dict):
             subj_cfg = src["gamma_subject_config"]
             break
 
     lang_name, lang_code = _normalize_language(
-        _pick("language"), _pick("language_code"), script.get("scenes") or data.get("chapters"), _pick("title")
+        _pick("gammaLanguage") or _pick("language"),
+        _pick("language_code") or _pick("ttsLanguageCode"),
+        script_data.get("scenes") or script.get("scenes") or data.get("chapters"),
+        _pick("title"),
     )
 
     return {

@@ -606,7 +606,8 @@ def normalize_chapter(
     series_title = ch.get("series_title")
     brand_theme = ch.get("brand_theme")
 
-    return {
+    out = {
+        **ch,
         "scene": scene,
         "marathi_narration": narration,
         "wiki_image_search": wiki,
@@ -620,6 +621,11 @@ def normalize_chapter(
         "series_title": str(series_title).strip() if series_title else None,
         "brand_theme": str(brand_theme).strip() if brand_theme else None,
     }
+    if ch.get("checklist") and not out.get("checklist_items"):
+        out["checklist_items"] = ch.get("checklist")
+    if ch.get("hero_stat") and not out.get("highlight_stat"):
+        out["highlight_stat"] = str(ch.get("hero_stat")).strip()
+    return out
 
 
 def expand_nested_chapters(raw_chapters: list[dict]) -> list[dict]:
@@ -1882,8 +1888,11 @@ def main() -> None:
     raw_ar = (
         args.aspect_ratio
         or script_data.get("aspect_ratio")
+        or script_data.get("aspectRatio")
         or data.get("aspect_ratio")
+        or data.get("aspectRatio")
         or payload.get("aspect_ratio")
+        or payload.get("aspectRatio")
         or "16:9"
     )
     aspect_ratio, canvas_w, canvas_h = resolve_canvas_dimensions(raw_ar)
@@ -2008,9 +2017,18 @@ def main() -> None:
     cursor_sec = 0.0
 
     job_language = str(
-        script_data.get("language")
+        script_data.get("ttsLanguageCode")
+        or script_data.get("language")
+        or script_data.get("language_code")
+        or script_data.get("gammaLanguage")
+        or data.get("ttsLanguageCode")
         or data.get("language")
+        or data.get("language_code")
+        or data.get("gammaLanguage")
+        or payload.get("ttsLanguageCode")
         or payload.get("language")
+        or payload.get("language_code")
+        or payload.get("gammaLanguage")
         or "mr-IN"
     ).strip()
     pronunciation_overrides = (
@@ -2326,6 +2344,7 @@ def main() -> None:
                 brand_pronunciation=brand_pronunciation,
                 include_outro=include_outro,
                 enable_sfx=(script_data.get("enable_sfx", data.get("enable_sfx", True)) is not False),
+                mode=str(script_data.get("mode") or data.get("mode") or payload.get("mode") or "").strip(),
             )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()

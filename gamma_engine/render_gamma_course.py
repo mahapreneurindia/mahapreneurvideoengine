@@ -564,7 +564,7 @@ def main() -> None:
                         text=txt,
                         output_path=wav_p,
                         language=language,
-                        voice_provider="sarvam",
+                        voice_provider=(data.get("tts_provider") or os.environ.get("TTS_PROVIDER") or "edge-tts"),
                         voice_id=speaker,
                         sarvam_api_key=sarvam_api_key,
                     )

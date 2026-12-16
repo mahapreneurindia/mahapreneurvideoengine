@@ -1,5 +1,7 @@
 name: Render Course Batch
 on:
+  repository_dispatch:
+    types: [render_course_batch]
   workflow_dispatch:
     inputs:
       tenant_id:

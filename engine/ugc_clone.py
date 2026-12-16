@@ -74,31 +74,28 @@ def clamp_max_avatar_seconds(ugc_config: dict[str, Any] | None) -> float:
 
 
 def stage_audio_to_supabase(wav_path: str, job_id: str, scene_index: int) -> tuple[str | None, str | None]:
-    """Upload temporary scene WAV to Supabase Storage for fal.ai access; returns (public_url, object_path)."""
-    supabase_url = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
-    supabase_key = (os.environ.get("SUPABASE_SERVICE_KEY") or "").strip()
-    bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "media").strip() or "media"
-    if not supabase_url or not supabase_key or not os.path.isfile(wav_path):
+    """Upload temporary scene WAV via Next.js signed-upload-url (or SUPABASE_SERVICE_KEY fallback)."""
+    if not os.path.isfile(wav_path):
         return None, None
-
     safe_job = "".join(c for c in (job_id or "default") if c.isalnum() or c in "-_") or "default"
     object_path = f"temp-ugc-audio/{safe_job}/scene_{scene_index:02d}.wav"
-    endpoint = f"{supabase_url}/storage/v1/object/{bucket}/{object_path}"
-    headers = {
-        "Authorization": f"Bearer {supabase_key}",
-        "apikey": supabase_key,
-        "Content-Type": "audio/wav",
-        "x-upsert": "true",
-    }
     try:
-        with open(wav_path, "rb") as fh:
-            resp = requests.post(endpoint, headers=headers, data=fh, timeout=45)
-        if resp.status_code not in (200, 201):
-            resp = requests.put(endpoint, headers=headers, data=open(wav_path, "rb"), timeout=45)
-        if resp.status_code in (200, 201):
-            pub_url = f"{supabase_url}/storage/v1/object/public/{bucket}/{object_path}"
-            return pub_url, object_path
-        print(f"UGC temp audio stage failed ({resp.status_code})")
+        import sys
+        scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from upload_to_supabase import upload_single_file
+
+        pub_url = upload_single_file(
+            file_path=wav_path,
+            job_id=safe_job,
+            supabase_url=(os.environ.get("SUPABASE_URL") or "").rstrip("/"),
+            supabase_key=(os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip(),
+            bucket=(os.environ.get("SUPABASE_STORAGE_BUCKET") or "media").strip() or "media",
+            content_type="audio/wav",
+            object_key=object_path,
+        )
+        return pub_url, object_path
     except Exception as exc:
         print(f"UGC temp audio stage error: {exc}")
     return None, None

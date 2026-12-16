@@ -665,6 +665,13 @@ html, body {{
   font-size: 28px; font-weight: 800;
 }}
 .outro-tag {{ font-size: 34px; font-weight: 600; color: #E2E8F0; line-height: 1.38; }}
+.citation-pill {{
+  position: absolute; right: 56px; bottom: 26px; z-index: 35;
+  padding: 6px 16px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(255,255,255,0.22);
+  color: #CBD5E1; font-size: 16px; font-weight: 600;
+  max-width: 620px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}}
 .progress-track {{ position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: rgba(255,255,255,0.14); }}
 .progress-fill {{ height: 100%; width: 100%; background: var(--brand-accent); }}
 </style>
@@ -865,8 +872,28 @@ def build_scene_html(
         pill_mono = html.escape((header_txt or "U")[0].upper())
         pill_logo_html = f'<span class="pill-mono">{pill_mono}</span>'
     step_counter_txt = f"{scene_index + 1:02d} / {max(1, total_scenes):02d}"
-    if is_portrait:
-        watermark_html = f'<div class="corner-wm step-badge">{html.escape(step_counter_txt)}</div>'
+    ch_title_short = str(shot.get("chapter_title") or "").strip()[:26]
+    if not is_portrait and ch_title_short:
+        step_counter_txt = f"{ch_title_short} · {step_counter_txt}"
+    watermark_html = f'<div class="corner-wm step-badge">{html.escape(step_counter_txt)}</div>'
+
+    raw_cite_lbl = str(shot.get("citation_label") or "").strip()
+    if not raw_cite_lbl and isinstance(shot.get("citations"), list) and shot["citations"]:
+        c0 = shot["citations"][0]
+        if isinstance(c0, dict):
+            c_parts = [str(c0.get("source_title") or c0.get("title") or "").strip()]
+            if c0.get("page_number"):
+                c_parts.append(f"p. {c0['page_number']}")
+            if c0.get("section_ref"):
+                c_parts.append(str(c0["section_ref"]).strip())
+            raw_cite_lbl = " · ".join(p for p in c_parts if p)
+        elif isinstance(c0, str):
+            raw_cite_lbl = c0.strip()
+    citation_html = (
+        f'<div class="citation-pill" id="citation-pill">{html.escape(raw_cite_lbl[:72])}</div>'
+        if raw_cite_lbl
+        else ""
+    )
 
     raw_bullets = shot.get("bullets") or shot.get("points") or []
     if not raw_bullets and shot.get("narration"):
@@ -1016,13 +1043,15 @@ def build_scene_html(
         """
     else:
         stage_layout_css = """
-        .stage { flex-direction: row; align-items: center; padding: 92px 68px 160px 68px; gap: 44px; }
-        .hero-box { width: 45%; height: 540px; }
-        .card-box { width: 55%; min-height: 540px; padding: 40px 44px; }
-        .headline { font-size: 40px; line-height: 1.24; }
-        .bullet-item { font-size: 25px; line-height: 1.35; }
-        .caption-wrap { bottom: 38px; left: 0; right: 0; }
-        .caption-pill { width: 88%; max-width: 1480px; font-size: 38px; padding: 16px 32px; }
+        .stage { flex-direction: row; align-items: center; padding: 108px 72px 156px 72px; gap: 48px; }
+        .hero-box { width: 46%; height: 560px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; }
+        .card-box { width: 54%; min-height: 460px; padding: 16px 12px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; justify-content: center; gap: 22px; }
+        .headline { font-size: 44px; line-height: 1.22; }
+        .bullet-item { font-size: 27px; line-height: 1.38; }
+        .caption-wrap { bottom: 48px; left: 72px; right: 72px; }
+        .caption-pill { width: 100%; max-width: 1520px; font-size: 40px; font-weight: 800; padding: 8px 14px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 16px rgba(0,0,0,0.96), 0 1px 4px rgba(0,0,0,0.98); }
+        .top-pill { top: 32px; left: 72px; background: rgba(15, 23, 42, 0.78); border: 1.5px solid var(--brand-accent); font-size: 22px; padding: 8px 20px; }
+        .corner-wm { top: 32px; right: 72px; }
         """
 
     return f"""<!DOCTYPE html>
@@ -1274,6 +1303,13 @@ html, body {{
   transform: scale(1.08);
   box-shadow: 0 6px 18px rgba(0,0,0,0.38);
 }}
+.citation-pill {{
+  position: absolute; right: 56px; bottom: 26px; z-index: 35;
+  padding: 6px 16px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(255,255,255,0.22);
+  color: #CBD5E1; font-size: 16px; font-weight: 600;
+  max-width: 620px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}}
 .progress-track {{
   position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
   background: rgba(255,255,255,0.14); z-index: 40;
@@ -1307,6 +1343,7 @@ html, body {{
     </div>
   </div>
   <div class="caption-wrap"><div class="caption-pill" id="caption-pill"></div></div>
+  {citation_html}
   <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
   <div class="loop-bridge" id="loop-bridge"></div>
 
@@ -1677,3 +1714,85 @@ class Playwright2DSession:
                 page.close()
             except Exception:
                 pass
+
+    def render_longform_keyframes_mp4(
+        self,
+        html_content: str,
+        duration: float,
+        keyframe_times: list[float],
+        out_mp4: str,
+        fps: int = 30,
+    ) -> str:
+        """Fast long-form 16:9 renderer: capture 3-5 progressive keyframe PNGs and animate via FFmpeg."""
+        assert self._browser is not None
+        dur = max(1.5, float(duration))
+        times = sorted({round(max(0.0, min(dur - 0.05, float(t))), 3) for t in (keyframe_times or [0.05])})
+        if not times:
+            times = [0.05]
+        times = times[:5]
+
+        kf_dir = os.path.dirname(os.path.abspath(out_mp4))
+        os.makedirs(kf_dir, exist_ok=True)
+        stem = Path(out_mp4).stem
+        png_paths: list[str] = []
+
+        page = self._browser.new_page(viewport={"width": self.width, "height": self.height})
+        try:
+            page.set_content(html_content, wait_until="load")
+            page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()")
+            for ki, kt in enumerate(times):
+                page.evaluate(f"window.__setTime({kt:.4f})")
+                png_p = os.path.join(kf_dir, f"{stem}_kf_{ki:02d}.png")
+                page.screenshot(path=png_p, type="png")
+                png_paths.append(png_p)
+        finally:
+            try:
+                page.close()
+            except Exception:
+                pass
+
+        n_kf = len(png_paths)
+        seg_durs: list[float] = []
+        for ki in range(n_kf):
+            if ki < n_kf - 1:
+                sd = max(0.8, times[ki + 1] - times[ki])
+            else:
+                sd = max(0.8, dur - sum(seg_durs))
+            seg_durs.append(sd)
+        # Scale segment durations so total equals exact scene dur (accounting for 0.25s xfade overlaps)
+        fade_s = 0.25 if n_kf > 1 else 0.0
+        target_sum = dur + max(0, n_kf - 1) * fade_s
+        scale_f = target_sum / max(0.1, sum(seg_durs))
+        seg_durs = [max(0.6, round(sd * scale_f, 3)) for sd in seg_durs]
+
+        cmd = ["ffmpeg", "-y"]
+        for p, sd in zip(png_paths, seg_durs):
+            cmd.extend(["-loop", "1", "-t", f"{sd:.3f}", "-i", p])
+
+        filters: list[str] = []
+        for ki in range(n_kf):
+            filters.append(f"[{ki}:v]fps={fps},format=yuv420p[v{ki}]")
+        if n_kf == 1:
+            out_lbl = "v0"
+        else:
+            prev = "v0"
+            offset = max(0.2, seg_durs[0] - fade_s)
+            for ki in range(1, n_kf):
+                lbl = "vout" if ki == n_kf - 1 else f"vx{ki}"
+                filters.append(f"[{prev}][v{ki}]xfade=transition=fade:duration={fade_s:.2f}:offset={offset:.3f}[{lbl}]")
+                prev = lbl
+                if ki < n_kf - 1:
+                    offset += max(0.2, seg_durs[ki] - fade_s)
+            out_lbl = prev
+
+        cmd.extend([
+            "-filter_complex", ";".join(filters),
+            "-map", f"[{out_lbl}]",
+            "-t", f"{dur:.3f}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
+        ])
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode != 0 or not os.path.isfile(out_mp4) or os.path.getsize(out_mp4) <= 0:
+            raise RuntimeError(f"Long-form keyframe FFmpeg failed: {(proc.stderr or '')[-500:]}")
+        return out_mp4

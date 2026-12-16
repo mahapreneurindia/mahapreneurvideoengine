@@ -102,6 +102,8 @@ def resolve_brand_kit(
         for src in (
             payload.get("brand_kit"),
             payload.get("brandKit"),
+            (payload.get("script_data") or {}).get("brand_kit") if isinstance(payload.get("script_data"), dict) else None,
+            (payload.get("script_data") or {}).get("brandKit") if isinstance(payload.get("script_data"), dict) else None,
             (payload.get("script") or {}).get("brand_kit") if isinstance(payload.get("script"), dict) else None,
             (payload.get("data") or {}).get("brand_kit") if isinstance(payload.get("data"), dict) else None,
             payload.get("branding"),

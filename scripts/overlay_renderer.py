@@ -266,27 +266,45 @@ def composite_scene_overlays(
     return out_mp4
 
 
+def compute_dynamic_bitrate_budget(total_duration_sec: float) -> tuple[int, int]:
+    """Compute duration-aware (max_video_kbps, audio_kbps) so final MP4 stays under ~42 MB."""
+    dur = max(1.0, float(total_duration_sec or 0.0))
+    audio_kbps = 64 if dur >= 180.0 else 96
+    max_video_kbps = max(320, min(2200, int((42 * 8192) / dur - audio_kbps)))
+    return max_video_kbps, audio_kbps
+
+
 def stitch_scenes_with_xfade(
     scene_mp4s: list[str],
     durations: list[float],
     master_audio_wav: str,
     out_mp4: str,
     fade_sec: float = 0.35,
+    ass_subtitle_path: str | None = None,
 ) -> str:
-    """Stitch scene MP4s with rotating FFmpeg xfade transitions and mastered audio."""
+    """Stitch scene MP4s with rotating FFmpeg xfade transitions, optional ASS subs, and dynamic bitrate."""
     os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
     n = len(scene_mp4s)
     for p in scene_mp4s + [master_audio_wav]:
         if not p or not os.path.isfile(p) or os.path.getsize(p) <= 0:
             raise FileNotFoundError(f"Missing or empty media input for xfade stitch: {p}")
 
+    est_total_dur = max(1.0, sum(durations) - max(0, n - 1) * max(0.0, fade_sec))
+    max_video_kbps, audio_kbps = compute_dynamic_bitrate_budget(est_total_dur)
+    buf_kbps = max_video_kbps * 2
+    sub_esc = ""
+    if ass_subtitle_path and os.path.isfile(ass_subtitle_path):
+        sub_esc = ass_subtitle_path.replace("\\", "/").replace(":", "\\:")
+
     if n == 1:
+        vf_args = ["-vf", f"ass='{sub_esc}'"] if sub_esc else []
         proc = subprocess.run(
             [
                 "ffmpeg", "-i", scene_mp4s[0], "-i", master_audio_wav,
+                *vf_args,
                 "-c:v", "libx264", "-preset", "fast", "-crf", "24",
-                "-maxrate", "2200k", "-bufsize", "4400k", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "96k",
+                "-maxrate", f"{max_video_kbps}k", "-bufsize", f"{buf_kbps}k", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", f"{audio_kbps}k",
                 "-movflags", "+faststart", "-y", out_mp4,
             ],
             capture_output=True,
@@ -319,14 +337,18 @@ def stitch_scenes_with_xfade(
             if i < n - 1:
                 offset += max(0.2, durations[i] - fade_sec)
 
+    if sub_esc:
+        filters.append(f"[{prev}]ass='{sub_esc}'[vsub]")
+        prev = "vsub"
+
     cmd.extend(
         [
             "-filter_complex", ";".join(filters),
             "-map", f"[{prev}]",
             "-map", f"{n}:a",
             "-c:v", "libx264", "-preset", "fast", "-crf", "24",
-            "-maxrate", "2200k", "-bufsize", "4400k", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "96k",
+            "-maxrate", f"{max_video_kbps}k", "-bufsize", f"{buf_kbps}k", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", f"{audio_kbps}k",
             "-movflags", "+faststart", "-y", out_mp4,
         ]
     )
