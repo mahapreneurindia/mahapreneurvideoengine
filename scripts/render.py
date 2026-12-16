@@ -2325,6 +2325,7 @@ def main() -> None:
                 tts_speaker=tts_speaker or first_body_speaker,
                 brand_pronunciation=brand_pronunciation,
                 include_outro=include_outro,
+                enable_sfx=(script_data.get("enable_sfx", data.get("enable_sfx", True)) is not False),
             )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()

@@ -147,7 +147,13 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
         return "agriculture_dairy"
     if shot_type == "cta_endcard":
         return "cta_outro"
-    return "stat_pulse" if scene_index % 2 == 0 else "timeline_steps"
+    if scene_index == 0 and not isinstance(shot.get("chart_data"), dict) and not isinstance(shot.get("chart_bars"), list):
+        return "hook_alert"
+    if re.search(r"(?:\d+(?:\.\d+)?\s*(?:%|percent|lakh|crore|cr|million|thousand)|\b(?:19|20)\d{2}\b|₹|\$|\b(?:rs\.?|inr)\b)", blob, re.IGNORECASE):
+        return "stat_spotlight"
+    if len(shot.get("bullets") or shot.get("points") or []) >= 2:
+        return "documents_checklist"
+    return "hook_alert"
 
 
 _ABBR_DOT_RE = re.compile(
@@ -479,15 +485,34 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           <circle cx="210" cy="166" r="8" fill="#0F172A"/>
         </svg>"""
 
-    # Default stat_pulse: clean metric/people ring without currency coin icons
+    # Hook alert & stat_spotlight glassmorphism motion-graphics modules (zero empty kicker circles)
+    if svg_type == "hook_alert":
+        kicker_lbl = html.escape(stat_short or ("ALERT" if lang == "en" else ("अपडेट" if lang == "hi" else "महत्त्वाचे")))
+        hook_title = html.escape(transliterate_marathi_text(str(shot_d.get("title") or shot_d.get("scene_title") or "")[:48]))
+        return f"""
+        <div class="glass-hero hook-card" id="glass-hero" data-kind="hook_alert">
+          <div class="hook-live-row">
+            <span class="live-dot" id="hook-live-dot"></span>
+            <span class="hook-kicker">{kicker_lbl}</span>
+          </div>
+          <div class="hook-headline">{hook_title}</div>
+          <div class="hook-bar-track"><div class="hook-bar-fill" id="hook-bar-fill"></div></div>
+        </div>"""
+
+    # Stat spotlight: animated count-up metric ring + distinct contextual sub-label
     ring_lbl = stat_short or f"#{shot_d.get('index', 0) + 1:02d}"
+    sub_lbl = html.escape(transliterate_marathi_text(str(shot_d.get("title") or shot_d.get("scene_title") or "")[:36]))
     return f"""
-    <svg viewBox="0 0 420 260" class="hero-svg" data-kind="stat_pulse">
-      <circle cx="210" cy="130" r="96" fill="none" stroke="{accent}" stroke-width="2" stroke-opacity="0.22"/>
-      <circle id="svg-ripple-1" cx="210" cy="130" r="68" fill="none" stroke="{accent}" stroke-width="3" stroke-opacity="0.45"/>
-      <circle cx="210" cy="130" r="68" fill="rgba(15,23,42,0.88)" stroke="{accent}" stroke-width="6"/>
-      <text x="210" y="140" text-anchor="middle" fill="#FFFFFF" font-size="30" font-weight="900">{ring_lbl}</text>
-    </svg>"""
+    <div class="glass-hero stat-card" id="glass-hero" data-kind="stat_spotlight">
+      <svg viewBox="0 0 220 220" class="stat-ring-svg">
+        <circle cx="110" cy="110" r="88" fill="rgba(15,23,42,0.72)" stroke="rgba(255,255,255,0.14)" stroke-width="14"/>
+        <circle id="svg-donut" cx="110" cy="110" r="88" fill="none" stroke="{accent}" stroke-width="14"
+                stroke-linecap="round" stroke-dasharray="552.9" stroke-dashoffset="552.9"
+                data-circumference="552.9" data-pct="78" transform="rotate(-90 110 110)"/>
+        <text x="110" y="122" text-anchor="middle" fill="#FFFFFF" font-size="38" font-weight="900">{ring_lbl}</text>
+      </svg>
+      <div class="stat-sub">{sub_lbl}</div>
+    </div>"""
 
 
 def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
@@ -598,7 +623,7 @@ html, body {{
   box-shadow: 0 28px 64px rgba(0,0,0,0.52);
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px;
 }}
-.outro-logo {{ width: 132px; height: 132px; object-fit: contain; border-radius: 24px; background: rgba(255,255,255,0.06); padding: 10px; }}
+.outro-logo {{ max-width: 220px; max-height: 120px; width: auto; height: auto; object-fit: contain; border-radius: 18px; background: rgba(255,255,255,0.94); padding: 12px 18px; box-shadow: 0 4px 16px rgba(0,0,0,0.28); }}
 .outro-mono {{
   width: 120px; height: 120px; border-radius: 30px;
   background: var(--brand-accent); color: var(--brand-primary);
@@ -829,13 +854,19 @@ def build_scene_html(
         base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
     elif custom_image_path and os.path.isfile(str(custom_image_path)):
         img_uri = Path(str(custom_image_path)).resolve().as_uri()
-        base_visual_markup = f'<div class="custom-img-wrap"><img src="{img_uri}" class="custom-img" alt="scene"/></div>'
+        chip_html = f'<div class="broll-chip">{html.escape(stat_txt)}</div>' if stat_txt else ""
+        base_visual_markup = (
+            f'<div class="custom-img-wrap" data-kind="broll_kenburns">'
+            f'<img id="kenburns-img" src="{img_uri}" class="custom-img" alt="scene"/>'
+            f'<div class="broll-vignette"></div>{chip_html}</div>'
+        )
     else:
         svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
         base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot, lang_short=lang_short)
 
     active_framing = resolve_character_framing(character_framing, scene_index, total_scenes) if characters_enabled else "chart_cutaway"
-    if characters_enabled and active_framing != "chart_cutaway":
+    # Retire tiny flat stick avatar as default centerpiece; only render when corner_pip or split_with_chart is explicitly requested
+    if characters_enabled and active_framing in ("corner_pip", "split_with_chart") and (character_framing or "").strip():
         char_svg = render_character_svg(
             character_dna=character_dna,
             mouth_shape="rest",
@@ -866,11 +897,10 @@ def build_scene_html(
     else:
         hero_inner_markup = base_visual_markup
 
-    # Scale bullet reveal times cleanly for 3-4 dense data bullets
-    b_times = [0.40, 0.85, 1.30, 1.75]
-    if duration < 2.8 and bullets:
-        step = max(0.22, (duration * 0.58) / max(1, len(bullets)))
-        b_times = [round(0.30 + i * step, 2) for i in range(len(bullets))]
+    # Progressive staggered bullet reveal times synced across scene duration
+    n_b = max(1, len(bullets))
+    span_b = max(0.8, duration * 0.70 - 0.25)
+    b_times = [round(0.25 + (i * (span_b / max(1, n_b))), 2) for i in range(n_b)]
 
     bullets_html = "\n".join(
         f'<li class="bullet-item" data-enter="{b_times[i] if i < len(b_times) else 1.70}">'
@@ -922,8 +952,8 @@ def build_scene_html(
         .card-box { width: 100%; height: 36%; min-height: 360px; padding: 8px 4px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; justify-content: flex-start; gap: 16px; }
         .headline { font-size: 40px; line-height: 1.24; }
         .bullet-item { font-size: 26px; line-height: 1.38; }
-        .caption-wrap { bottom: 14%; left: 54px; right: 128px; }
-        .caption-pill { width: 100%; font-size: 38px; padding: 8px 12px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 14px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.98); }
+        .caption-wrap { bottom: 13%; left: 54px; right: 128px; }
+        .caption-pill { width: 100%; font-size: 42px; font-weight: 800; padding: 8px 12px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 16px rgba(0,0,0,0.96), 0 1px 4px rgba(0,0,0,0.98); }
         .top-pill { top: 136px; left: 54px; background: rgba(15, 23, 42, 0.72); border: 1.5px solid var(--brand-accent); font-size: 22px; padding: 8px 20px; }
         .corner-wm { top: 136px; right: 128px; }
         .speaker-badge { top: 196px; left: 54px; }
@@ -935,8 +965,8 @@ def build_scene_html(
         .card-box { width: 100%; height: 36%; min-height: 360px; padding: 8px 4px; background: transparent !important; border: none !important; box-shadow: none !important; border-radius: 0 !important; justify-content: flex-start; gap: 16px; }
         .headline { font-size: 40px; line-height: 1.24; }
         .bullet-item { font-size: 26px; line-height: 1.38; }
-        .caption-wrap { bottom: 14%; left: 56px; right: 56px; }
-        .caption-pill { width: 100%; font-size: 38px; padding: 8px 12px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 14px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.98); }
+        .caption-wrap { bottom: 13%; left: 56px; right: 56px; }
+        .caption-pill { width: 100%; font-size: 42px; font-weight: 800; padding: 8px 12px; background: transparent !important; border: none !important; box-shadow: none !important; text-shadow: 0 3px 16px rgba(0,0,0,0.96), 0 1px 4px rgba(0,0,0,0.98); }
         .top-pill { top: 136px; left: 56px; background: rgba(15, 23, 42, 0.72); border: 1.5px solid var(--brand-accent); font-size: 22px; padding: 8px 20px; }
         .corner-wm { top: 136px; right: 152px; }
         """
@@ -1044,7 +1074,7 @@ html, body {{
 .top-pill::before {{
   display: none;
 }}
-.pill-logo {{ width: 24px; height: 24px; object-fit: contain; border-radius: 6px; }}
+.pill-logo {{ height: 32px; width: auto; max-width: 84px; object-fit: contain; border-radius: 10px; background: rgba(255,255,255,0.94); padding: 4px 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.25); }}
 .pill-mono {{
   width: 24px; height: 24px; border-radius: 99px;
   background: {accent}; color: #0F172A;
@@ -1064,8 +1094,25 @@ html, body {{
   overflow: hidden;
 }}
 .hero-svg {{ width: 92%; height: 92%; }}
-.custom-img-wrap {{ width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; }}
-.custom-img {{ width: 100%; height: 100%; object-fit: cover; }}
+.custom-img-wrap {{ position: relative; width: 100%; height: 100%; border-radius: 26px; overflow: hidden; display: flex; align-items: center; justify-content: center; box-shadow: 0 20px 44px rgba(0,0,0,0.42); }}
+.custom-img {{ width: 100%; height: 100%; object-fit: cover; will-change: transform; }}
+.broll-vignette {{ position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15,23,42,0.12) 0%, rgba(15,23,42,0.68) 100%); pointer-events: none; }}
+.broll-chip {{ position: absolute; left: 20px; bottom: 20px; padding: 8px 18px; border-radius: 999px; background: rgba(15,23,42,0.82); border: 1.5px solid var(--brand-accent); color: #FFFFFF; font-size: 20px; font-weight: 800; backdrop-filter: blur(10px); }}
+.glass-hero {{
+  width: 94%; max-width: 820px; padding: 30px 32px; border-radius: 26px;
+  background: rgba(15, 23, 42, 0.62); border: 1.5px solid rgba(255,255,255,0.18);
+  box-shadow: 0 22px 48px rgba(0,0,0,0.38); backdrop-filter: blur(14px);
+  display: flex; flex-direction: column; justify-content: center; gap: 18px;
+}}
+.hook-live-row {{ display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; padding: 6px 16px; border-radius: 999px; background: rgba(255,255,255,0.10); border: 1px solid var(--brand-accent); }}
+.live-dot {{ width: 12px; height: 12px; border-radius: 99px; background: var(--brand-accent); }}
+.hook-kicker {{ font-size: 20px; font-weight: 800; color: var(--brand-accent); letter-spacing: 0.4px; }}
+.hook-headline {{ font-size: 32px; font-weight: 800; color: #FFFFFF; line-height: 1.28; }}
+.hook-bar-track {{ width: 100%; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.14); overflow: hidden; }}
+.hook-bar-fill {{ height: 100%; width: 0%; background: var(--brand-accent); border-radius: 99px; }}
+.stat-card {{ align-items: center; text-align: center; padding: 20px 28px; }}
+.stat-ring-svg {{ width: 210px; height: 210px; }}
+.stat-sub {{ font-size: 22px; font-weight: 700; color: #E2E8F0; line-height: 1.3; }}
 .device-frame {{
   width: 100%; height: 100%; display: flex; flex-direction: column;
   background: #0B1220; border-radius: 22px; overflow: hidden;
@@ -1133,7 +1180,15 @@ html, body {{
 .bullet-item {{
   display: flex; align-items: flex-start; gap: 14px;
   color: #E2E8F0; font-weight: 500;
+  padding: 6px 10px; border-left: 3px solid transparent; border-radius: 10px;
+  transition: none;
 }}
+.bullet-active {{
+  border-left: 4px solid var(--brand-accent);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF; font-weight: 700;
+}}
+.bullet-done {{ opacity: 0.72 !important; }}
 .bullet-check {{
   flex: 0 0 28px; height: 28px; border-radius: 99px;
   background: var(--brand-accent); color: var(--brand-primary);
@@ -1152,12 +1207,13 @@ html, body {{
   box-shadow: 0 12px 30px rgba(0,0,0,0.45);
 }}
 .cap-active {{
-  color: {accent};
-  background: {accent}33;
-  border-radius: 8px;
-  padding: 2px 8px;
+  background: var(--brand-accent);
+  color: #0F172A;
+  border-radius: 10px;
+  padding: 2px 12px;
   display: inline-block;
   transform: scale(1.08);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.38);
 }}
 .progress-track {{
   position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
@@ -1253,10 +1309,25 @@ window.__setTime = function(t) {{
   setAnim(document.getElementById('headline'), t, 0.15, 0.35, 0, 18);
   setAnim(document.getElementById('stat-badge'), t, 0.30, 0.32, 0, 14, 0.90);
 
-  document.querySelectorAll('.bullet-item').forEach((el) => {{
+  const bulletEls = Array.from(document.querySelectorAll('.bullet-item'));
+  let activeBulletIdx = -1;
+  bulletEls.forEach((el, bi) => {{
     const ent = parseFloat(el.getAttribute('data-enter') || '0.5');
-    setAnim(el, t, ent, 0.35, -18, 10);
+    if (t >= ent) activeBulletIdx = bi;
   }});
+  bulletEls.forEach((el, bi) => {{
+    const ent = parseFloat(el.getAttribute('data-enter') || '0.5');
+    setAnim(el, t, ent, 0.32, -18, 10);
+    el.classList.toggle('bullet-active', bi === activeBulletIdx);
+    el.classList.toggle('bullet-done', bi < activeBulletIdx && t >= ent + 0.35);
+    if (bi < activeBulletIdx && t >= ent + 0.35) el.style.opacity = '0.72';
+  }});
+  const kbImg = document.getElementById('kenburns-img');
+  if (kbImg) kbImg.style.transform = `scale(${{(1.0 + 0.08 * prog).toFixed(4)}})`;
+  const hDot = document.getElementById('hook-live-dot');
+  if (hDot) hDot.style.opacity = (0.45 + 0.55 * Math.abs(Math.sin(t * 3.5))).toFixed(2);
+  const hBar = document.getElementById('hook-bar-fill');
+  if (hBar) hBar.style.width = `${{(easeOut(t / Math.max(0.8, SCENE_DUR * 0.6)) * 100).toFixed(1)}}%`;
 
   // Full-Body Character Rig Kinematics: Walk-In Stride (<600ms), Speech-Synced Forearm Gestures & Head Nods, Lip-Sync & Blinks
   const charRoot = document.getElementById('char-rig-root');

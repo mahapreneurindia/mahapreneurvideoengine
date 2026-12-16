@@ -114,8 +114,9 @@ def mix_2d_audio_with_micro_sfx(
     out_wav: str,
     bgm_enabled: bool = True,
     pacing_preset: str = "standard",
+    enable_sfx: bool = True,
 ) -> str:
-    """Mix pop/ding/riser/scan_hum/click/whoosh micro-SFX, loudnorm voice, and ducked BGM."""
+    """Mix pop/ding/riser/scan_hum/click/whoosh micro-SFX, loudnorm voice, and -22 dB ducked BGM."""
     whoosh_path, _ = ensure_sfx_assets(work_dir)
     pop_path = os.path.join(work_dir, "pop.wav")
     ding_path = os.path.join(work_dir, "ding.wav")
@@ -132,66 +133,66 @@ def mix_2d_audio_with_micro_sfx(
     }
 
     sfx_events: list[tuple[str, float, float]] = []
-    for ev in build_beat_sfx_events(planned_shots, pacing_preset=pacing_preset):
-        p = sfx_lookup.get(ev["sfx_name"], "")
-        if p and os.path.isfile(p):
-            vol = 10 ** (float(ev["gain_db"]) / 20.0)
-            sfx_events.append((p, float(ev["time_sec"]), vol))
+    if enable_sfx:
+        for ev in build_beat_sfx_events(planned_shots, pacing_preset=pacing_preset):
+            p = sfx_lookup.get(ev["sfx_name"], "")
+            if p and os.path.isfile(p):
+                vol = 10 ** (float(ev["gain_db"]) / 20.0)
+                sfx_events.append((p, float(ev["time_sec"]), vol))
 
-    for idx, shot in enumerate(planned_shots):
-        start_s = float(shot.get("start_sec") or 0.0)
-        end_s = float(shot.get("end_sec") or start_s + 3.0)
-        dur = max(0.5, end_s - start_s)
+        for idx, shot in enumerate(planned_shots):
+            start_s = float(shot.get("start_sec") or 0.0)
+            end_s = float(shot.get("end_sec") or start_s + 3.0)
+            dur = max(0.5, end_s - start_s)
 
-        if shot.get("shot_type") == "2d_process_flowchart":
-            steps = shot.get("steps") or []
-            n_steps = min(5, max(1, len(steps)))
-            for s_idx in range(n_steps):
-                t_pop = start_s + 0.35 + (s_idx / max(1, n_steps)) * min(3.2, dur * 0.7)
-                sfx_events.append((pop_path, t_pop, 0.16))
-        elif shot.get("shot_type") == "2d_data_chart":
-            t_ding = start_s + min(2.2, dur * 0.55)
-            sfx_events.append((ding_path, t_ding, 0.18))
+            if shot.get("shot_type") == "2d_process_flowchart":
+                steps = shot.get("steps") or []
+                n_steps = min(5, max(1, len(steps)))
+                for s_idx in range(n_steps):
+                    t_pop = start_s + 0.35 + (s_idx / max(1, n_steps)) * min(3.2, dur * 0.7)
+                    sfx_events.append((pop_path, t_pop, 0.16))
+            elif shot.get("shot_type") == "2d_data_chart":
+                t_ding = start_s + min(2.2, dur * 0.55)
+                sfx_events.append((ding_path, t_ding, 0.18))
 
-    if not sfx_events:
-        return master_broadcast_audio(
-            narration_wav, theme_name, total_duration, out_wav, bgm_enabled=bgm_enabled
+    src_for_master = narration_wav
+    if sfx_events:
+        sfx_mixed = os.path.join(work_dir, "narration_plus_2d_sfx.wav")
+        cmd: list[str] = ["ffmpeg", "-i", narration_wav]
+        filters: list[str] = ["[0:a]aresample=44100[voice]"]
+        mix_inputs: list[str] = ["[voice]"]
+
+        # Cap to 24 SFX inputs to keep filtergraph fast
+        for idx, (path, t_sec, vol) in enumerate(sfx_events[:24], start=1):
+            cmd.extend(["-i", path])
+            delay_ms = max(0, int(round(t_sec * 1000.0)))
+            filters.append(f"[{idx}:a]aresample=44100,adelay={delay_ms}|{delay_ms},volume={vol:.2f}[s{idx}]")
+            mix_inputs.append(f"[s{idx}]")
+
+        filters.append(
+            f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=0:normalize=0[outa]"
         )
-
-    sfx_mixed = os.path.join(work_dir, "narration_plus_2d_sfx.wav")
-    cmd: list[str] = ["ffmpeg", "-i", narration_wav]
-    filters: list[str] = ["[0:a]aresample=44100[voice]"]
-    mix_inputs: list[str] = ["[voice]"]
-
-    # Cap to 24 SFX inputs to keep filtergraph fast
-    for idx, (path, t_sec, vol) in enumerate(sfx_events[:24], start=1):
-        cmd.extend(["-i", path])
-        delay_ms = max(0, int(round(t_sec * 1000.0)))
-        filters.append(f"[{idx}:a]aresample=44100,adelay={delay_ms}|{delay_ms},volume={vol:.2f}[s{idx}]")
-        mix_inputs.append(f"[s{idx}]")
-
-    filters.append(
-        f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=0:normalize=0[outa]"
-    )
-    cmd.extend(
-        [
-            "-filter_complex", ";".join(filters),
-            "-map", "[outa]",
-            "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", "-y", sfx_mixed,
-        ]
-    )
-    try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
-        src_for_master = sfx_mixed
-    except subprocess.CalledProcessError as exc:
-        print(f"SFX amix warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
-        src_for_master = narration_wav
+        cmd.extend(
+            [
+                "-filter_complex", ";".join(filters),
+                "-map", "[outa]",
+                "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", "-y", sfx_mixed,
+            ]
+        )
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+            src_for_master = sfx_mixed
+        except subprocess.CalledProcessError as exc:
+            print(f"SFX amix warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
+            src_for_master = narration_wav
 
     if bgm_enabled:
         bgm_src = os.path.join(ASSETS_AUDIO_DIR, "bgm_curiosity.wav")
         if not (os.path.isfile(bgm_src) and os.path.getsize(bgm_src) > 1024):
             bgm_src = _ensure_lavfi_bgm(os.path.join(work_dir, "ambient_bgm.wav"))
         if os.path.isfile(bgm_src) and os.path.getsize(bgm_src) > 0:
+            mix_dur = max(1.5, float(total_duration or 0.0))
+            fade_out_st = max(0.0, mix_dur - 1.0)
             try:
                 subprocess.run(
                     [
@@ -204,10 +205,10 @@ def mix_2d_audio_with_micro_sfx(
                         "-i",
                         bgm_src,
                         "-t",
-                        f"{max(1.5, total_duration):.3f}",
+                        f"{mix_dur:.3f}",
                         "-filter_complex",
                         "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11,asplit=2[vo_sc][vo_mix];"
-                        "[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=-24dB[bgm];"
+                        f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=-22dB,afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.3f}:d=1.0[bgm];"
                         "[bgm][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
                         "[vo_mix][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]",
                         "-map",

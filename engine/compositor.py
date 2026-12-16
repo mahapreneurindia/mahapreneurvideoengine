@@ -1526,6 +1526,7 @@ def render_2d_animation_video(
     tts_speaker: str | None = None,
     brand_pronunciation: str = "",
     include_outro: bool = True,
+    enable_sfx: bool = True,
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1619,17 +1620,21 @@ def render_2d_animation_video(
             brand_pronunciation=brand_pronunciation,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
-        outro_dur = max(2.6, outro_audio_dur + 0.6)
+        outro_dur = max(2.6, round(outro_audio_dur + 0.95, 3))
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
-            lst_p = os.path.join(work_dir, "master_with_outro.txt")
-            with open(lst_p, "w", encoding="utf-8") as lf:
-                lf.write(f"file '{os.path.abspath(master_audio_path)}'\n")
-                lf.write(f"file '{os.path.abspath(outro_wav)}'\n")
             subprocess.run(
                 [
-                    "ffmpeg", "-f", "concat", "-safe", "0", "-i", lst_p,
-                    "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", merged_wav,
+                    "ffmpeg", "-y",
+                    "-i", master_audio_path,
+                    "-i", outro_wav,
+                    "-filter_complex",
+                    "[0:a]aresample=22050,aformat=sample_rates=22050:channel_layouts=mono[b];"
+                    "anullsrc=r=22050:cl=mono:d=0.30[s1];"
+                    "[1:a]aresample=22050,aformat=sample_rates=22050:channel_layouts=mono[o];"
+                    "anullsrc=r=22050:cl=mono:d=0.65[s2];"
+                    "[b][s1][o][s2]concat=n=4:v=0:a=1[out]",
+                    "-map", "[out]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", merged_wav,
                 ],
                 check=True,
                 stdout=subprocess.DEVNULL,
@@ -1926,11 +1931,12 @@ def render_2d_animation_video(
         narration_wav=master_audio_for_mix,
         planned_shots=planned_shots,
         theme_name=theme_name,
-        total_duration=target_video_dur,
+        total_duration=max(target_video_dur, _probe_audio_duration(master_audio_for_mix)),
         work_dir=work_dir,
         out_wav=mixed_audio_path,
         bgm_enabled=bgm_enabled,
         pacing_preset=pacing_preset,
+        enable_sfx=enable_sfx,
     )
 
     # Guarantee final_audio reaches target_video_dur so -shortest never clips speech

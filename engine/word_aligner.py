@@ -260,7 +260,7 @@ def align_scene_words(
                             }
                             for w in wb_words
                         ]
-                    return _group_words_into_phrases(wb_words, words_per_phrase=5, caption_style=caption_style)
+                    return _group_words_into_phrases(wb_words, words_per_phrase=3, caption_style=caption_style)
             except Exception:
                 pass
 
@@ -271,7 +271,7 @@ def align_scene_words(
                 {"text": w["word"], "start": round(w["start_ms"] / 1000.0, 3), "end": round(w["end_ms"] / 1000.0, 3)}
                 for w in aligned
             ]
-            return _group_words_into_phrases(sec_words, words_per_phrase=5, caption_style=caption_style)
+            return _group_words_into_phrases(sec_words, words_per_phrase=3, caption_style=caption_style)
 
     return _proportional_fallback(script_text, dur, caption_style=caption_style)
 
