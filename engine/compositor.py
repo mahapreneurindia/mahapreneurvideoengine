@@ -760,6 +760,11 @@ def render_ugc_clone_video(
         out_mp4=output_mp4,
         fade_sec=fade_sec,
     )
+    print(
+        f"[AudioAudit] final_audio={_probe_audio_duration(final_audio):.2f}s "
+        f"video_full={sum(durations):.2f}s final_mp4={_probe_audio_duration(output_mp4):.2f}s",
+        flush=True,
+    )
 
     return {
         "output_mp4": output_mp4,
@@ -1325,6 +1330,11 @@ def render_ugc_clone_video(
         out_mp4=output_mp4,
         fade_sec=fade_sec,
     )
+    print(
+        f"[AudioAudit] final_audio={_probe_audio_duration(final_audio):.2f}s "
+        f"video_full={sum(durations):.2f}s final_mp4={_probe_audio_duration(output_mp4):.2f}s",
+        flush=True,
+    )
 
     return {
         "output_mp4": output_mp4,
@@ -1620,7 +1630,7 @@ def render_2d_animation_video(
             brand_pronunciation=brand_pronunciation,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
-        outro_dur = max(2.6, round(outro_audio_dur + 0.95, 3))
+        outro_dur = max(2.8, round(outro_audio_dur + 0.90, 3))
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
             subprocess.run(
@@ -1630,7 +1640,7 @@ def render_2d_animation_video(
                     "-i", outro_wav,
                     "-filter_complex",
                     "[0:a]aresample=22050,aformat=sample_rates=22050:channel_layouts=mono[b];"
-                    "anullsrc=r=22050:cl=mono:d=0.30[s1];"
+                    "anullsrc=r=22050:cl=mono:d=0.25[s1];"
                     "[1:a]aresample=22050,aformat=sample_rates=22050:channel_layouts=mono[o];"
                     "anullsrc=r=22050:cl=mono:d=0.65[s2];"
                     "[b][s1][o][s2]concat=n=4:v=0:a=1[out]",
@@ -1641,6 +1651,11 @@ def render_2d_animation_video(
                 stderr=subprocess.DEVNULL,
             )
             master_audio_for_mix = merged_wav
+            print(
+                f"[AudioAudit] audio_body={base_audio_dur:.2f}s audio_outro={outro_audio_dur:.2f}s "
+                f"audio_full={_probe_audio_duration(merged_wav):.2f}s",
+                flush=True,
+            )
 
     # Preserve 100% of every scene's audio + full Outro slide (no 60s truncation)
     xfade_overlap = max(0, len(timeline_items) - 1) * fade_sec
@@ -1978,6 +1993,11 @@ def render_2d_animation_video(
         master_audio_wav=final_audio,
         out_mp4=output_mp4,
         fade_sec=fade_sec,
+    )
+    print(
+        f"[AudioAudit] final_audio={_probe_audio_duration(final_audio):.2f}s "
+        f"video_full={sum(durations):.2f}s final_mp4={_probe_audio_duration(output_mp4):.2f}s",
+        flush=True,
     )
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))

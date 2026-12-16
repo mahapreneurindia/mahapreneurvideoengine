@@ -82,26 +82,12 @@ def build_beat_sfx_events(
     planned_shots: list[dict],
     pacing_preset: str = "standard",
 ) -> list[dict]:
-    """Build timed micro-SFX schedule [{time_sec, sfx_name, gain_db}] from scene.beats & hero_stat reveals."""
+    """Place only subtle airy transition whooshes (-20 dB) strictly at scene cut boundaries."""
     events: list[dict] = []
     for idx, shot in enumerate(planned_shots):
-        start_s = float(shot.get("start_sec") or 0.0)
-        end_s = float(shot.get("end_sec") or start_s + 3.0)
-        if str(shot.get("highlight_stat") or shot.get("stat") or "").strip():
-            events.append({"time_sec": round(start_s + 0.30, 3), "sfx_name": "pop.wav", "gain_db": -15.0})
-        if pacing_preset == "zack_explainer":
-            if idx == 0:
-                events.append({"time_sec": round(start_s, 3), "sfx_name": "riser.wav", "gain_db": -12.0})
-            for beat in (shot.get("beats") or []):
-                t_b = start_s + float(beat.get("start") or 0.0)
-                act = str(beat.get("action") or "callout_pop")
-                if act in ("xray_peel", "3d_clip_cutaway"):
-                    events.append({"time_sec": round(t_b, 3), "sfx_name": "scan_hum.wav", "gain_db": -14.0})
-                elif act in ("loupe_target", "callout_pop", "punch_zoom"):
-                    events.append({"time_sec": round(t_b, 3), "sfx_name": "click.wav", "gain_db": -13.0})
-        if idx < len(planned_shots) - 1:
-            cut_offset = 0.15 if pacing_preset == "zack_explainer" else 0.35
-            events.append({"time_sec": round(max(0.0, end_s - cut_offset), 3), "sfx_name": "whoosh.wav", "gain_db": -15.0})
+        end_s = float(shot.get("end_sec") or 0.0)
+        if idx < len(planned_shots) - 1 and end_s > 0.2:
+            events.append({"time_sec": round(end_s, 3), "sfx_name": "whoosh.wav", "gain_db": -20.0})
     return events
 
 
@@ -140,21 +126,6 @@ def mix_2d_audio_with_micro_sfx(
                 vol = 10 ** (float(ev["gain_db"]) / 20.0)
                 sfx_events.append((p, float(ev["time_sec"]), vol))
 
-        for idx, shot in enumerate(planned_shots):
-            start_s = float(shot.get("start_sec") or 0.0)
-            end_s = float(shot.get("end_sec") or start_s + 3.0)
-            dur = max(0.5, end_s - start_s)
-
-            if shot.get("shot_type") == "2d_process_flowchart":
-                steps = shot.get("steps") or []
-                n_steps = min(5, max(1, len(steps)))
-                for s_idx in range(n_steps):
-                    t_pop = start_s + 0.35 + (s_idx / max(1, n_steps)) * min(3.2, dur * 0.7)
-                    sfx_events.append((pop_path, t_pop, 0.16))
-            elif shot.get("shot_type") == "2d_data_chart":
-                t_ding = start_s + min(2.2, dur * 0.55)
-                sfx_events.append((ding_path, t_ding, 0.18))
-
     src_for_master = narration_wav
     if sfx_events:
         sfx_mixed = os.path.join(work_dir, "narration_plus_2d_sfx.wav")
@@ -162,11 +133,11 @@ def mix_2d_audio_with_micro_sfx(
         filters: list[str] = ["[0:a]aresample=44100[voice]"]
         mix_inputs: list[str] = ["[voice]"]
 
-        # Cap to 24 SFX inputs to keep filtergraph fast
+        # Cap to 24 SFX inputs; trim each transition whoosh strictly to <= 0.18s
         for idx, (path, t_sec, vol) in enumerate(sfx_events[:24], start=1):
             cmd.extend(["-i", path])
             delay_ms = max(0, int(round(t_sec * 1000.0)))
-            filters.append(f"[{idx}:a]aresample=44100,adelay={delay_ms}|{delay_ms},volume={vol:.2f}[s{idx}]")
+            filters.append(f"[{idx}:a]atrim=0:0.18,aresample=44100,adelay={delay_ms}|{delay_ms},volume={vol:.3f}[s{idx}]")
             mix_inputs.append(f"[s{idx}]")
 
         filters.append(
@@ -186,47 +157,10 @@ def mix_2d_audio_with_micro_sfx(
             print(f"SFX amix warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
             src_for_master = narration_wav
 
-    if bgm_enabled:
-        bgm_src = os.path.join(ASSETS_AUDIO_DIR, "bgm_curiosity.wav")
-        if not (os.path.isfile(bgm_src) and os.path.getsize(bgm_src) > 1024):
-            bgm_src = _ensure_lavfi_bgm(os.path.join(work_dir, "ambient_bgm.wav"))
-        if os.path.isfile(bgm_src) and os.path.getsize(bgm_src) > 0:
-            mix_dur = max(1.5, float(total_duration or 0.0))
-            fade_out_st = max(0.0, mix_dur - 1.0)
-            try:
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-y",
-                        "-i",
-                        src_for_master,
-                        "-stream_loop",
-                        "-1",
-                        "-i",
-                        bgm_src,
-                        "-t",
-                        f"{mix_dur:.3f}",
-                        "-filter_complex",
-                        "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11,asplit=2[vo_sc][vo_mix];"
-                        f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=-22dB,afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.3f}:d=1.0[bgm];"
-                        "[bgm][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
-                        "[vo_mix][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]",
-                        "-map",
-                        "[out]",
-                        "-ar",
-                        "44100",
-                        "-ac",
-                        "2",
-                        out_wav,
-                    ],
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-                return out_wav
-            except subprocess.CalledProcessError as exc:
-                print(f"BGM ducking failed (rc={exc.returncode}): {(exc.stderr or '')[-400:]}")
-        # Fallback cleanly to loudnorm-normalized voiceover
+    ambient_bed = os.path.join(ASSETS_AUDIO_DIR, "ambient_bed.mp3")
+    if bgm_enabled and os.path.isfile(ambient_bed) and os.path.getsize(ambient_bed) > 10240:
+        mix_dur = max(1.5, float(total_duration or 0.0))
+        fade_out_st = max(0.0, mix_dur - 1.0)
         try:
             subprocess.run(
                 [
@@ -234,8 +168,17 @@ def mix_2d_audio_with_micro_sfx(
                     "-y",
                     "-i",
                     src_for_master,
-                    "-af",
-                    "loudnorm=I=-14:TP=-1.5:LRA=11",
+                    "-stream_loop",
+                    "-1",
+                    "-i",
+                    ambient_bed,
+                    "-filter_complex",
+                    "[0:a]aformat=sample_rates=44100:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11,asplit=2[vo_sc][vo_mix];"
+                    f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:{mix_dur:.3f},volume=-24dB,afade=t=in:st=0:d=0.5,afade=t=out:st={fade_out_st:.3f}:d=1.0[bgm];"
+                    "[bgm][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=180[ducked];"
+                    "[vo_mix][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]",
+                    "-map",
+                    "[out]",
                     "-ar",
                     "44100",
                     "-ac",
@@ -248,8 +191,29 @@ def mix_2d_audio_with_micro_sfx(
             )
             return out_wav
         except subprocess.CalledProcessError as exc:
-            print(f"Voiceover loudnorm fallback warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
+            print(f"BGM ducking failed (rc={exc.returncode}): {(exc.stderr or '')[-400:]}")
 
-    return master_broadcast_audio(
-        src_for_master, theme_name, total_duration, out_wav, bgm_enabled=bgm_enabled
-    )
+    # Clean voice-first loudnorm without any droning procedural sine BGM
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                src_for_master,
+                "-af",
+                "loudnorm=I=-14:TP=-1.5:LRA=11",
+                "-ar",
+                "44100",
+                "-ac",
+                "2",
+                out_wav,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return out_wav
+    except subprocess.CalledProcessError as exc:
+        print(f"Voiceover loudnorm fallback warning (rc={exc.returncode}): {(exc.stderr or '')[-300:]}")
+    return src_for_master
