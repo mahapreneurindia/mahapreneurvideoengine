@@ -1906,8 +1906,20 @@ def main() -> None:
         script_data.get("brand_pronunciation") or data.get("brand_pronunciation") or payload.get("brand_pronunciation") or ""
     ).strip()
     presenter_name_root = str(
-        script_data.get("presenter_name") or data.get("presenter_name") or payload.get("presenter_name") or ""
+        script_data.get("presenter_name")
+        or script_data.get("presenterName")
+        or data.get("presenter_name")
+        or data.get("presenterName")
+        or payload.get("presenter_name")
+        or payload.get("presenterName")
+        or ""
     ).strip()
+    raw_inc_outro = (
+        script_data.get("include_outro")
+        if "include_outro" in script_data
+        else (data.get("include_outro") if "include_outro" in data else payload.get("include_outro", True))
+    )
+    include_outro = False if str(raw_inc_outro).strip().lower() in ("false", "0", "no") or raw_inc_outro is False else True
     tts_provider = str(
         script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or ""
     ).strip().lower() or None
@@ -2309,6 +2321,7 @@ def main() -> None:
                 tts_model=tts_model,
                 tts_speaker=tts_speaker,
                 brand_pronunciation=brand_pronunciation,
+                include_outro=include_outro,
             )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()

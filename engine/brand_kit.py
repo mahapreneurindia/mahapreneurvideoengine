@@ -111,7 +111,20 @@ def resolve_brand_kit(
     theme_primary = _rgb_to_hex(resolved_theme.get("bg_top"), "#0F172A")
     theme_accent = _rgb_to_hex(resolved_theme.get("accent"), "#F59E0B")
 
-    logo_url = str(raw_kit.get("logo_url") or raw_kit.get("logoUrl") or "").strip()
+    p_dict = payload if isinstance(payload, dict) else {}
+    sd_dict = p_dict.get("script_data") if isinstance(p_dict.get("script_data"), dict) else {}
+    d_dict = p_dict.get("data") if isinstance(p_dict.get("data"), dict) else {}
+    logo_url = str(
+        raw_kit.get("logo_url")
+        or raw_kit.get("logoUrl")
+        or raw_kit.get("brand_logo_url")
+        or raw_kit.get("brandLogoUrl")
+        or sd_dict.get("brand_logo_url")
+        or sd_dict.get("brandLogoUrl")
+        or d_dict.get("brand_logo_url")
+        or p_dict.get("brand_logo_url")
+        or ""
+    ).strip()
     logo_path = _download_logo_once(logo_url, cache_dir or BRAND_CACHE_DIR) if logo_url else ""
 
     primary_hex = _normalize_hex(
@@ -137,15 +150,22 @@ def resolve_brand_kit(
         else {}
     )
 
-    p_dict = payload if isinstance(payload, dict) else {}
-    sd_dict = p_dict.get("script_data") if isinstance(p_dict.get("script_data"), dict) else {}
-    d_dict = p_dict.get("data") if isinstance(p_dict.get("data"), dict) else {}
     resolved_brand_name = str(
         raw_kit.get("brand_name")
+        or raw_kit.get("brandName")
         or raw_kit.get("enterprise_name")
         or sd_dict.get("brand_name")
+        or sd_dict.get("brandName")
+        or sd_dict.get("tenant_name")
+        or sd_dict.get("channel_name")
         or d_dict.get("brand_name")
+        or d_dict.get("brandName")
+        or d_dict.get("tenant_name")
+        or d_dict.get("channel_name")
         or p_dict.get("brand_name")
+        or p_dict.get("brandName")
+        or p_dict.get("tenant_name")
+        or p_dict.get("channel_name")
         or ""
     ).strip()
 

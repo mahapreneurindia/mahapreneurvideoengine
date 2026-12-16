@@ -1525,6 +1525,7 @@ def render_2d_animation_video(
     tts_model: str | None = None,
     tts_speaker: str | None = None,
     brand_pronunciation: str = "",
+    include_outro: bool = True,
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1584,11 +1585,9 @@ def render_2d_animation_video(
         flush=True,
     )
 
-    # Synthesize spoken Outro audio if Branded Outro Card is active so Outro never plays in silence
+    # Synthesize spoken Outro audio unless include_outro is explicitly false
     bk = brand_kit if isinstance(brand_kit, dict) else {}
-    has_branded_outro = render_style == "2d_animation" and bool(
-        bk.get("brand_name") or bk.get("logo_path") or bk.get("handle") or bk.get("social_handle") or bk.get("outro_tagline")
-    )
+    has_branded_outro = (render_style == "2d_animation") and bool(include_outro)
     outro_dur = 0.0
     master_audio_for_mix = master_audio_path
     probed_audio_dur = _probe_audio_duration(master_audio_path)
@@ -1620,7 +1619,7 @@ def render_2d_animation_video(
             brand_pronunciation=brand_pronunciation,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
-        outro_dur = max(2.8, outro_audio_dur + 0.8)
+        outro_dur = max(3.2, outro_audio_dur + 0.8)
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
             lst_p = os.path.join(work_dir, "master_with_outro.txt")
@@ -1638,17 +1637,16 @@ def render_2d_animation_video(
             )
             master_audio_for_mix = merged_wav
 
-    # Lock total video duration tightly to exact concatenated audio duration (no silent tail bloat)
-    full_audio_dur = _probe_audio_duration(master_audio_for_mix)
-    target_video_dur = full_audio_dur if full_audio_dur > 0.5 else (base_audio_dur + outro_dur)
-    content_target_dur = max(1.5, target_video_dur - max(0.0, outro_dur - fade_sec)) if has_branded_outro else target_video_dur
+    # Preserve 100% of every scene's audio + full Outro slide (no 60s truncation)
     xfade_overlap = max(0, len(timeline_items) - 1) * fade_sec
-    required_content_sum = content_target_dur + xfade_overlap
-    scale_factor = required_content_sum / max(0.1, sum(raw_durs))
-    durations = [round(max(1.5, d * scale_factor), 3) for d in raw_durs]
+    durations = [round(d, 3) for d in raw_durs]
+    if base_audio_dur > sum(durations) - xfade_overlap + 0.1:
+        scale_factor = (base_audio_dur + xfade_overlap) / max(0.1, sum(durations))
+        durations = [round(max(1.5, d * scale_factor), 3) for d in durations]
+    target_video_dur = round(sum(durations) + outro_dur - xfade_overlap, 3)
     print(
-        f"[2D-Timing] chapters_audio={base_audio_dur:.2f}s full_audio={full_audio_dur:.2f}s "
-        f"outro={outro_dur:.2f}s target_video={target_video_dur:.2f}s scaled_sum={sum(durations):.2f}s",
+        f"[2D-Timing] chapters_audio={base_audio_dur:.2f}s outro={outro_dur:.2f}s "
+        f"target_video={target_video_dur:.2f}s scenes_sum={sum(durations):.2f}s",
         flush=True,
     )
 
@@ -1774,6 +1772,13 @@ def render_2d_animation_video(
             char_pose = str(item.get("character_pose") or sc_data.get("character_pose") or "explaining").strip()
             char_framing = str(item.get("character_framing") or sc_data.get("character_framing") or "").strip()
 
+            first_5_words = [
+                str(w.get("text") or w.get("word") or "")
+                for ph in isolated_phrases
+                for w in (ph.get("words") or [])
+            ][:5]
+            print(f"[2D-Playwright] Scene {idx + 1} caption preview: {first_5_words}", flush=True)
+
             html_doc = build_scene_html(
                 shot=shot,
                 theme=theme,
@@ -1781,7 +1786,7 @@ def render_2d_animation_video(
                 height=canvas_h,
                 duration=dur,
                 scene_start=scene_start_sec,
-                total_video_duration=max(target_video_dur, total_duration),
+                total_video_duration=max(1.0, target_video_dur),
                 scene_index=idx,
                 total_scenes=len(timeline_items),
                 caption_phrases=isolated_phrases,
@@ -1799,6 +1804,14 @@ def render_2d_animation_video(
                 custom_image_path=item.get("skia_img"),
                 language=language or "mr-IN",
             )
+            scene_html_path = os.path.join(work_dir, f"scene_{idx}.html")
+            try:
+                with open(scene_html_path, "w", encoding="utf-8") as shf:
+                    shf.write(html_doc)
+                with open(scene_html_path, "r", encoding="utf-8") as shf:
+                    html_doc = shf.read()
+            except Exception:
+                pass
             pw_tasks.append({
                 "idx": idx,
                 "html": html_doc,

@@ -522,7 +522,7 @@ def build_outro_html(
     brand_primary = _rgb_to_hex(bk.get("primary_color") or bk.get("primary_hex") or theme.get("bg_top"), "#0F172A")
     brand_accent = _rgb_to_hex(bk.get("accent_color") or bk.get("accent_hex") or theme.get("accent"), "#F59E0B")
     bg_bottom = _rgb_to_hex(theme.get("bg_bottom"), "#071428")
-    brand_name = _loc(str(bk.get("brand_name") or theme.get("header_pill") or "Creator Studio").strip())
+    brand_name = _loc(str(bk.get("brand_name") or "Updates").strip())
     handle = str(bk.get("handle") or bk.get("social_handle") or "").strip()
     if lang_short == "en":
         default_tag = f"Follow {brand_name} for daily updates."
@@ -760,6 +760,12 @@ def build_scene_html(
     header_txt = _loc(
         str((brand_kit or {}).get("brand_name") or "Updates").strip()
     )
+    pill_logo_path = str((brand_kit or {}).get("logo_path") or "").strip()
+    pill_logo_html = (
+        f'<img src="{Path(pill_logo_path).resolve().as_uri()}" class="pill-logo" alt=""/>'
+        if pill_logo_path and os.path.isfile(pill_logo_path)
+        else ""
+    )
     step_counter_txt = f"{scene_index + 1:02d} / {max(1, total_scenes):02d}"
     if is_portrait:
         watermark_html = f'<div class="corner-wm step-badge">{html.escape(step_counter_txt)}</div>'
@@ -798,7 +804,7 @@ def build_scene_html(
             is_speaking=True,
             include_all_visemes=True,
         )
-        c_name = html.escape(str(shot.get("presenter_name") or (character_dna or {}).get("presenter_name") or (character_dna or {}).get("name") or "").strip())
+        c_name = html.escape(str(shot.get("presenter_name") or shot.get("presenterName") or (character_dna or {}).get("presenter_name") or (character_dna or {}).get("name") or "").strip())
         c_role = html.escape(str((character_dna or {}).get("role_label") or "").strip())
         c_tag = f'<div class="char-tag">{c_name}{f" · {c_role}" if (c_name and c_role) else ""}</div>' if c_name else ""
         if active_framing == "presenter_spotlight":
@@ -998,6 +1004,7 @@ html, body {{
 .top-pill::before {{
   content: ''; width: 10px; height: 10px; border-radius: 99px; background: {accent};
 }}
+.pill-logo {{ width: 24px; height: 24px; object-fit: contain; border-radius: 6px; }}
 .stage {{
   position: relative; z-index: 10; width: 100%; height: 100%; display: flex;
 }}
@@ -1127,7 +1134,7 @@ html, body {{
     <div class="glow-b" id="glow-b"></div>
   </div>
   {preset_bg_extra}
-  <div class="top-pill" id="top-pill">{html.escape(header_txt)}</div>
+  <div class="top-pill" id="top-pill">{pill_logo_html}{html.escape(header_txt)}</div>
   {speaker_badge_html}
   {watermark_html}
   <div class="stage">
@@ -1420,7 +1427,7 @@ class Playwright2DSession:
                 "--disable-gpu",
             ],
         )
-        self._page = self._browser.new_page(viewport={"width": self.width, "height": self.height})
+        self._page = None
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -1439,48 +1446,55 @@ class Playwright2DSession:
         fps: int = 15,
         out_fps: int = 30,
     ) -> str:
-        """Drive window.__setTime(t) at 15fps and pipe JPEG frames to FFmpeg outputting 30fps."""
-        assert self._page is not None
-        self._page.set_content(html_content, wait_until="load")
-        self._page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()")
-
-        dur = max(1.5, float(duration))
-        cap_fps = max(10, int(fps))
-        target_fps = max(cap_fps, int(out_fps))
-        total_frames = max(int(round(1.5 * cap_fps)), int(round(dur * cap_fps)))
-        err_log = f"{out_mp4}.ffmpeg.log"
-        os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
-        err_fh = open(err_log, "wb")
-        proc = subprocess.Popen(
-            [
-                "ffmpeg", "-y",
-                "-f", "image2pipe", "-vcodec", "mjpeg", "-r", str(cap_fps), "-i", "-",
-                "-vf", f"fps={target_fps}",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
-            ],
-            stdin=subprocess.PIPE,
-            stderr=err_fh,
-        )
-        assert proc.stdin is not None
+        """Open a fresh Playwright page per scene, drive window.__setTime(t) at 15fps, and pipe to 30fps MP4."""
+        assert self._browser is not None
+        page = self._browser.new_page(viewport={"width": self.width, "height": self.height})
         try:
-            for f_idx in range(total_frames):
-                t_sec = f_idx / float(cap_fps)
-                self._page.evaluate(f"window.__setTime({t_sec:.4f})")
-                jpg_bytes = self._page.screenshot(type="jpeg", quality=90)
-                proc.stdin.write(jpg_bytes)
-            proc.stdin.flush()
-            proc.stdin.close()
-        except BrokenPipeError:
-            pass
-        finally:
-            rc = proc.wait()
-            err_fh.close()
+            page.set_content(html_content, wait_until="load")
+            page.evaluate("document.fonts ? document.fonts.ready : Promise.resolve()")
 
-        if rc != 0 or not os.path.isfile(out_mp4) or os.path.getsize(out_mp4) <= 0:
-            tail = ""
-            if os.path.isfile(err_log):
-                with open(err_log, "r", encoding="utf-8", errors="ignore") as lf:
-                    tail = lf.read()[-500:]
-            raise RuntimeError(f"Playwright 2D FFmpeg pipe failed (rc={rc}): {tail}")
-        return out_mp4
+            dur = max(1.5, float(duration))
+            cap_fps = max(10, int(fps))
+            target_fps = max(cap_fps, int(out_fps))
+            total_frames = max(int(round(1.5 * cap_fps)), int(round(dur * cap_fps)))
+            err_log = f"{out_mp4}.ffmpeg.log"
+            os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+            err_fh = open(err_log, "wb")
+            proc = subprocess.Popen(
+                [
+                    "ffmpeg", "-y",
+                    "-f", "image2pipe", "-vcodec", "mjpeg", "-r", str(cap_fps), "-i", "-",
+                    "-vf", f"fps={target_fps}",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
+                ],
+                stdin=subprocess.PIPE,
+                stderr=err_fh,
+            )
+            assert proc.stdin is not None
+            try:
+                for f_idx in range(total_frames):
+                    t_sec = f_idx / float(cap_fps)
+                    page.evaluate(f"window.__setTime({t_sec:.4f})")
+                    jpg_bytes = page.screenshot(type="jpeg", quality=90)
+                    proc.stdin.write(jpg_bytes)
+                proc.stdin.flush()
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            finally:
+                rc = proc.wait()
+                err_fh.close()
+
+            if rc != 0 or not os.path.isfile(out_mp4) or os.path.getsize(out_mp4) <= 0:
+                tail = ""
+                if os.path.isfile(err_log):
+                    with open(err_log, "r", encoding="utf-8", errors="ignore") as lf:
+                        tail = lf.read()[-500:]
+                raise RuntimeError(f"Playwright 2D FFmpeg pipe failed (rc={rc}): {tail}")
+            return out_mp4
+        finally:
+            try:
+                page.close()
+            except Exception:
+                pass
