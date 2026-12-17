@@ -223,7 +223,7 @@ def _apply_word_map(text: str, mapping: dict[str, str]) -> str:
 def normalize_text_for_tts(
     text: str,
     language: str = "mr",
-    custom_overrides: dict[str, str] | None = None,
+    custom_overrides: list[Any] | dict[str, str] | None = None,
     brand_name: str = "",
     brand_pronunciation: str = "",
 ) -> str:
@@ -261,15 +261,23 @@ def normalize_text_for_tts(
         out = re.sub(r"\bFSSAI\b", "F S S A I", out)
 
     # 2. Per-tenant custom overrides take highest precedence over default dictionary
-    if isinstance(custom_overrides, dict) and custom_overrides:
-        out = _apply_word_map(out, custom_overrides)
+    if custom_overrides:
+        try:
+            from engine.pronunciation import apply_pronunciation_rules
+            out = apply_pronunciation_rules(out, custom_overrides, language=language)
+        except Exception:
+            if isinstance(custom_overrides, dict):
+                out = _apply_word_map(out, custom_overrides)
 
     # 2b. Optional brand_pronunciation or automatic CamelCase spacing (e.g. FoodAgriSathi -> Food Agri Sathi)
     b_name = str(brand_name or "").strip()
     b_pron = str(brand_pronunciation or "").strip()
     if b_name:
-        has_custom = isinstance(custom_overrides, dict) and any(
-            k.strip().lower() == b_name.lower() for k in custom_overrides
+        has_custom = (
+            isinstance(custom_overrides, dict) and any(k.strip().lower() == b_name.lower() for k in custom_overrides)
+        ) or (
+            isinstance(custom_overrides, list)
+            and any(isinstance(r, dict) and str(r.get("match") or "").strip().lower() == b_name.lower() for r in custom_overrides)
         )
         if b_pron:
             out = re.sub(rf"\b{re.escape(b_name)}\b", b_pron, out, flags=re.IGNORECASE)
@@ -638,6 +646,8 @@ def synthesize_marathi_tts(
     text = cleaned_input
 
     provider = (tts_provider or os.environ.get("TTS_PROVIDER") or DEFAULT_TTS_PROVIDER).strip().lower()
+    if (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes"):
+        provider = "edge-tts"
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
     effective_speaker = (
         resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config, default_speaker=lang_default_speaker)
@@ -653,6 +663,11 @@ def synthesize_marathi_tts(
             chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)
 
             if _request_sarvam_chunks(chunks, output_path, key, target_lang, resolved_speaker, model, label):
+                try:
+                    from engine.telemetry import set_tts_provider
+                    set_tts_provider("sarvam")
+                except Exception:
+                    pass
                 return output_path
 
             # Graceful fallback to bulbul:v3 with classic speaker if v4-flash failed (unless 402 tripped)
@@ -660,6 +675,11 @@ def synthesize_marathi_tts(
                 fb_speaker = resolved_speaker if resolved_speaker.lower() in CLASSIC_V3_SPEAKERS else "shubh"
                 print(f"Falling back from {model} to {DEFAULT_SARVAM_MODEL} (speaker={fb_speaker}) for {label}...")
                 if _request_sarvam_chunks(chunks, output_path, key, target_lang, fb_speaker, DEFAULT_SARVAM_MODEL, label):
+                    try:
+                        from engine.telemetry import set_tts_provider
+                        set_tts_provider("sarvam")
+                    except Exception:
+                        pass
                     return output_path
         elif is_sarvam_quota_exhausted():
             print(f"[SarvamCircuitBreaker] Skipping opt-in Sarvam TTS for {label}; using edge-tts directly.")
@@ -674,6 +694,11 @@ def synthesize_marathi_tts(
         _tts_ctx = nullcontext()
     with _tts_ctx:
         if _synthesize_edge_tts(text.strip(), output_path, voice=edge_fallback_voice):
+            try:
+                from engine.telemetry import set_tts_provider
+                set_tts_provider("edge-tts")
+            except Exception:
+                pass
             return output_path
 
     print(f"WARNING: All TTS providers failed for {label}; using 3s fallback silence.")

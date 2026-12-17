@@ -337,6 +337,9 @@ def generate_gemini_scene_still(
     out_img: str = "",
 ) -> str | None:
     """Tier 5: Generate a text-free photorealistic scene still via Gemini 3.1 Flash Image (with fallback)."""
+    if (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes"):
+        print("[BudgetDegraded] Skipping paid Gemini image generation; falling back to free stock/2D visuals.")
+        return None
     if not api_key or not visual_cue or not out_img:
         return None
     ar = "9:16" if aspect_ratio == "9:16" else "16:9"

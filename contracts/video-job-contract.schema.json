@@ -125,10 +125,12 @@
             "sarvam_chars": { "type": "integer", "minimum": 0 },
             "gemini_image_calls": { "type": "integer", "minimum": 0 },
             "fal_seconds": { "type": "number", "minimum": 0 },
-            "gamma_decks": { "type": "integer", "minimum": 0 }
+            "gamma_decks": { "type": "integer", "minimum": 0 },
+            "tts_provider": { "type": "string" }
           }
         },
         "fallbacks_fired": { "type": "array", "items": { "type": "string" } },
+        "degraded_by_budget": { "type": "boolean" },
         "engine_version": { "type": "string" },
         "engine": {
           "type": "object",

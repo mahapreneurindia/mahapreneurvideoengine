@@ -1988,6 +1988,22 @@ def main() -> None:
     tts_provider = str(
         script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or ""
     ).strip().lower() or None
+    budget_degraded = bool(
+        pdata.get("budget_degraded")
+        or script_data.get("budget_degraded")
+        or data.get("budget_degraded")
+        or (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes")
+    )
+    if budget_degraded:
+        tts_provider = "edge-tts"
+        os.environ["BUDGET_DEGRADED"] = "1"
+        try:
+            from engine.telemetry import add_fallback, set_degraded_by_budget, set_tts_provider
+            set_degraded_by_budget(True, WORK_DIR)
+            set_tts_provider("edge-tts", WORK_DIR)
+            add_fallback("budget_degraded_mode", WORK_DIR)
+        except Exception:
+            pass
     voice_gender = str(
         script_data.get("voice_gender") or data.get("voice_gender") or payload.get("voice_gender") or ""
     ).strip().lower() or None
@@ -2092,11 +2108,13 @@ def main() -> None:
         or payload.get("gammaLanguage")
         or "mr-IN"
     ).strip()
-    pronunciation_overrides = (
-        brand_kit.get("pronunciation_overrides")
-        if isinstance(brand_kit, dict) and isinstance(brand_kit.get("pronunciation_overrides"), dict)
-        else None
+    raw_pron = (
+        (brand_kit.get("pronunciation_overrides") if isinstance(brand_kit, dict) else None)
+        or script_data.get("pronunciation_overrides")
+        or data.get("pronunciation_overrides")
+        or payload.get("pronunciation_overrides")
     )
+    pronunciation_overrides = raw_pron if isinstance(raw_pron, (dict, list)) else None
     use_stock_broll = bool(
         script_data.get("use_stock_broll")
         or data.get("use_stock_broll")

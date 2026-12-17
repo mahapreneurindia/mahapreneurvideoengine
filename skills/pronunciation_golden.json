@@ -1,0 +1,154 @@
+[
+  {
+    "name": "whole_word_latin_ai_does_not_match_aim",
+    "language": "en-IN",
+    "input": "AI tools help you AIM higher.",
+    "rules": [
+      { "match": "AI", "say": "A.I.", "language": "all", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "A.I. tools help you AIM higher."
+  },
+  {
+    "name": "case_sensitive_it_vs_pronoun_it",
+    "language": "en-IN",
+    "input": "IT sector grows and it helps everyone.",
+    "rules": [
+      { "match": "IT", "say": "I.T.", "language": "en", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "I.T. sector grows and it helps everyone."
+  },
+  {
+    "name": "case_insensitive_brand_to_devanagari_mr",
+    "language": "mr-IN",
+    "input": "mahapreneur आणि Mahapreneur सोबत शिका.",
+    "rules": [
+      { "match": "Mahapreneur", "say": "महाप्रेन्युअर", "language": "mr", "whole_word": true, "case_sensitive": false }
+    ],
+    "expected": "महाप्रेन्युअर आणि महाप्रेन्युअर सोबत शिका."
+  },
+  {
+    "name": "language_filtering_skips_mr_rule_for_en",
+    "language": "en-IN",
+    "input": "Mahapreneur launches MSME portal.",
+    "rules": [
+      { "match": "Mahapreneur", "say": "महाप्रेन्युअर", "language": "mr", "whole_word": true, "case_sensitive": false },
+      { "match": "MSME", "say": "M.S.M.E.", "language": "all", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "Mahapreneur launches M.S.M.E. portal."
+  },
+  {
+    "name": "language_filtering_applies_hi_rule_for_hi_IN",
+    "language": "hi-IN",
+    "input": "FinTech और UPI से भुगतान आसान है।",
+    "rules": [
+      { "match": "FinTech", "say": "फिनटेक", "language": "hi", "whole_word": true, "case_sensitive": false },
+      { "match": "UPI", "say": "यू.पी.आई.", "language": "all", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "फिनटेक और यू.पी.आई. से भुगतान आसान है।"
+  },
+  {
+    "name": "overlapping_multiword_longest_match_wins",
+    "language": "mr-IN",
+    "input": "PM Kisan आणि PM योजना.",
+    "rules": [
+      { "match": "PM", "say": "पी एम", "language": "all", "whole_word": true, "case_sensitive": true },
+      { "match": "PM Kisan", "say": "पी एम किसान", "language": "all", "whole_word": true, "case_sensitive": false }
+    ],
+    "expected": "पी एम किसान आणि पी एम योजना."
+  },
+  {
+    "name": "overlapping_bank_name_longest_match_wins",
+    "language": "en-IN",
+    "input": "HDFC Bank and HDFC shares.",
+    "rules": [
+      { "match": "HDFC", "say": "H.D.F.C.", "language": "all", "whole_word": true, "case_sensitive": true },
+      { "match": "HDFC Bank", "say": "H.D.F.C. Bank", "language": "all", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "H.D.F.C. Bank and H.D.F.C. shares."
+  },
+  {
+    "name": "devanagari_whole_word_respects_matras",
+    "language": "mr-IN",
+    "input": "सरकार आणि सरकारी नियम.",
+    "rules": [
+      { "match": "सरकार", "say": "महाराष्ट्र सरकार", "language": "mr", "whole_word": true, "case_sensitive": false }
+    ],
+    "expected": "महाराष्ट्र सरकार आणि सरकारी नियम."
+  },
+  {
+    "name": "devanagari_whole_word_kar_vs_karar",
+    "language": "hi-IN",
+    "input": "नया कर और करार लागू हुआ।",
+    "rules": [
+      { "match": "कर", "say": "टैक्स", "language": "hi", "whole_word": true, "case_sensitive": false }
+    ],
+    "expected": "नया टैक्स और करार लागू हुआ।"
+  },
+  {
+    "name": "substring_match_when_whole_word_false",
+    "language": "en-IN",
+    "input": "Microfinance and FinanceApp.",
+    "rules": [
+      { "match": "Finance", "say": "Fi-nance", "language": "en", "whole_word": false, "case_sensitive": false }
+    ],
+    "expected": "MicroFi-nance and Fi-nanceApp."
+  },
+  {
+    "name": "legacy_dict_map_backward_compatible",
+    "language": "mr-IN",
+    "input": "RBI आणि SEBI चे नियम.",
+    "rules": {
+      "RBI": "आर बी आय",
+      "SEBI": "सेबी"
+    },
+    "expected": "आर बी आय आणि सेबी चे नियम."
+  },
+  {
+    "name": "replacement_is_not_re_substituted_single_pass",
+    "language": "en-IN",
+    "input": "Use API and REST API.",
+    "rules": [
+      { "match": "REST API", "say": "Rest A-P-I", "language": "all", "whole_word": true, "case_sensitive": true },
+      { "match": "API", "say": "A.P.I.", "language": "all", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "Use A.P.I. and Rest A-P-I."
+  },
+  {
+    "name": "brand_english_acronym_with_punctuation",
+    "language": "mr-IN",
+    "input": "GST, TDS आणि ITR भरा!",
+    "rules": [
+      { "match": "GST", "say": "जी एस टी", "language": "mr", "whole_word": true, "case_sensitive": true },
+      { "match": "TDS", "say": "टी डी एस", "language": "mr", "whole_word": true, "case_sensitive": true },
+      { "match": "ITR", "say": "आय टी आर", "language": "mr", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "जी एस टी, टी डी एस आणि आय टी आर भरा!"
+  },
+  {
+    "name": "hindi_brand_phonetic_with_numbers",
+    "language": "hi-IN",
+    "input": "Nifty50 और Sensex अपडेट।",
+    "rules": [
+      { "match": "Nifty50", "say": "निफ्टी पचास", "language": "hi", "whole_word": true, "case_sensitive": false },
+      { "match": "Sensex", "say": "सेंसेक्स", "language": "hi", "whole_word": true, "case_sensitive": false }
+    ],
+    "expected": "निफ्टी पचास और सेंसेक्स अपडेट।"
+  },
+  {
+    "name": "mixed_script_saas_phrase",
+    "language": "mr-IN",
+    "input": "SaaS आणि B2B व्यवसाय.",
+    "rules": [
+      { "match": "SaaS", "say": "सास", "language": "mr", "whole_word": true, "case_sensitive": false },
+      { "match": "B2B", "say": "बी टू बी", "language": "all", "whole_word": true, "case_sensitive": true }
+    ],
+    "expected": "सास आणि बी टू बी व्यवसाय."
+  },
+  {
+    "name": "empty_rules_returns_original",
+    "language": "en-IN",
+    "input": "Keep original text intact.",
+    "rules": [],
+    "expected": "Keep original text intact."
+  }
+]

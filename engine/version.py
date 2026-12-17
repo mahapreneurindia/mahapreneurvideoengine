@@ -5,13 +5,14 @@ from __future__ import annotations
 import os
 from typing import Any
 
-ENGINE_VERSION = "2026.12.1"
+ENGINE_VERSION = "2026.12.2"
 
 CAPABILITIES: list[str] = [
     "manifest_v1",
     "stage_progress_v1",
     "long_form_v1",
     "citation_badge_v1",
+    "pronunciation_v1",
 ]
 
 

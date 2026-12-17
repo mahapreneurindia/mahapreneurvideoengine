@@ -24,8 +24,9 @@ def _empty_state(started_epoch_ms: int | None = None) -> dict[str, Any]:
     return {
         "started_epoch_ms": int(started_epoch_ms or (time.time() * 1000)),
         "stages_ms": {k: 0 for k in _STAGE_KEYS},
-        "usage": {k: 0 for k in _USAGE_KEYS},
+        "usage": {**{k: 0 for k in _USAGE_KEYS}, "tts_provider": "edge-tts"},
         "fallbacks_fired": [],
+        "degraded_by_budget": False,
     }
 
 
@@ -53,6 +54,9 @@ class RenderTelemetry:
                     for k in _USAGE_KEYS:
                         val = (raw.get("usage") or {}).get(k) or 0
                         state["usage"][k] = round(float(val), 2) if k == "fal_seconds" else int(val)
+                    if (raw.get("usage") or {}).get("tts_provider"):
+                        state["usage"]["tts_provider"] = str((raw.get("usage") or {}).get("tts_provider"))
+                    state["degraded_by_budget"] = bool(raw.get("degraded_by_budget", False))
                     fb = raw.get("fallbacks_fired")
                     if isinstance(fb, list):
                         state["fallbacks_fired"] = [str(x) for x in fb if str(x).strip()]
@@ -131,6 +135,7 @@ class RenderTelemetry:
                 for k in _USAGE_KEYS:
                     v = self._state["usage"].get(k, 0)
                     usage[k] = round(float(v), 2) if k == "fal_seconds" else int(v)
+                usage["tts_provider"] = str(self._state["usage"].get("tts_provider") or "edge-tts")
                 wall_ms = max(0, int(time.time() * 1000) - int(self._state.get("started_epoch_ms") or int(time.time() * 1000)))
                 total_ms = max(wall_ms, sum(stages.values()))
                 from engine.version import get_engine_manifest
@@ -139,6 +144,7 @@ class RenderTelemetry:
                     "stages_ms": stages,
                     "usage": usage,
                     "fallbacks_fired": list(self._state.get("fallbacks_fired") or []),
+                    "degraded_by_budget": bool(self._state.get("degraded_by_budget", False)),
                     "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
                     "engine": get_engine_manifest(),
                 }
@@ -210,6 +216,30 @@ def add_fallback(flag: str, work_dir: str | None = None) -> None:
         tel = get_telemetry(work_dir)
         if tel is not None:
             tel.add_fallback(flag)
+    except Exception:
+        pass
+
+
+def set_tts_provider(provider: str, work_dir: str | None = None) -> None:
+    try:
+        tel = get_telemetry(work_dir)
+        if tel is not None:
+            with _LOCK:
+                tel._load_locked()
+                tel._state["usage"]["tts_provider"] = str(provider or "edge-tts").strip().lower()
+                tel._save_locked()
+    except Exception:
+        pass
+
+
+def set_degraded_by_budget(val: bool = True, work_dir: str | None = None) -> None:
+    try:
+        tel = get_telemetry(work_dir)
+        if tel is not None:
+            with _LOCK:
+                tel._load_locked()
+                tel._state["degraded_by_budget"] = bool(val)
+                tel._save_locked()
     except Exception:
         pass
 

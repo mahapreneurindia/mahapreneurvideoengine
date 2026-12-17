@@ -15,17 +15,21 @@ for p in (REPO_ROOT, SCRIPTS_DIR):
         sys.path.insert(0, p)
 
 from engine.brand_kit import resolve_brand_kit
+from engine.broll_providers import generate_gemini_scene_still
 from engine.doc_stitcher import merge_chapter_srts
 from engine.gamma_deck import extract_gamma_options
 from engine.job_config import hydrate_payload_from_job_config
 from engine.playwright_2d_renderer import build_scene_html, select_hero_svg_type
 from engine.progress import report as report_progress, reset_progress_state
-from engine.telemetry import get_render_report, init_telemetry
+from engine.pronunciation import apply_pronunciation_rules
+from engine.telemetry import get_render_report, init_telemetry, set_degraded_by_budget, set_tts_provider
 from engine.version import CAPABILITIES, ENGINE_VERSION
 from scripts.render import classify_failure, extract_chapters, normalize_chapter
+from scripts.tts_sarvam import normalize_text_for_tts
 from scripts.upload_to_supabase import MAX_UPLOAD_BYTES, upload_single_file
 
 SCHEMA_PATH = os.path.join(REPO_ROOT, "contracts", "video-job-contract.schema.json")
+GOLDEN_PRON_PATH = os.path.join(REPO_ROOT, "skills", "pronunciation_golden.json")
 
 
 def _load_contract_schema() -> dict:
@@ -301,13 +305,21 @@ def verify_job_config_and_webhook_telemetry(schema: dict) -> None:
         with open(dummy_mp4, "wb") as f:
             f.write(b"0" * 1234)
         with patch.dict(os.environ, {"GITHUB_SHA": "abcdef1234567890"}):
+            set_degraded_by_budget(True, tmp)
+            set_tts_provider("edge-tts", tmp)
             rep = get_render_report(tmp, dummy_mp4)
         assert rep["engine_version"] == "abcdef123456"
         assert rep["file_size_bytes"] == 1234
+        assert rep["degraded_by_budget"] is True
+        assert rep["usage"]["tts_provider"] == "edge-tts"
         assert rep["engine"]["version"] == ENGINE_VERSION
         assert rep["engine"]["capabilities"] == CAPABILITIES
+        assert "pronunciation_v1" in CAPABILITIES
         assert rep["engine"]["commit_sha"] == "abcdef1234567890"
         _assert_matches_def(rep, "render_report", schema)
+
+        with patch.dict(os.environ, {"BUDGET_DEGRADED": "1"}):
+            assert generate_gemini_scene_still("farm", "fake_key", out_img=os.path.join(tmp, "x.png")) is None
 
         webhook_body = {
             "jobId": "lf_test_003",
@@ -363,10 +375,31 @@ def verify_job_config_and_webhook_telemetry(schema: dict) -> None:
                 _assert_matches_def(p_kwargs["json"], "progress_update_payload", schema)
 
 
+def verify_pronunciation_golden() -> None:
+    """Scenario 5: Validate 100% exact match across all multilingual cases in skills/pronunciation_golden.json."""
+    assert os.path.isfile(GOLDEN_PRON_PATH), f"Missing golden file: {GOLDEN_PRON_PATH}"
+    with open(GOLDEN_PRON_PATH, "r", encoding="utf-8") as fh:
+        cases = json.load(fh)
+    assert isinstance(cases, list) and len(cases) >= 15, "Expected >= 15 golden pronunciation cases"
+    for case in cases:
+        actual = apply_pronunciation_rules(case["input"], case["rules"], language=case.get("language", "all"))
+        assert actual == case["expected"], (
+            f"Pronunciation golden mismatch ({case['name']}): expected={case['expected']!r}, got={actual!r}"
+        )
+    # Verify normalize_text_for_tts integrates canonical rule lists cleanly
+    tts_out = normalize_text_for_tts(
+        "Mahapreneur AI 10% वाढ",
+        language="mr-IN",
+        custom_overrides=[{"match": "Mahapreneur", "say": "महाप्रेन्युअर", "language": "mr", "whole_word": True, "case_sensitive": False}],
+    )
+    assert "महाप्रेन्युअर" in tts_out and "टक्के" in tts_out
+
+
 if __name__ == "__main__":
     contract_schema = _load_contract_schema()
     verify_reel_9_16()
     verify_long_form_16_9_and_matrix_slicing()
     verify_signed_uploads_r2_vs_supabase(contract_schema)
     verify_job_config_and_webhook_telemetry(contract_schema)
+    verify_pronunciation_golden()
     print("VERIFY_CONTRACTS_OK")
