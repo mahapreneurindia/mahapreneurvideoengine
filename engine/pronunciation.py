@@ -100,3 +100,35 @@ def apply_pronunciation_rules(
 
     combined = re.compile("|".join(group_patterns))
     return combined.sub(lambda m: group_replacements[m.lastgroup] if m.lastgroup else m.group(0), text)
+
+
+def locked_terms_to_pronunciation_rules(
+    locked_terms: list[Any] | None,
+    target_language: str = "all",
+) -> list[dict[str, Any]]:
+    """Convert multilang locked_terms [{source, target, do_not_translate, pronunciation_hint}] into TTS-only rules."""
+    if not isinstance(locked_terms, list):
+        return []
+    lang_short = normalize_lang_short(target_language)
+    rules: list[dict[str, Any]] = []
+    for item in locked_terms:
+        if not isinstance(item, dict):
+            continue
+        hint = str(item.get("pronunciation_hint") or "").strip()
+        if not hint:
+            continue
+        do_not_translate = bool(item.get("do_not_translate", False))
+        match_term = str(
+            (item.get("source") if do_not_translate else (item.get("target") or item.get("source")))
+            or ""
+        ).strip()
+        if not match_term:
+            continue
+        rules.append({
+            "match": match_term,
+            "say": hint,
+            "language": lang_short,
+            "whole_word": True,
+            "case_sensitive": False,
+        })
+    return rules

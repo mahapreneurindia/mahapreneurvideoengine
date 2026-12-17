@@ -166,6 +166,19 @@ def load_manifest(
         }
         if script_section is None:
             script_section = sanitized_manifest
+        else:
+            script_section = dict(script_section)
+            for opt_key in (
+                "source_language",
+                "target_language",
+                "tts_language_code",
+                "reuse_visuals",
+                "source_visual_assets",
+                "locked_terms",
+                "parent_job_id",
+            ):
+                if opt_key in sanitized_manifest and opt_key not in script_section:
+                    script_section[opt_key] = sanitized_manifest[opt_key]
         out_payload = {
             "client_payload": {
                 **sanitized_manifest,

@@ -23,11 +23,18 @@ from engine.job_manifest import load_manifest
 from engine.playwright_2d_renderer import build_scene_html, select_hero_svg_type
 from engine.progress import report as report_progress, reset_progress_state
 from engine.pronunciation import apply_pronunciation_rules
-from engine.scene_cache import compute_audio_hash, compute_visual_hash
+from engine.scene_cache import compute_audio_hash, compute_visual_hash, try_reuse_source_visual_asset
 from engine.telemetry import get_render_report, init_telemetry, set_degraded_by_budget, set_scene_cache_metrics, set_tts_provider
 from engine.version import CAPABILITIES, ENGINE_VERSION
 from engine.web_scraper import post_ingest_callback
-from scripts.render import classify_failure, extract_chapters, normalize_chapter
+from scripts.render import (
+    classify_failure,
+    extract_chapters,
+    merge_locked_terms_into_pronunciation,
+    normalize_chapter,
+    resolve_devanagari_font_path,
+    resolve_job_language,
+)
 from scripts.tts_sarvam import normalize_text_for_tts
 from scripts.upload_to_supabase import MAX_UPLOAD_BYTES, upload_single_file
 
@@ -515,6 +522,61 @@ def verify_job_manifest_and_web_ingest() -> None:
         assert "x-webhook-secret" not in p_kwargs["headers"]
 
 
+def verify_multilang_v1(schema: dict) -> None:
+    """Scenario 8: Verify multilang_v1 capability, schema, tts_language_code precedence, locked_terms, and visual reuse fallback."""
+    for cap in ("manifest_v1", "scene_cache_v1", "multilang_v1"):
+        assert cap in CAPABILITIES, f"Missing capability {cap}"
+
+    ml_payload = {
+        "job_id": "ml_job_mr_01",
+        "parent_job_id": "src_job_en_01",
+        "source_language": "en",
+        "target_language": "mr",
+        "tts_language_code": "mr-IN",
+        "reuse_visuals": True,
+        "source_visual_assets": [
+            {"visual_url": "https://cdn.example.com/scene_0.mp4"},
+            {"visual_url": "https://cdn.example.com/missing_404.mp4"},
+        ],
+        "locked_terms": [
+            {
+                "source": "Mahapreneur",
+                "target": "Mahapreneur",
+                "do_not_translate": True,
+                "pronunciation_hint": "महाप्रेन्युअर",
+            }
+        ],
+        "script_data": {
+            "title": "Mahapreneur अपडेट",
+            "chapters": [{"title": "प्रकरण १", "narration": "Mahapreneur प्लॅटफॉर्मवर स्वागत."}],
+        },
+    }
+    _assert_matches_def(ml_payload, "job_config_response", schema)
+
+    # Explicit tts_language_code takes precedence over target_language/language
+    assert resolve_job_language({"language": "en-IN", "tts_language_code": "mr-IN"}, {}, {}) == "mr-IN"
+    assert resolve_job_language({"target_language": "hi"}, {}, {}) == "hi-IN"
+
+    # locked_terms pronunciation hint applies to TTS-only without changing visible captions
+    merged_rules = merge_locked_terms_into_pronunciation(None, ml_payload["locked_terms"], "mr-IN")
+    tts_text = apply_pronunciation_rules("Mahapreneur प्लॅटफॉर्मवर स्वागत.", merged_rules, language="mr-IN")
+    assert "महाप्रेन्युअर" in tts_text
+
+    # Per-scene visual reuse + graceful None fallback on failed download
+    with tempfile.TemporaryDirectory() as tmp:
+        local_img = os.path.join(tmp, "s0.png")
+        with open(local_img, "wb") as f:
+            f.write(b"PNGDATA")
+        assets = [{"local_path": local_img}, {"visual_url": "https://cdn.example.com/missing.mp4"}]
+        assert try_reuse_source_visual_asset(assets, 0, tmp) == local_img
+        miss_resp = MagicMock(status_code=404)
+        with patch("engine.scene_cache.requests.get", return_value=miss_resp):
+            assert try_reuse_source_visual_asset(assets, 1, tmp) is None
+
+    # Devanagari font check never raises
+    resolve_devanagari_font_path("mr")
+
+
 if __name__ == "__main__":
     contract_schema = _load_contract_schema()
     verify_reel_9_16()
@@ -524,4 +586,5 @@ if __name__ == "__main__":
     verify_pronunciation_golden()
     verify_scene_cache_hashes()
     verify_job_manifest_and_web_ingest()
+    verify_multilang_v1(contract_schema)
     print("VERIFY_CONTRACTS_OK")

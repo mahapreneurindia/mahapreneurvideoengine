@@ -279,3 +279,44 @@ def upload_segments_index(
         object_key=f"tenants/{safe_t}/jobs/{safe_j}/segments_index.json",
         tenant_id=safe_t,
     )
+
+
+def try_reuse_source_visual_asset(
+    source_assets: list[Any] | None,
+    scene_index: int,
+    out_dir: str,
+) -> str | None:
+    """Download/reuse one scene's visual asset from source_visual_assets; return None on miss."""
+    if not isinstance(source_assets, list) or scene_index < 0 or scene_index >= len(source_assets):
+        return None
+    entry = source_assets[scene_index]
+    local_path = ""
+    url = ""
+    if isinstance(entry, str):
+        url = entry.strip()
+    elif isinstance(entry, dict):
+        local_path = str(entry.get("local_path") or "").strip()
+        url = str(
+            entry.get("visual_url")
+            or entry.get("url")
+            or entry.get("broll_url")
+            or entry.get("image_url")
+            or entry.get("segment_url")
+            or ""
+        ).strip()
+
+    if local_path and os.path.isfile(local_path) and os.path.getsize(local_path) > 0:
+        return local_path
+    if not url or not url.startswith(("http://", "https://")):
+        print(f"[MultilangReuse] Scene {scene_index} has no valid cached visual URL; regenerating scene visual.", flush=True)
+        return None
+
+    clean_path = url.split("?", 1)[0]
+    ext = os.path.splitext(clean_path)[1].lower()
+    if ext not in (".mp4", ".mov", ".webm", ".png", ".jpg", ".jpeg", ".webp"):
+        ext = ".mp4"
+    dst_path = os.path.join(out_dir, f"reused_visual_{scene_index:02d}{ext}")
+    if _download_cached_file(url, dst_path):
+        return dst_path
+    print(f"[MultilangReuse] Scene {scene_index} cached visual download failed; regenerating scene visual.", flush=True)
+    return None

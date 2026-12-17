@@ -61,8 +61,29 @@
         "aspect_ratio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"] },
         "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"] },
         "language": { "type": "string" },
+        "source_language": { "type": "string", "enum": ["en", "hi", "mr"] },
+        "target_language": { "type": "string", "enum": ["en", "hi", "mr"] },
+        "tts_language_code": { "type": "string", "enum": ["en-IN", "hi-IN", "mr-IN"] },
         "ttsLanguageCode": { "type": "string" },
         "gammaLanguage": { "type": "string" },
+        "reuse_visuals": { "type": "boolean", "default": false },
+        "source_visual_assets": {
+          "type": "array",
+          "items": { "type": ["string", "object"] }
+        },
+        "locked_terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": { "type": "string" },
+              "target": { "type": "string" },
+              "do_not_translate": { "type": "boolean" },
+              "pronunciation_hint": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        },
         "brand_kit": { "$ref": "#/$defs/brand_kit" },
         "script_data": {
           "type": "object",
@@ -72,8 +93,14 @@
             "aspect_ratio": { "type": "string" },
             "aspectRatio": { "type": "string" },
             "language": { "type": "string" },
+            "source_language": { "type": "string", "enum": ["en", "hi", "mr"] },
+            "target_language": { "type": "string", "enum": ["en", "hi", "mr"] },
+            "tts_language_code": { "type": "string", "enum": ["en-IN", "hi-IN", "mr-IN"] },
             "ttsLanguageCode": { "type": "string" },
             "gammaLanguage": { "type": "string" },
+            "reuse_visuals": { "type": "boolean", "default": false },
+            "source_visual_assets": { "type": "array", "items": { "type": ["string", "object"] } },
+            "locked_terms": { "type": "array", "items": { "type": "object" } },
             "brand_kit": { "$ref": "#/$defs/brand_kit" },
             "chapters": {
               "type": "array",

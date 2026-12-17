@@ -90,3 +90,38 @@ def master_broadcast_audio(
     if proc.returncode != 0:
         raise RuntimeError(f"master_broadcast_audio FFmpeg failed: {proc.stderr[-500:]}")
     return out_wav
+
+
+def fit_visual_duration_to_audio(
+    visual_path: str,
+    target_duration: float,
+    out_mp4: str,
+    width: int = 1920,
+    height: int = 1080,
+) -> str:
+    """Adjust a reused scene's visual (image or video) hold/loop/trim duration to match new TTS audio."""
+    dur = max(1.0, float(target_duration))
+    ext = os.path.splitext(visual_path)[1].lower()
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+    vf = (
+        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},fps=30,format=yuv420p"
+    )
+    if ext in (".png", ".jpg", ".jpeg", ".webp"):
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", visual_path,
+            "-t", f"{dur:.3f}", "-vf", vf,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-an", out_mp4,
+        ]
+    else:
+        cmd = [
+            "ffmpeg", "-y", "-stream_loop", "-1", "-i", visual_path,
+            "-t", f"{dur:.3f}", "-vf", vf,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-an", out_mp4,
+        ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"fit_visual_duration_to_audio FFmpeg failed: {proc.stderr[-400:]}")
+    return out_mp4

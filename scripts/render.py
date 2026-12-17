@@ -52,7 +52,7 @@ from engine.thumbnail_generator import generate_job_covers
 from engine.telemetry import init_telemetry, set_scene_cache_metrics, telemetry_stage
 from engine.ugc_clone import resolve_fal_api_key
 
-from audio_mixer import master_broadcast_audio
+from audio_mixer import fit_visual_duration_to_audio, master_broadcast_audio
 from data_cards import (
     draw_data_explainer_hud,
     draw_data_explainer_overlay,
@@ -1747,6 +1747,75 @@ def apply_chapter_enhancements(chapters: list[dict], data: dict, script_data: di
                 break
 
 
+def resolve_devanagari_font_path(target_language: str) -> str | None:
+    """Verify and return a Devanagari-capable font path for mr/hi renders; warn loudly if missing."""
+    lang_low = str(target_language or "").strip().lower()
+    candidates = (
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+        "C:/Windows/Fonts/Nirmala.ttf",
+    )
+    found = next((p for p in candidates if os.path.isfile(p)), None)
+    if not found:
+        try:
+            fc_out = subprocess.check_output(
+                ["fc-match", "Noto Sans Devanagari", "-f", "%{file}"],
+                text=True,
+                timeout=5,
+            ).strip()
+            if fc_out and os.path.isfile(fc_out):
+                found = fc_out
+        except Exception:
+            found = None
+    if lang_low.startswith(("mr", "hi")):
+        if found:
+            print(f"[DevanagariFont] Verified font for {target_language}: {found}", flush=True)
+        else:
+            print(f"WARNING: No Devanagari font found for target_language={target_language}; glyphs may render as boxes.", flush=True)
+    return found
+
+
+def resolve_job_language(payload_dict: dict, data_dict: dict, script_dict: dict) -> str:
+    """Honor explicit tts_language_code/ttsLanguageCode ahead of target_language/language defaults."""
+    lang_map = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN"}
+    for src in (script_dict, data_dict, payload_dict):
+        if not isinstance(src, dict):
+            continue
+        explicit = str(src.get("tts_language_code") or src.get("ttsLanguageCode") or "").strip()
+        if explicit:
+            return explicit
+    for src in (script_dict, data_dict, payload_dict):
+        if not isinstance(src, dict):
+            continue
+        raw = str(
+            src.get("target_language")
+            or src.get("language")
+            or src.get("language_code")
+            or src.get("gammaLanguage")
+            or ""
+        ).strip()
+        if raw:
+            return lang_map.get(raw.lower(), raw)
+    return "mr-IN"
+
+
+def merge_locked_terms_into_pronunciation(
+    raw_pron: list | dict | None,
+    locked_terms: list | None,
+    job_language: str,
+) -> list | dict | None:
+    """Merge locked_terms pronunciation hints into TTS-only overrides without altering visible captions."""
+    from engine.pronunciation import locked_terms_to_pronunciation_rules, normalize_pronunciation_rules
+
+    hint_rules = locked_terms_to_pronunciation_rules(locked_terms, target_language=job_language)
+    if not hint_rules:
+        return raw_pron
+    base_rules = normalize_pronunciation_rules(raw_pron) if raw_pron else []
+    return base_rules + hint_rules
+
+
 def _run_scene_cached_2d_pipeline(
     *,
     chapters: list[dict],
@@ -2415,28 +2484,37 @@ def main() -> None:
     used_urls: set[str] = set()
     cursor_sec = 0.0
 
-    job_language = str(
-        script_data.get("ttsLanguageCode")
-        or script_data.get("language")
-        or script_data.get("language_code")
-        or script_data.get("gammaLanguage")
-        or data.get("ttsLanguageCode")
-        or data.get("language")
-        or data.get("language_code")
-        or data.get("gammaLanguage")
-        or payload.get("ttsLanguageCode")
-        or payload.get("language")
-        or payload.get("language_code")
-        or payload.get("gammaLanguage")
-        or "mr-IN"
+    job_language = resolve_job_language(payload, data, script_data)
+    target_lang_meta = str(
+        script_data.get("target_language") or data.get("target_language") or payload.get("target_language") or job_language
     ).strip()
+    resolve_devanagari_font_path(target_lang_meta)
+    locked_terms = (
+        script_data.get("locked_terms")
+        or data.get("locked_terms")
+        or payload.get("locked_terms")
+    )
+    reuse_visuals = bool(
+        script_data.get("reuse_visuals")
+        or data.get("reuse_visuals")
+        or payload.get("reuse_visuals")
+    )
+    source_visual_assets = (
+        script_data.get("source_visual_assets")
+        or data.get("source_visual_assets")
+        or payload.get("source_visual_assets")
+    )
     raw_pron = (
         (brand_kit.get("pronunciation_overrides") if isinstance(brand_kit, dict) else None)
         or script_data.get("pronunciation_overrides")
         or data.get("pronunciation_overrides")
         or payload.get("pronunciation_overrides")
     )
-    pronunciation_overrides = raw_pron if isinstance(raw_pron, (dict, list)) else None
+    pronunciation_overrides = merge_locked_terms_into_pronunciation(
+        raw_pron if isinstance(raw_pron, (dict, list)) else None,
+        locked_terms if isinstance(locked_terms, list) else None,
+        job_language,
+    )
     use_stock_broll = bool(
         script_data.get("use_stock_broll")
         or data.get("use_stock_broll")
@@ -2797,25 +2875,41 @@ def main() -> None:
             report_progress("broll", 0, {"scenes": len(timeline_items)}, job_id=job_id)
         except Exception:
             pass
+        reused_broll_count = 0
+        from engine.scene_cache import try_reuse_source_visual_asset
         for idx, item in enumerate(timeline_items):
             ch_src = chapters[idx]
             dur = float(item["duration"])
-            with telemetry_stage("broll_ms", WORK_DIR):
-                broll_mp4 = fetch_scene_broll(
-                    index=idx,
-                    scene=ch_src,
-                    width=canvas_w,
-                    height=canvas_h,
-                    duration=dur,
-                    theme=theme,
-                    work_dir=WORK_DIR,
-                    used_ids=used_pexels_ids,
-                    fallback_title=video_title,
-                    pixabay_api_key=pixabay_key,
-                    pexels_api_key=pexels_key,
-                    brand_kit=brand_kit,
-                    attributions_out=stock_attributions,
-                )
+            broll_mp4 = None
+            if reuse_visuals and isinstance(source_visual_assets, list):
+                reused_local = try_reuse_source_visual_asset(source_visual_assets, idx, WORK_DIR)
+                if reused_local:
+                    try:
+                        fitted_mp4 = os.path.join(WORK_DIR, f"reused_fitted_{idx:02d}.mp4")
+                        broll_mp4 = fit_visual_duration_to_audio(
+                            reused_local, dur, fitted_mp4, width=canvas_w, height=canvas_h
+                        )
+                        reused_broll_count += 1
+                    except Exception as exc:
+                        print(f"[MultilangReuse] Scene {idx} visual fit failed ({exc}); regenerating scene visual.", flush=True)
+                        broll_mp4 = None
+            if not broll_mp4:
+                with telemetry_stage("broll_ms", WORK_DIR):
+                    broll_mp4 = fetch_scene_broll(
+                        index=idx,
+                        scene=ch_src,
+                        width=canvas_w,
+                        height=canvas_h,
+                        duration=dur,
+                        theme=theme,
+                        work_dir=WORK_DIR,
+                        used_ids=used_pexels_ids,
+                        fallback_title=video_title,
+                        pixabay_api_key=pixabay_key,
+                        pexels_api_key=pexels_key,
+                        brand_kit=brand_kit,
+                        attributions_out=stock_attributions,
+                    )
             overlaid_mp4 = os.path.join(WORK_DIR, f"scene_overlaid_{idx}.mp4")
             with telemetry_stage("render_ms", WORK_DIR):
                 composite_scene_overlays(
@@ -2833,6 +2927,8 @@ def main() -> None:
                 )
             scene_mp4s.append(overlaid_mp4)
             scene_durs.append(dur)
+        if reused_broll_count > 0:
+            set_scene_cache_metrics(reused_broll_count, scene_index=args.chapter_index, work_dir=WORK_DIR)
 
         if stock_attributions:
             meta_file = os.path.join(WORK_DIR, "render_meta.json")
