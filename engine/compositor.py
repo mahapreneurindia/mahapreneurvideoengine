@@ -2034,3 +2034,87 @@ def render_2d_animation_video(
         "srt_path": srt_path if srt_content else "",
         "srt_content": srt_content,
     }
+
+
+def render_outro_only_mp4(
+    *,
+    theme: dict[str, Any],
+    canvas_w: int,
+    canvas_h: int,
+    work_dir: str,
+    output_mp4: str,
+    brand_kit: dict[str, Any] | None = None,
+    outro_narration: str | None = None,
+    language: str = "mr-IN",
+    tts_provider: str | None = None,
+    voice_gender: str | None = None,
+    tts_model: str | None = None,
+    tts_speaker: str | None = None,
+    brand_pronunciation: str = "",
+) -> dict[str, Any]:
+    """Render a standalone branded Outro MP4 with unified-voice narration + tail silence."""
+    os.makedirs(work_dir, exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
+    lang_low = str(language or "mr-IN").strip().lower()
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    default_cta = (
+        "Follow and subscribe for more updates!"
+        if lang_low.startswith("en")
+        else ("अशाच माहितीपूर्ण व्हिडिओंसाठी चॅनलला फॉलो आणि सबस्क्राईब करा!" if lang_low.startswith("mr") else "ऐसे ही जानकारीपूर्ण वीडियो के लिए चैनल को फॉलो और सब्सक्राइब करें!")
+    )
+    outro_text = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or default_cta).strip()
+    outro_wav = os.path.join(work_dir, "outro_only.wav")
+    try:
+        from tts_sarvam import synthesize_marathi_tts
+        synthesize_marathi_tts(
+            text=outro_text,
+            output_path=outro_wav,
+            lang_code=language or "mr-IN",
+            label="outro_only",
+            tts_model=tts_model,
+            speaker=tts_speaker,
+            tts_provider=tts_provider,
+            voice_gender=voice_gender,
+            brand_name=str(bk.get("brand_name") or ""),
+            brand_pronunciation=brand_pronunciation,
+        )
+    except Exception:
+        pass
+    aud_dur = _probe_audio_duration(outro_wav) if os.path.isfile(outro_wav) else 0.0
+    outro_dur = max(2.8, round(aud_dur + 0.90, 2))
+    outro_html = build_outro_html(
+        theme=theme,
+        width=canvas_w,
+        height=canvas_h,
+        duration=outro_dur,
+        brand_kit=bk,
+        language=language or "mr-IN",
+    )
+    raw_vid = os.path.join(work_dir, "outro_only_vid.mp4")
+    with Playwright2DSession(canvas_w, canvas_h) as sess:
+        sess.render_longform_keyframes_mp4(
+            outro_html,
+            duration=outro_dur,
+            keyframe_times=[0.05, max(0.4, round(outro_dur * 0.6, 2))],
+            out_mp4=raw_vid,
+        )
+    if os.path.isfile(outro_wav) and aud_dur > 0.1:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", raw_vid, "-i", outro_wav,
+                "-af", "apad=pad_dur=0.65",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                "-t", f"{outro_dur:.2f}", "-movflags", "+faststart", output_mp4,
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    else:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", raw_vid, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-t", f"{outro_dur:.2f}",
+                "-movflags", "+faststart", output_mp4,
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    return {"output_mp4": output_mp4, "duration_sec": outro_dur}
