@@ -32,6 +32,11 @@ on:
         required: false
         default: ''
         type: string
+      job_token:
+        description: 'Scoped job token for x-job-token web-ingest auth'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   scrape:
@@ -75,8 +80,12 @@ jobs:
       - name: Run Playwright Web Scraper
         env:
           PYTHONUNBUFFERED: "1"
+          JOB_TOKEN: ${{ inputs.job_token }}
           WEB_INGEST_SECRET: ${{ secrets.WEB_INGEST_SECRET }}
         run: |
+          if [ -n "$JOB_TOKEN" ]; then
+            echo "::add-mask::$JOB_TOKEN"
+          fi
           ARGS="--url '${{ inputs.url }}' --out-dir ./scraped"
           if [ "${{ inputs.capture_screenshot }}" = "true" ]; then
             ARGS="$ARGS --screenshot"

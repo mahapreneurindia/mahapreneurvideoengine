@@ -19,12 +19,14 @@ from engine.broll_providers import generate_gemini_scene_still
 from engine.doc_stitcher import merge_chapter_srts
 from engine.gamma_deck import extract_gamma_options
 from engine.job_config import hydrate_payload_from_job_config
+from engine.job_manifest import load_manifest
 from engine.playwright_2d_renderer import build_scene_html, select_hero_svg_type
 from engine.progress import report as report_progress, reset_progress_state
 from engine.pronunciation import apply_pronunciation_rules
 from engine.scene_cache import compute_audio_hash, compute_visual_hash
 from engine.telemetry import get_render_report, init_telemetry, set_degraded_by_budget, set_scene_cache_metrics, set_tts_provider
 from engine.version import CAPABILITIES, ENGINE_VERSION
+from engine.web_scraper import post_ingest_callback
 from scripts.render import classify_failure, extract_chapters, normalize_chapter
 from scripts.tts_sarvam import normalize_text_for_tts
 from scripts.upload_to_supabase import MAX_UPLOAD_BYTES, upload_single_file
@@ -431,6 +433,88 @@ def verify_scene_cache_hashes() -> None:
     assert hashes_v1[3] != hashes_v2[3]
 
 
+def verify_job_manifest_and_web_ingest() -> None:
+    """Scenario 7: Verify P0.2 load_manifest() retries, masks secrets, writes payload.json, rejects 401/410, and P0.1 web_ingest x-job-token."""
+    import contextlib
+    import io
+
+    assert "manifest_v1" in CAPABILITIES
+
+    with tempfile.TemporaryDirectory() as tmp:
+        payload_out = os.path.join(tmp, "payload.json")
+        gh_env = os.path.join(tmp, "github.env")
+
+        transient = MagicMock(status_code=503)
+        ok_resp = MagicMock(status_code=200)
+        ok_resp.json.return_value = {
+            "jobId": "manifest_job_1",
+            "jobToken": "tok_manifest_secret_999",
+            "secrets": {
+                "gammaApiKey": "gm_manifest_secret_111",
+                "sarvamApiKey": "sv_manifest_secret_222",
+                "heygen": "hg_manifest_secret_333",
+                "stock": "cv_manifest_secret_444",
+            },
+            "script_data": {
+                "title": "Manifest Video",
+                "chapters": [{"title": "Ch 1", "narration": "Hello manifest"}],
+            },
+        }
+
+        buf = io.StringIO()
+        with patch.dict(
+            os.environ,
+            {
+                "NEXTJS_APP_URL": "https://app.example.com",
+                "VIDEO_WEBHOOK_SECRET": "wh_sec_000",
+                "GITHUB_ENV": gh_env,
+                "GAMMA_API_KEY": "",
+                "SARVAM_API_KEY": "",
+            },
+        ):
+            with patch("engine.job_manifest.requests.get", side_effect=[transient, ok_resp]) as m_get, \
+                 patch("engine.job_manifest.time.sleep"):
+                with contextlib.redirect_stdout(buf):
+                    manifest = load_manifest("manifest_job_1", payload_out=payload_out)
+                assert m_get.call_count == 2
+                assert manifest["jobId"] == "manifest_job_1"
+
+        stdout_txt = buf.getvalue()
+        for sec_val in ("tok_manifest_secret_999", "gm_manifest_secret_111", "sv_manifest_secret_222", "hg_manifest_secret_333", "cv_manifest_secret_444"):
+            assert f"::add-mask::{sec_val}" in stdout_txt, f"Missing ::add-mask:: for {sec_val}"
+
+        written = json.load(open(payload_out, encoding="utf-8"))
+        assert "client_payload" in written and "script_data" in written["client_payload"]
+        assert "secrets" not in written["client_payload"] and "jobToken" not in written["client_payload"]
+        _, _, chs, title = extract_chapters(written)
+        assert title == "Manifest Video" and len(chs) == 1
+
+        # Clean 401 & 410 errors without leaking secret values
+        for code in (401, 410):
+            err_resp = MagicMock(status_code=code, text="wh_sec_000")
+            with patch.dict(os.environ, {"NEXTJS_APP_URL": "https://app.example.com", "VIDEO_WEBHOOK_SECRET": "wh_sec_000"}):
+                with patch("engine.job_manifest.requests.get", return_value=err_resp):
+                    try:
+                        load_manifest("manifest_job_1")
+                        raise AssertionError(f"Expected RuntimeError on HTTP {code}")
+                    except RuntimeError as exc:
+                        assert str(code) in str(exc) and "wh_sec_000" not in str(exc)
+
+    # P0.1 web_ingest x-job-token
+    post_ok = MagicMock(status_code=200)
+    with patch("engine.web_scraper.requests.post", return_value=post_ok) as m_post:
+        sc = post_ingest_callback(
+            callback_url="https://app.example.com/api/webhooks/web-ingest",
+            secret="",
+            scraped={"url": "https://x.com", "title": "T", "markdown_content": "M", "plain_text": "P", "tables": [], "content_hash": "h"},
+            job_token="scoped_ingest_tok_777",
+        )
+        assert sc == 200
+        _, p_kwargs = m_post.call_args
+        assert p_kwargs["headers"].get("x-job-token") == "scoped_ingest_tok_777"
+        assert "x-webhook-secret" not in p_kwargs["headers"]
+
+
 if __name__ == "__main__":
     contract_schema = _load_contract_schema()
     verify_reel_9_16()
@@ -439,4 +523,5 @@ if __name__ == "__main__":
     verify_job_config_and_webhook_telemetry(contract_schema)
     verify_pronunciation_golden()
     verify_scene_cache_hashes()
+    verify_job_manifest_and_web_ingest()
     print("VERIFY_CONTRACTS_OK")

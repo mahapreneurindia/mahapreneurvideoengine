@@ -35,6 +35,11 @@ on:
         required: false
         default: 'auto'
         type: string
+      manifest_version:
+        description: 'Job manifest protocol version (e.g. 1)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: course-batch-${{ github.ref }}
@@ -43,7 +48,7 @@ concurrency:
 jobs:
   render-course-batch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    timeout-minutes: 300
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -94,12 +99,20 @@ jobs:
           JOB_ID: ${{ github.event.client_payload.job_id || github.event.client_payload.course_project_id || inputs.course_project_id || '' }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           COURSE_PAYLOAD_JSON: ${{ inputs.payload_json || toJSON(github.event.client_payload) }}
           COURSE_PAYLOAD_URL: ${{ inputs.payload_url }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
           PACING_PRESET: ${{ inputs.pacing_preset || github.event.client_payload.pacing_preset || 'standard' }}
-        run: python3 -u course_engine/render_course.py
+        run: |
+          if [ -n "$MANIFEST_VERSION" ]; then
+            mkdir -p /tmp/course-batch
+            python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/course-batch/payload.json
+            python3 -u course_engine/render_course.py --payload-file /tmp/course-batch/payload.json
+          else
+            python3 -u course_engine/render_course.py
+          fi
 
       - name: Send Fallback Failure Webhook
         if: failure()

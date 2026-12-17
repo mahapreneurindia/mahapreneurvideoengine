@@ -189,8 +189,9 @@ def post_ingest_callback(
     monitor_id: str = "",
     tenant_id: str = "",
     source_id: str = "",
+    job_token: str = "",
 ) -> int:
-    """POST scraped content payload to Next.js web-ingest webhook."""
+    """POST scraped content payload to Next.js web-ingest webhook using scoped x-job-token."""
     payload = {
         "monitor_id": monitor_id,
         "tenant_id": tenant_id,
@@ -204,7 +205,11 @@ def post_ingest_callback(
         "screenshot_base64": scraped.get("screenshot_base64", ""),
     }
     headers = {"Content-Type": "application/json"}
-    if secret:
+    tok = (job_token or os.environ.get("JOB_TOKEN") or "").strip()
+    if tok:
+        print(f"::add-mask::{tok}", flush=True)
+        headers["x-job-token"] = tok
+    elif secret:
         headers["x-webhook-secret"] = secret.strip()
     resp = requests.post(callback_url, json=payload, headers=headers, timeout=30)
     print(f"[WebScraper] Callback {callback_url} -> HTTP {resp.status_code}", flush=True)
@@ -265,10 +270,14 @@ def main() -> None:
     parser.add_argument("--tenant-id", default="", help="Optional tenant ID")
     parser.add_argument("--source-id", default="", help="Optional source ID")
     parser.add_argument("--callback-url", default="", help="Webhook URL to POST scraped JSON")
-    parser.add_argument("--callback-secret", default="", help="Webhook secret header value")
+    parser.add_argument("--callback-secret", default="", help="Legacy webhook secret header value (transition fallback)")
+    parser.add_argument("--job-token", default="", help="Scoped job token for x-job-token header")
     parser.add_argument("--watch-due", action="store_true", help="Poll APP_BASE_URL for due monitors and scrape")
     args = parser.parse_args()
 
+    job_token = (args.job_token or os.environ.get("JOB_TOKEN") or "").strip()
+    if job_token:
+        print(f"::add-mask::{job_token}", flush=True)
     secret = (args.callback_secret or os.environ.get("WEB_INGEST_SECRET") or "").strip()
     if args.watch_due:
         app_base = os.environ.get("APP_BASE_URL", "").strip()
@@ -288,6 +297,7 @@ def main() -> None:
             monitor_id=args.monitor_id.strip(),
             tenant_id=args.tenant_id.strip(),
             source_id=args.source_id.strip(),
+            job_token=job_token,
         )
 
 

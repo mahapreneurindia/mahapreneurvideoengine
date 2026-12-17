@@ -41,6 +41,11 @@ on:
         required: false
         default: 'auto'
         type: string
+      manifest_version:
+        description: 'Job manifest protocol version (e.g. 1)'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   plan-job:
@@ -59,6 +64,7 @@ jobs:
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
         run: |
           mkdir -p /tmp/video-job
@@ -83,7 +89,27 @@ jobs:
               if app_url and job_id and (tok or sec):
                   cfg_url = f"{app_url}/api/video/job-config?jobId={urllib.parse.quote(job_id)}"
 
-          if cfg_url and (tok or sec):
+          manifest_ver = str(os.environ.get("MANIFEST_VERSION") or pdata.get("manifest_version") or "").strip()
+          app_url = str(os.environ.get("NEXTJS_APP_URL") or "").strip().rstrip("/")
+          if manifest_ver and app_url and job_id:
+              try:
+                  m_url = f"{app_url}/api/video/job-manifest?jobId={urllib.parse.quote(job_id)}"
+                  req = urllib.request.Request(m_url, headers={
+                      "Accept": "application/json",
+                      **({"x-webhook-secret": sec} if sec else {}),
+                  })
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      if resp.status == 200:
+                          m_cfg = json.loads(resp.read().decode("utf-8"))
+                          if isinstance(m_cfg, dict):
+                              if isinstance(m_cfg.get("script_data"), dict):
+                                  pdata["script_data"] = {**m_cfg["script_data"], **(pdata.get("script_data") if isinstance(pdata.get("script_data"), dict) else {})}
+                              for k in ("chapters", "mode", "aspect_ratio", "aspectRatio"):
+                                  if m_cfg.get(k) is not None and not pdata.get(k):
+                                      pdata[k] = m_cfg[k]
+              except Exception as exc:
+                  print(f"[PlanJob] job-manifest fetch failed ({type(exc).__name__}); falling back.")
+          elif cfg_url and (tok or sec):
               try:
                   req = urllib.request.Request(cfg_url, headers={
                       "Accept": "application/json",
@@ -197,6 +223,7 @@ jobs:
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           INPUT_RENDER_MODE: ${{ inputs.render_mode }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
@@ -212,7 +239,9 @@ jobs:
             echo "::add-mask::$GAMMA_API_KEY"
           fi
 
-          if [ -n "$INPUT_PAYLOAD_JSON" ]; then
+          if [ -n "$MANIFEST_VERSION" ]; then
+            python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/video-job/payload.json
+          elif [ -n "$INPUT_PAYLOAD_JSON" ]; then
             printf '%s' "$INPUT_PAYLOAD_JSON" > /tmp/video-job/payload.json
           else
             cat << 'EOF' > /tmp/video-job/payload.json
@@ -492,13 +521,16 @@ jobs:
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
           PACING_PRESET: ${{ inputs.pacing_preset || github.event.client_payload.pacing_preset || 'standard' }}
         run: |
           mkdir -p /tmp/video-job
-          if [ -n "$INPUT_PAYLOAD_JSON" ]; then
+          if [ -n "$MANIFEST_VERSION" ]; then
+            python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/video-job/payload.json
+          elif [ -n "$INPUT_PAYLOAD_JSON" ]; then
             printf '%s' "$INPUT_PAYLOAD_JSON" > /tmp/video-job/payload.json
           else
             cat << 'EOF' > /tmp/video-job/payload.json
@@ -595,6 +627,7 @@ jobs:
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
+          MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
           CHAPTER_INDICES_JSON: ${{ needs.plan-job.outputs.chapter_indices }}
@@ -602,7 +635,9 @@ jobs:
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
         run: |
           mkdir -p /tmp/video-job
-          if [ -n "$INPUT_PAYLOAD_JSON" ]; then
+          if [ -n "$MANIFEST_VERSION" ]; then
+            python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/video-job/payload.json
+          elif [ -n "$INPUT_PAYLOAD_JSON" ]; then
             printf '%s' "$INPUT_PAYLOAD_JSON" > /tmp/video-job/payload.json
           else
             cat << 'EOF' > /tmp/video-job/payload.json
