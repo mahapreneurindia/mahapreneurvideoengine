@@ -133,20 +133,24 @@ class RenderTelemetry:
                     usage[k] = round(float(v), 2) if k == "fal_seconds" else int(v)
                 wall_ms = max(0, int(time.time() * 1000) - int(self._state.get("started_epoch_ms") or int(time.time() * 1000)))
                 total_ms = max(wall_ms, sum(stages.values()))
+                from engine.version import get_engine_manifest
                 return {
                     "total_ms": total_ms,
                     "stages_ms": stages,
                     "usage": usage,
                     "fallbacks_fired": list(self._state.get("fallbacks_fired") or []),
                     "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
+                    "engine": get_engine_manifest(),
                 }
             except Exception:
+                from engine.version import get_engine_manifest
                 return {
                     "total_ms": 0,
                     "stages_ms": {k: 0 for k in _STAGE_KEYS},
                     "usage": {k: 0 for k in _USAGE_KEYS},
                     "fallbacks_fired": [],
                     "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
+                    "engine": get_engine_manifest(),
                 }
 
 
@@ -211,6 +215,7 @@ def add_fallback(flag: str, work_dir: str | None = None) -> None:
 
 
 def get_render_report(work_dir: str | None = None, output_path: str | None = None) -> dict[str, Any]:
+    from engine.version import get_engine_manifest
     report: dict[str, Any]
     try:
         tel = get_telemetry(work_dir)
@@ -220,6 +225,7 @@ def get_render_report(work_dir: str | None = None, output_path: str | None = Non
             "usage": {k: 0 for k in _USAGE_KEYS},
             "fallbacks_fired": [],
             "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
+            "engine": get_engine_manifest(),
         }
     except Exception:
         report = {
@@ -228,7 +234,9 @@ def get_render_report(work_dir: str | None = None, output_path: str | None = Non
             "usage": {k: 0 for k in _USAGE_KEYS},
             "fallbacks_fired": [],
             "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
+            "engine": get_engine_manifest(),
         }
+    report.setdefault("engine", get_engine_manifest())
     if output_path and os.path.isfile(output_path):
         try:
             report["file_size_bytes"] = os.path.getsize(output_path)

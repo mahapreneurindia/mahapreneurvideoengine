@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unicodedata
@@ -44,7 +45,6 @@ from engine.pixabay_client import resolve_pixabay_api_key
 from engine.shot_planner import (
     detect_hybrid_chart_shots,
     resolve_pacing_preset,
-    resolve_render_style,
     resolve_render_style_and_theme,
     resolve_ugc_config,
 )
@@ -64,7 +64,7 @@ from make_sfx import ensure_sfx_assets
 from media_fetcher import fetch_scene_broll
 from overlay_renderer import composite_scene_overlays, stitch_scenes_with_xfade
 from prep_assets import prepare_chapter_card
-from themes import BROADCAST_THEME_KEYS, THEMES as BROADCAST_THEMES, select_theme
+from themes import select_theme
 from tts_sarvam import resolve_scene_speaker, sanitize_tts_text, synthesize_marathi_tts, tighten_wav_silence
 
 WIDTH = 1920
@@ -1911,6 +1911,11 @@ def main() -> None:
     ugc_config = resolve_ugc_config(payload, data, script_data, brand_kit=brand_kit)
     fal_api_key = resolve_fal_api_key(payload, ugc_config=ugc_config)
     job_id = str(payload.get("job_id") or payload.get("jobId") or data.get("job_id") or "default").strip()
+    try:
+        from engine.progress import report as report_progress
+        report_progress("started", 0, {"render_style": render_style, "aspect_ratio": aspect_ratio, "chapters": len(chapters)}, job_id=job_id)
+    except Exception:
+        pass
     if args.outro_only:
         from engine.compositor import render_outro_only_mp4
         outro_narration = str(
@@ -2062,6 +2067,11 @@ def main() -> None:
     )
 
     # 1. Synthesize all chapter audio tracks and build master timeline
+    try:
+        from engine.progress import report as report_progress
+        report_progress("tts", 0, {"chapters": len(chapters)}, job_id=job_id)
+    except Exception:
+        pass
     audio_files: list[str] = []
     timeline_items: list[dict] = []
     used_urls: set[str] = set()
@@ -2442,6 +2452,11 @@ def main() -> None:
         stock_attributions: list[dict] = []
         scene_mp4s: list[str] = []
         scene_durs: list[float] = []
+        try:
+            from engine.progress import report as report_progress
+            report_progress("broll", 0, {"scenes": len(timeline_items)}, job_id=job_id)
+        except Exception:
+            pass
         for idx, item in enumerate(timeline_items):
             ch_src = chapters[idx]
             dur = float(item["duration"])
@@ -2526,12 +2541,42 @@ def main() -> None:
     print(f"Final continuous 2D explainer video saved to {args.output}")
 
 
+def classify_failure(exc: BaseException) -> tuple[str, str]:
+    """Map an unhandled render/upload exception to a canonical failure_code and detail."""
+    msg = str(exc or "").strip()
+    low = msg.lower()
+    if ("402" in low and "sarvam" in low) or "sarvam_quota" in low or "insufficient_quota" in low or "payment required" in low:
+        code = "TTS_QUOTA"
+    elif "tts" in low and ("exhausted" in low or "failed" in low or "edge-tts" in low):
+        code = "TTS_FAILED"
+    elif "413" in low or "entitytoolarge" in low or "file_too_large" in low:
+        code = "FILE_TOO_LARGE"
+    elif "signed-upload-url" in low or "signed put" in low or "upload failed" in low or "exhausted retries" in low:
+        code = "UPLOAD_FAILED"
+    elif "401" in low and ("token" in low or "unauthorized" in low or "webhook" in low or "job-config" in low):
+        code = "TOKEN_EXPIRED"
+    else:
+        code = "UNKNOWN"
+    return code, msg[:500]
+
+
+def _write_failure_artifact(exc: BaseException) -> None:
+    try:
+        os.makedirs(WORK_DIR, exist_ok=True)
+        code, detail = classify_failure(exc)
+        with open(os.path.join(WORK_DIR, "failure.json"), "w", encoding="utf-8") as ff:
+            json.dump({"failure_code": code, "failure_detail": detail}, ff)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     import traceback
 
     try:
         main()
     except subprocess.CalledProcessError as exc:
+        _write_failure_artifact(exc)
         print(f"FATAL subprocess error (rc={exc.returncode}): {exc.cmd}", flush=True)
         if exc.stdout:
             print(f"STDOUT:\n{exc.stdout}", flush=True)
@@ -2542,6 +2587,7 @@ if __name__ == "__main__":
         sys.stderr.flush()
         sys.exit(1)
     except Exception as exc:
+        _write_failure_artifact(exc)
         print(f"FATAL render error: {exc}", flush=True)
         print(traceback.format_exc(), flush=True)
         sys.stdout.flush()

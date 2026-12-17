@@ -290,6 +290,11 @@ def stitch_scenes_with_xfade(
             raise FileNotFoundError(f"Missing or empty media input for xfade stitch: {p}")
 
     est_total_dur = max(1.0, sum(durations) - max(0, n - 1) * max(0.0, fade_sec))
+    try:
+        from engine.progress import report as report_progress
+        report_progress("encoding", 0, {"scenes": n, "duration_sec": round(est_total_dur, 2)})
+    except Exception:
+        pass
     max_video_kbps, audio_kbps = compute_dynamic_bitrate_budget(est_total_dur)
     buf_kbps = max_video_kbps * 2
     sub_esc = ""

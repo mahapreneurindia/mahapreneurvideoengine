@@ -22,8 +22,6 @@ if REPO_ROOT not in sys.path:
 from course_engine.tts_engine import (
     DEFAULT_EDGE_VOICES,
     _concat_wavs,
-    _split_sentences,
-    _synthesize_edge_tts,
     create_silence_wav,
     get_audio_duration,
 )

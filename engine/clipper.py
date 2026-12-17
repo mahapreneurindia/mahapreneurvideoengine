@@ -427,7 +427,9 @@ def run_clipper_job(payload: dict[str, Any], work_dir: str = "/tmp/video-job") -
             "virality_score": 70.0, "title": "Highlight", "hook_quote": "", "transcript": "", "words": [],
         }]
 
-    sb_url, sb_key, bucket = resolve_supabase_config()
+    sb_url = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+    sb_key = (os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    bucket = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "media").strip() or "media"
     run_tok = (os.environ.get("GITHUB_RUN_ID") or uuid.uuid4().hex[:8]).strip()
     safe_t = re.sub(r"[^a-zA-Z0-9_-]", "_", tenant_id or "default")
 

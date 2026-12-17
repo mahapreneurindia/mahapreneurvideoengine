@@ -13,7 +13,6 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from engine.pixabay_client import (
-    resolve_pixabay_api_key,
     search_pixabay_images,
     search_pixabay_videos,
     select_best_pixabay_video_url,

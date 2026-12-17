@@ -227,6 +227,11 @@ def upload_single_file(
 
     _t0 = _time.monotonic()
     try:
+        try:
+            from engine.progress import report as report_progress
+            report_progress("uploading", 0, {"filename": resolved_key, "size_bytes": file_size}, job_id=job_id)
+        except Exception:
+            pass
         if nextjs_url:
             return _upload_via_signed_url(
                 upload_path=upload_path,
@@ -417,6 +422,11 @@ def main():
                     content_type="image/png", object_key=sc_key, tenant_id=tenant_id,
                 )
             if args.result_out:
+                try:
+                    from engine.telemetry import get_render_report
+                    result_data["render_report"] = get_render_report(None, args.file_path)
+                except Exception:
+                    pass
                 with open(args.result_out, "w", encoding="utf-8") as rf:
                     json.dump(result_data, rf, indent=2, ensure_ascii=False)
         else:
@@ -459,6 +469,11 @@ def main():
                     content_type="image/png", object_key=reel_key, tenant_id=tenant_id,
                 )
             if args.result_out:
+                try:
+                    from engine.telemetry import get_render_report
+                    result_data["render_report"] = get_render_report(None, args.file_path)
+                except Exception:
+                    pass
                 with open(args.result_out, "w", encoding="utf-8") as rf:
                     json.dump(result_data, rf, indent=2, ensure_ascii=False)
     except Exception as exc:

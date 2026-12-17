@@ -371,9 +371,22 @@ jobs:
                   }
           if isinstance(render_report, dict):
               render_report.setdefault("engine_version", (os.environ.get("GITHUB_SHA") or "")[:12])
+              if "engine" not in render_report:
+                  try:
+                      from engine.version import get_engine_manifest
+                      render_report["engine"] = get_engine_manifest()
+                  except Exception:
+                      pass
               if os.path.isfile("/tmp/video-job/final.mp4") and "file_size_bytes" not in render_report:
                   render_report["file_size_bytes"] = os.path.getsize("/tmp/video-job/final.mp4")
           body["render_report"] = render_report
+
+          fail_path = "/tmp/video-job/failure.json"
+          fail_info = json.load(open(fail_path, encoding="utf-8")) if os.path.isfile(fail_path) else {}
+          if status == "failed":
+              body["failure_code"] = str(fail_info.get("failure_code") or "UNKNOWN")
+              if fail_info.get("failure_detail"):
+                  body["failure_detail"] = str(fail_info["failure_detail"])[:500]
 
           srt_candidate = str(meta.get("srt_path") or (f"/tmp/video-job/{job_id}.srt" if job_id else "") or "/tmp/video-job/final.srt")
           if srt_candidate and os.path.isfile(srt_candidate):
@@ -696,6 +709,11 @@ jobs:
               "fallbacks_fired": [],
           }
           agg["engine_version"] = (os.environ.get("GITHUB_SHA") or "")[:12]
+          try:
+              from engine.version import get_engine_manifest
+              agg["engine"] = get_engine_manifest()
+          except Exception:
+              pass
           if os.path.isfile("/tmp/video-job/final.mp4"):
               agg["file_size_bytes"] = os.path.getsize("/tmp/video-job/final.mp4")
 
@@ -703,13 +721,14 @@ jobs:
           tenant_id = os.environ.get("TENANT_ID") or ""
           job_token = (os.environ.get("JOB_TOKEN") or "").strip()
           final_url = res.get("video_url") or ""
+          final_status = os.environ.get("FINAL_STATUS", "failed")
           body = {
               "jobId": job_id,
               "tenantId": tenant_id,
               "job_id": job_id,
               "job_token": job_token,
               "tenant_id": tenant_id,
-              "status": os.environ.get("FINAL_STATUS", "failed"),
+              "status": final_status,
               "videoUrl": final_url,
               "video_url": final_url,
               "supabase_url": final_url,
@@ -717,6 +736,12 @@ jobs:
               "theme": os.environ.get("VIDEO_THEME", "auto"),
               "render_report": agg,
           }
+          if final_status == "failed":
+              fail_path = "/tmp/video-job/failure.json"
+              fail_info = json.load(open(fail_path, encoding="utf-8")) if os.path.isfile(fail_path) else {}
+              body["failure_code"] = str(fail_info.get("failure_code") or "UNKNOWN")
+              if fail_info.get("failure_detail"):
+                  body["failure_detail"] = str(fail_info["failure_detail"])[:500]
           if os.path.isfile("/tmp/video-job/final.srt"):
               srt_txt = open("/tmp/video-job/final.srt", encoding="utf-8").read().strip()
               if srt_txt:

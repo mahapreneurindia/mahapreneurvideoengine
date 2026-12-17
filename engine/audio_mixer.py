@@ -12,7 +12,6 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from audio_mixer import master_broadcast_audio
 from make_sfx import ensure_sfx_assets
 
 

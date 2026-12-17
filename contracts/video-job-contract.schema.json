@@ -104,7 +104,7 @@
     },
     "render_report": {
       "type": "object",
-      "required": ["total_ms", "stages_ms", "usage", "fallbacks_fired", "engine_version"],
+      "required": ["total_ms", "stages_ms", "usage", "fallbacks_fired", "engine_version", "engine"],
       "properties": {
         "total_ms": { "type": "integer", "minimum": 0 },
         "stages_ms": {
@@ -130,7 +130,29 @@
         },
         "fallbacks_fired": { "type": "array", "items": { "type": "string" } },
         "engine_version": { "type": "string" },
+        "engine": {
+          "type": "object",
+          "required": ["version", "capabilities", "commit_sha"],
+          "properties": {
+            "version": { "type": "string" },
+            "capabilities": { "type": "array", "items": { "type": "string" } },
+            "commit_sha": { "type": "string" }
+          }
+        },
         "file_size_bytes": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "progress_update_payload": {
+      "type": "object",
+      "required": ["attempt", "stage"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 1 },
+        "stage": { "type": "string", "minLength": 1 },
+        "progressPct": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "detail": { "type": ["object", "null"] },
+        "githubRunId": { "type": ["string", "null"] },
+        "githubRunUrl": { "type": ["string", "null"] }
       },
       "additionalProperties": true
     },
@@ -144,6 +166,11 @@
         "tenant_id": { "type": "string" },
         "job_token": { "type": "string" },
         "status": { "type": "string", "enum": ["completed", "failed", "rendering"] },
+        "failure_code": {
+          "type": "string",
+          "enum": ["TTS_QUOTA", "TTS_FAILED", "FILE_TOO_LARGE", "UPLOAD_FAILED", "TOKEN_EXPIRED", "UNKNOWN"]
+        },
+        "failure_detail": { "type": "string" },
         "videoUrl": { "type": "string" },
         "video_url": { "type": "string" },
         "supabase_url": { "type": "string" },

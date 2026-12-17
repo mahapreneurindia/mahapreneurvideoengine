@@ -9,7 +9,6 @@ import subprocess
 import wave
 from typing import Any
 
-import requests
 
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 _KEYTERM_RE = re.compile(

@@ -19,8 +19,10 @@ from engine.doc_stitcher import merge_chapter_srts
 from engine.gamma_deck import extract_gamma_options
 from engine.job_config import hydrate_payload_from_job_config
 from engine.playwright_2d_renderer import build_scene_html, select_hero_svg_type
+from engine.progress import report as report_progress, reset_progress_state
 from engine.telemetry import get_render_report, init_telemetry
-from scripts.render import extract_chapters, normalize_chapter
+from engine.version import CAPABILITIES, ENGINE_VERSION
+from scripts.render import classify_failure, extract_chapters, normalize_chapter
 from scripts.upload_to_supabase import MAX_UPLOAD_BYTES, upload_single_file
 
 SCHEMA_PATH = os.path.join(REPO_ROOT, "contracts", "video-job-contract.schema.json")
@@ -302,6 +304,9 @@ def verify_job_config_and_webhook_telemetry(schema: dict) -> None:
             rep = get_render_report(tmp, dummy_mp4)
         assert rep["engine_version"] == "abcdef123456"
         assert rep["file_size_bytes"] == 1234
+        assert rep["engine"]["version"] == ENGINE_VERSION
+        assert rep["engine"]["capabilities"] == CAPABILITIES
+        assert rep["engine"]["commit_sha"] == "abcdef1234567890"
         _assert_matches_def(rep, "render_report", schema)
 
         webhook_body = {
@@ -318,6 +323,44 @@ def verify_job_config_and_webhook_telemetry(schema: dict) -> None:
             "render_report": rep,
         }
         _assert_matches_def(webhook_body, "webhook_completion_payload", schema)
+
+        # Failure code classification & schema check
+        assert classify_failure(RuntimeError("Sarvam HTTP 402 payment required"))[0] == "TTS_QUOTA"
+        assert classify_failure(RuntimeError("TTS exhausted after fallbacks"))[0] == "TTS_FAILED"
+        assert classify_failure(RuntimeError("Signed PUT failed (413) EntityTooLarge"))[0] == "FILE_TOO_LARGE"
+        assert classify_failure(RuntimeError("Signed PUT exhausted retries"))[0] == "UPLOAD_FAILED"
+        assert classify_failure(RuntimeError("Callback HTTP 401 unauthorized token"))[0] == "TOKEN_EXPIRED"
+        assert classify_failure(RuntimeError("Unexpected boom"))[0] == "UNKNOWN"
+        fail_webhook = {
+            "jobId": "lf_test_003",
+            "status": "failed",
+            "failure_code": "UPLOAD_FAILED",
+            "failure_detail": "Signed PUT exhausted retries",
+            "render_report": rep,
+        }
+        _assert_matches_def(fail_webhook, "webhook_completion_payload", schema)
+
+        # Non-blocking progress reporter + 10s same-stage throttle
+        reset_progress_state()
+        with patch.dict(
+            os.environ,
+            {
+                "NEXTJS_APP_URL": "https://app.example.com",
+                "JOB_ID": "lf_test_003",
+                "JOB_TOKEN": "tok1",
+                "GITHUB_RUN_ID": "999",
+                "GITHUB_SERVER_URL": "https://github.com",
+                "GITHUB_REPOSITORY": "org/repo",
+            },
+        ):
+            with patch("engine.progress.requests.post", side_effect=RuntimeError("offline")) as m_prog:
+                report_progress("started", 0, {"k": "v"})
+                report_progress("rendering", 10)
+                report_progress("rendering", 25)  # throttled within 10s
+                assert m_prog.call_count == 2
+                _, p_kwargs = m_prog.call_args
+                assert p_kwargs["timeout"] == 5
+                _assert_matches_def(p_kwargs["json"], "progress_update_payload", schema)
 
 
 if __name__ == "__main__":

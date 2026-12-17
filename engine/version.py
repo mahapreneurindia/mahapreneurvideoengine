@@ -1,0 +1,24 @@
+"""Canonical engine version and capability manifest."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+ENGINE_VERSION = "2026.12.1"
+
+CAPABILITIES: list[str] = [
+    "manifest_v1",
+    "stage_progress_v1",
+    "long_form_v1",
+    "citation_badge_v1",
+]
+
+
+def get_engine_manifest() -> dict[str, Any]:
+    """Return engine version, active capabilities, and current commit SHA."""
+    return {
+        "version": ENGINE_VERSION,
+        "capabilities": list(CAPABILITIES),
+        "commit_sha": os.environ.get("GITHUB_SHA", ""),
+    }
