@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import wave
 
 import numpy as np
@@ -31,10 +32,18 @@ def _load_payload(payload_file: str | None) -> dict:
         return resp.json()
 
     payload_json = os.environ.get("COURSE_PAYLOAD_JSON", "").strip()
-    if payload_json:
-        return json.loads(payload_json)
+    if payload_json and payload_json not in ("null", "{}"):
+        parsed = json.loads(payload_json)
+        if isinstance(parsed, dict) and parsed:
+            return parsed
 
-    raise RuntimeError("No payload provided via --payload-file, COURSE_PAYLOAD_URL, or COURSE_PAYLOAD_JSON.")
+    if os.environ.get("JOB_CONFIG_URL") or (os.environ.get("NEXTJS_APP_URL") and os.environ.get("JOB_TOKEN")):
+        from engine.job_config import hydrate_payload_from_job_config
+        hydrated = hydrate_payload_from_job_config({})
+        if hydrated:
+            return hydrated
+
+    raise RuntimeError("No payload provided via --payload-file, COURSE_PAYLOAD_URL, COURSE_PAYLOAD_JSON, or JOB_CONFIG_URL.")
 
 
 def _post_webhook(
@@ -42,6 +51,7 @@ def _post_webhook(
     webhook_secret: str | None,
     body: dict,
     job_token: str = "",
+    output_path: str | None = None,
 ) -> None:
     if not callback_url:
         return
@@ -61,14 +71,19 @@ def _post_webhook(
     if "render_report" not in send_body:
         try:
             from engine.telemetry import get_render_report
-            send_body["render_report"] = get_render_report()
+            send_body["render_report"] = get_render_report(WORK_DIR, output_path)
         except Exception:
             pass
-    try:
-        resp = requests.post(callback_url, json=send_body, headers=headers, timeout=15)
-        print(f"Webhook POST {send_body.get('status')} -> HTTP {resp.status_code}")
-    except Exception as exc:
-        print(f"WARNING: Webhook POST failed: {exc}")
+    for attempt in range(3):
+        try:
+            resp = requests.post(callback_url, json=send_body, headers=headers, timeout=15)
+            print(f"Webhook POST {send_body.get('status')} -> HTTP {resp.status_code} (attempt {attempt + 1}/3)")
+            if resp.status_code < 500 and resp.status_code != 429:
+                return
+        except Exception as exc:
+            print(f"WARNING: Webhook POST attempt {attempt + 1}/3 failed: {exc}")
+        if attempt < 2:
+            time.sleep(2 ** attempt)
 
 
 def _build_lesson_audio(
@@ -184,6 +199,12 @@ def main() -> None:
     args = parser.parse_args()
 
     payload = _load_payload(args.payload_file)
+    from engine.job_config import hydrate_payload_from_job_config
+    payload = hydrate_payload_from_job_config(payload)
+    if isinstance(payload.get("client_payload"), dict):
+        payload = payload["client_payload"]
+    if isinstance(payload.get("script_data"), dict):
+        payload = {**payload, **payload["script_data"]}
     course_project_id = str(payload.get("course_project_id") or "")
     tenant_id = str(payload.get("tenant_id") or "")
     job_token = str(os.getenv("JOB_TOKEN") or payload.get("job_token") or "").strip()
@@ -304,6 +325,7 @@ def main() -> None:
                     "status": "completed",
                     "video_url": video_url,
                 },
+                output_path=out_mp4,
             )
         except Exception as exc:
             print(f"ERROR rendering lesson {lesson_id}: {exc}")

@@ -366,6 +366,8 @@ def main() -> None:
 
     with open(args.payload, "r", encoding="utf-8") as f:
         raw = json.load(f)
+    from engine.job_config import hydrate_payload_from_job_config
+    raw = hydrate_payload_from_job_config(raw if isinstance(raw, dict) else {})
     data = raw.get("client_payload") if isinstance(raw.get("client_payload"), dict) else raw
     if isinstance(data.get("script_data"), dict):
         data = {**data, **data["script_data"]}
@@ -603,7 +605,7 @@ def main() -> None:
 
     try:
         from engine.telemetry import get_render_report
-        result_payload["render_report"] = get_render_report(WORK_DIR)
+        result_payload["render_report"] = get_render_report(WORK_DIR, args.output)
     except Exception:
         pass
     with open(args.result_out, "w", encoding="utf-8") as rf:

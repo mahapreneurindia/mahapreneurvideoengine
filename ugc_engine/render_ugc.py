@@ -221,71 +221,31 @@ def _synthesize_ugc_tts(
     language: str,
     speaker: str | None,
     sarvam_api_key: str,
+    tts_provider: str | None = None,
 ) -> tuple[str, float]:
-    """Generate UGC voiceover via Sarvam bulbul:v3 with Edge-TTS & silence fallback."""
-    import base64
-
+    """Generate UGC voiceover via unified scripts/tts_sarvam.py (edge-tts default + 402 breaker)."""
     os.makedirs(os.path.dirname(os.path.abspath(out_wav)), exist_ok=True)
     cleaned = " ".join((text or "").split())
     if not cleaned:
         create_silence_wav(out_wav, 3.0)
         return out_wav, get_audio_duration(out_wav)
 
-    from tts_sarvam import _split_tts_chunks, normalize_text_for_tts, resolve_sarvam_language_and_voice, resolve_tts_model_and_speaker
+    scripts_dir = os.path.join(REPO_ROOT, "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from tts_sarvam import synthesize_marathi_tts
 
-    lang, chosen_speaker, _ = resolve_sarvam_language_and_voice(language=language or "en-IN", speaker=speaker)
-    _, chosen_speaker = resolve_tts_model_and_speaker(tts_model="bulbul:v3", speaker=chosen_speaker, lang_code=lang)
-    cleaned = normalize_text_for_tts(cleaned, language=lang)
-    ok = False
-
-    if sarvam_api_key:
-        chunks = _split_tts_chunks(cleaned, max_chars=1500)
-        headers = {"api-subscription-key": sarvam_api_key, "Content-Type": "application/json"}
-        parts: list[str] = []
-        all_ok = True
-        for idx, chunk in enumerate(chunks):
-            part_wav = out_wav if len(chunks) == 1 else f"{out_wav}.part{idx}.wav"
-            payload = {
-                "inputs": [chunk],
-                "target_language_code": lang,
-                "speaker": chosen_speaker,
-                "pace": 1.05,
-                "speech_sample_rate": 22050,
-                "enable_preprocessing": True,
-                "model": "bulbul:v3",
-            }
-            try:
-                resp = requests.post(SARVAM_TTS_URL, json=payload, headers=headers, timeout=30)
-                if resp.status_code == 200:
-                    audios = resp.json().get("audios") or []
-                    if audios:
-                        with open(part_wav, "wb") as fh:
-                            fh.write(base64.b64decode(audios[0]))
-                        parts.append(part_wav)
-                        continue
-                print(f"Sarvam TTS error ({resp.status_code}): {resp.text}")
-            except Exception as exc:
-                print(f"Sarvam TTS request failed: {exc}")
-            all_ok = False
-            break
-
-        if all_ok and parts:
-            if len(parts) > 1:
-                _concat_wavs(parts, out_wav)
-            ok = os.path.isfile(out_wav) and os.path.getsize(out_wav) > 0
-        else:
-            for p in parts:
-                if p != out_wav and os.path.isfile(p):
-                    os.remove(p)
-
-    if not ok:
-        edge_voice = EDGE_DEFAULT_VOICES.get(lang, "en-IN-PrabhatNeural")
-        print(f"Falling back to edge-tts ({edge_voice})...")
-        ok = _synthesize_edge_tts(cleaned, out_wav, lang if lang in ("en-IN", "hi-IN") else "en-IN", edge_voice)
-
-    if not ok:
+    synthesize_marathi_tts(
+        text=cleaned,
+        output_path=out_wav,
+        api_key=sarvam_api_key,
+        lang_code=language or "en-IN",
+        label="ugc_segment",
+        speaker=speaker,
+        tts_provider=tts_provider,
+    )
+    if not os.path.isfile(out_wav) or os.path.getsize(out_wav) == 0:
         create_silence_wav(out_wav, 3.0)
-
     return out_wav, get_audio_duration(out_wav)
 
 
@@ -777,6 +737,8 @@ def main() -> None:
 
     with open(args.payload, "r", encoding="utf-8") as f:
         raw = json.load(f)
+    from engine.job_config import hydrate_payload_from_job_config
+    raw = hydrate_payload_from_job_config(raw if isinstance(raw, dict) else {})
     data = raw.get("client_payload") if isinstance(raw.get("client_payload"), dict) else raw
     if isinstance(data.get("script_data"), dict):
         data = {**data, **data["script_data"]}

@@ -138,6 +138,7 @@ class RenderTelemetry:
                     "stages_ms": stages,
                     "usage": usage,
                     "fallbacks_fired": list(self._state.get("fallbacks_fired") or []),
+                    "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
                 }
             except Exception:
                 return {
@@ -145,6 +146,7 @@ class RenderTelemetry:
                     "stages_ms": {k: 0 for k in _STAGE_KEYS},
                     "usage": {k: 0 for k in _USAGE_KEYS},
                     "fallbacks_fired": [],
+                    "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
                 }
 
 
@@ -208,16 +210,28 @@ def add_fallback(flag: str, work_dir: str | None = None) -> None:
         pass
 
 
-def get_render_report(work_dir: str | None = None) -> dict[str, Any]:
+def get_render_report(work_dir: str | None = None, output_path: str | None = None) -> dict[str, Any]:
+    report: dict[str, Any]
     try:
         tel = get_telemetry(work_dir)
-        if tel is not None:
-            return tel.to_report()
+        report = tel.to_report() if tel is not None else {
+            "total_ms": 0,
+            "stages_ms": {k: 0 for k in _STAGE_KEYS},
+            "usage": {k: 0 for k in _USAGE_KEYS},
+            "fallbacks_fired": [],
+            "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
+        }
     except Exception:
-        pass
-    return {
-        "total_ms": 0,
-        "stages_ms": {k: 0 for k in _STAGE_KEYS},
-        "usage": {k: 0 for k in _USAGE_KEYS},
-        "fallbacks_fired": [],
-    }
+        report = {
+            "total_ms": 0,
+            "stages_ms": {k: 0 for k in _STAGE_KEYS},
+            "usage": {k: 0 for k in _USAGE_KEYS},
+            "fallbacks_fired": [],
+            "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
+        }
+    if output_path and os.path.isfile(output_path):
+        try:
+            report["file_size_bytes"] = os.path.getsize(output_path)
+        except Exception:
+            pass
+    return report

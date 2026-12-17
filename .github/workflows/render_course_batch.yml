@@ -43,6 +43,7 @@ concurrency:
 jobs:
   render-course-batch:
     runs-on: ubuntu-24.04
+    timeout-minutes: 210
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -90,8 +91,10 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.client_payload.course_project_id || inputs.course_project_id || '' }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
-          COURSE_PAYLOAD_JSON: ${{ inputs.payload_json }}
+          JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
+          COURSE_PAYLOAD_JSON: ${{ inputs.payload_json || toJSON(github.event.client_payload) }}
           COURSE_PAYLOAD_URL: ${{ inputs.payload_url }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}

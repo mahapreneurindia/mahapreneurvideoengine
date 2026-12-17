@@ -120,6 +120,7 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
+          JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           INPUT_RENDER_MODE: ${{ inputs.render_mode }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
@@ -168,6 +169,7 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
+          JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
         run: |
@@ -196,6 +198,7 @@ jobs:
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
           JOB_TOKEN: ${{ github.event.client_payload.job_token }}
+          JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           SUPABASE_BASE_URL: ${{ secrets.SUPABASE_URL }}
           JOB_STATUS: ${{ job.status }}
@@ -282,7 +285,7 @@ jobs:
           if not render_report:
               try:
                   from engine.telemetry import get_render_report
-                  render_report = get_render_report("/tmp/video-job")
+                  render_report = get_render_report("/tmp/video-job", "/tmp/video-job/final.mp4")
               except Exception:
                   render_report = {
                       "total_ms": 0,
@@ -290,6 +293,10 @@ jobs:
                       "usage": {"sarvam_chars": 0, "gemini_image_calls": 0, "fal_seconds": 0, "gamma_decks": 0},
                       "fallbacks_fired": [],
                   }
+          if isinstance(render_report, dict):
+              render_report.setdefault("engine_version", (os.environ.get("GITHUB_SHA") or "")[:12])
+              if os.path.isfile("/tmp/video-job/final.mp4") and "file_size_bytes" not in render_report:
+                  render_report["file_size_bytes"] = os.path.getsize("/tmp/video-job/final.mp4")
           body["render_report"] = render_report
 
           srt_candidate = str(meta.get("srt_path") or (f"/tmp/video-job/{job_id}.srt" if job_id else "") or "/tmp/video-job/final.srt")

@@ -1764,6 +1764,8 @@ def main() -> None:
     with open(args.payload, "r", encoding="utf-8") as f:
         loaded_payload = json.load(f)
     payload = loaded_payload if isinstance(loaded_payload, dict) else {}
+    from engine.job_config import hydrate_payload_from_job_config
+    payload = hydrate_payload_from_job_config(payload)
     pdata = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else payload
 
     stitch_mode = str(
