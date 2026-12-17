@@ -1,0 +1,52 @@
+name: CI Contract Verification
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci-verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: '**/requirements.txt'
+
+      - name: Install Python Requirements
+        run: pip install -r requirements.txt pyyaml
+
+      - name: Compile-Check Python & Workflow YAML
+        run: |
+          python3 - << 'PYEOF'
+          import ast, glob, pathlib, py_compile, re, yaml
+
+          py_files = sorted(
+              str(p) for p in pathlib.Path(".").rglob("*.py")
+              if ".venv" not in p.parts and "node_modules" not in p.parts
+          )
+          for f in py_files:
+              py_compile.compile(f, doraise=True)
+          print(f"PY_COMPILE OK: {len(py_files)} files")
+
+          wf_files = sorted(glob.glob(".github/workflows/*.yml"))
+          for wf in wf_files:
+              txt = open(wf, encoding="utf-8").read()
+              yaml.safe_load(txt)
+              for idx, block in enumerate(re.findall(r"python3\s+-\s+<<\s+'PYEOF'\n(.*?)\n\s+PYEOF", txt, flags=re.S)):
+                  lines = block.splitlines()
+                  non_empty = [ln for ln in lines if ln.strip()]
+                  indent = min((len(ln) - len(ln.lstrip(" "))) for ln in non_empty) if non_empty else 0
+                  dedented = "\n".join(ln[indent:] if len(ln) >= indent else ln for ln in lines)
+                  ast.parse(dedented, filename=f"{wf}#inline_{idx}")
+          print(f"WORKFLOWS + INLINE AST OK: {len(wf_files)} files")
+          PYEOF
+
+      - name: Verify Cross-Project Contracts
+        run: python3 scripts/verify_contracts.py

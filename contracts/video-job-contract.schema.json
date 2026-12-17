@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mahapreneur.in/contracts/video-job-contract.schema.json",
+  "title": "Mahapreneur Video Job Cross-Project Contract",
+  "description": "Canonical mirrored JSON contract between Project A (Next.js Control Plane) and Project B (mahapreneurvideoengine).",
+  "type": "object",
+  "properties": {
+    "job_config_response": { "$ref": "#/$defs/job_config_response" },
+    "signed_upload_response": { "$ref": "#/$defs/signed_upload_response" },
+    "webhook_completion_payload": { "$ref": "#/$defs/webhook_completion_payload" }
+  },
+  "$defs": {
+    "brand_kit": {
+      "type": "object",
+      "properties": {
+        "brand_name": { "type": "string" },
+        "handle": { "type": "string" },
+        "primary_color": { "type": "string" },
+        "accent_color": { "type": "string" },
+        "logo_url": { "type": "string" },
+        "outro_tagline": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "scene_item": {
+      "type": "object",
+      "properties": {
+        "scene": { "type": "string" },
+        "title": { "type": "string" },
+        "narration": { "type": "string" },
+        "marathi_narration": { "type": "string" },
+        "bullets": { "type": "array", "items": { "type": "string" } },
+        "kicker": { "type": "string" },
+        "hero_stat": { "type": "string" },
+        "hero_label": { "type": "string" },
+        "visual_type": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "checklist": { "type": "array", "items": { "type": "string" } },
+        "steps": { "type": "array", "items": { "type": "string" } },
+        "comparison": { "type": "object" },
+        "chart_bars": { "type": "array" },
+        "website_url": { "type": "string" },
+        "citations": { "type": "array" },
+        "citation_label": { "type": "string" },
+        "chapter_index": { "type": "integer" },
+        "chapter_title": { "type": "string" },
+        "presenter_name": { "type": "string" },
+        "character_id": { "type": "string" },
+        "character_pose": { "type": "string" },
+        "character_framing": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "job_config_response": {
+      "type": "object",
+      "properties": {
+        "job_id": { "type": "string" },
+        "tenant_id": { "type": "string" },
+        "mode": { "type": "string" },
+        "aspect_ratio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"] },
+        "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"] },
+        "language": { "type": "string" },
+        "ttsLanguageCode": { "type": "string" },
+        "gammaLanguage": { "type": "string" },
+        "brand_kit": { "$ref": "#/$defs/brand_kit" },
+        "script_data": {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string" },
+            "mode": { "type": "string" },
+            "aspect_ratio": { "type": "string" },
+            "aspectRatio": { "type": "string" },
+            "language": { "type": "string" },
+            "ttsLanguageCode": { "type": "string" },
+            "gammaLanguage": { "type": "string" },
+            "brand_kit": { "$ref": "#/$defs/brand_kit" },
+            "chapters": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/scene_item" }
+            }
+          },
+          "additionalProperties": true
+        },
+        "batch": { "type": "object", "additionalProperties": true },
+        "gammaApiKey": { "type": "string" },
+        "sarvamApiKey": { "type": "string" },
+        "geminiApiKey": { "type": "string" },
+        "heygenApiKey": { "type": "string" },
+        "falApiKey": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "signed_upload_response": {
+      "type": "object",
+      "required": ["signedUploadUrl", "publicUrl"],
+      "properties": {
+        "signedUploadUrl": { "type": "string", "minLength": 1 },
+        "publicUrl": { "type": "string", "minLength": 1 },
+        "provider": { "type": "string", "enum": ["r2", "supabase"], "default": "supabase" },
+        "maxUploadBytes": { "type": "integer", "minimum": 1 },
+        "objectKey": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "render_report": {
+      "type": "object",
+      "required": ["total_ms", "stages_ms", "usage", "fallbacks_fired", "engine_version"],
+      "properties": {
+        "total_ms": { "type": "integer", "minimum": 0 },
+        "stages_ms": {
+          "type": "object",
+          "required": ["tts_ms", "broll_ms", "slides_ms", "render_ms", "upload_ms"],
+          "properties": {
+            "tts_ms": { "type": "integer", "minimum": 0 },
+            "broll_ms": { "type": "integer", "minimum": 0 },
+            "slides_ms": { "type": "integer", "minimum": 0 },
+            "render_ms": { "type": "integer", "minimum": 0 },
+            "upload_ms": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "usage": {
+          "type": "object",
+          "required": ["sarvam_chars", "gemini_image_calls", "fal_seconds", "gamma_decks"],
+          "properties": {
+            "sarvam_chars": { "type": "integer", "minimum": 0 },
+            "gemini_image_calls": { "type": "integer", "minimum": 0 },
+            "fal_seconds": { "type": "number", "minimum": 0 },
+            "gamma_decks": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "fallbacks_fired": { "type": "array", "items": { "type": "string" } },
+        "engine_version": { "type": "string" },
+        "file_size_bytes": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "webhook_completion_payload": {
+      "type": "object",
+      "required": ["jobId", "status", "render_report"],
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1 },
+        "job_id": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "tenant_id": { "type": "string" },
+        "job_token": { "type": "string" },
+        "status": { "type": "string", "enum": ["completed", "failed", "rendering"] },
+        "videoUrl": { "type": "string" },
+        "video_url": { "type": "string" },
+        "supabase_url": { "type": "string" },
+        "srt_content": { "type": "string" },
+        "contains_synthetic_media": { "type": "boolean" },
+        "stock_attributions": { "type": "array" },
+        "render_report": { "$ref": "#/$defs/render_report" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
