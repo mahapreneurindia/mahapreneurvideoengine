@@ -55,6 +55,7 @@
       "type": "object",
       "properties": {
         "job_id": { "type": "string" },
+        "parent_job_id": { "type": "string" },
         "tenant_id": { "type": "string" },
         "mode": { "type": "string" },
         "aspect_ratio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5"] },
@@ -131,6 +132,8 @@
         },
         "fallbacks_fired": { "type": "array", "items": { "type": "string" } },
         "degraded_by_budget": { "type": "boolean" },
+        "reused_scene_count": { "type": "integer", "minimum": 0 },
+        "scene_index": { "type": ["integer", "null"], "minimum": 0 },
         "engine_version": { "type": "string" },
         "engine": {
           "type": "object",

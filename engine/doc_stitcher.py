@@ -466,3 +466,152 @@ def stitch_local_chapter_mp4s(
     finally:
         if stitch_dir.exists():
             shutil.rmtree(stitch_dir, ignore_errors=True)
+
+
+def stitch_scene_segments_with_post_audio(
+    *,
+    segment_mp4s: list[str],
+    audio_wavs: list[str],
+    words_per_scene: list[list[dict[str, Any]]],
+    planned_shots: list[dict[str, Any]],
+    output_mp4: str,
+    out_srt_path: str,
+    theme_name: str = "govt_scheme",
+    bgm_enabled: bool = True,
+    pacing_preset: str = "standard",
+    fade_sec: float = 0.25,
+    seamless_loop: bool = False,
+    outro_mp4: str | None = None,
+    outro_wav: str | None = None,
+    work_root: str = "/tmp/video-job",
+) -> dict[str, Any]:
+    """Stitch independent un-transitioned scene segments with xfade, post-concat audio mastering, and SRT rebuild."""
+    from engine.audio_master import master_audio_ebu_r128
+    from engine.audio_mixer import mix_2d_audio_with_micro_sfx
+    from engine.word_aligner import export_words_to_srt
+
+    valid_segs = [p for p in segment_mp4s if p and os.path.isfile(p)]
+    if not valid_segs:
+        raise ValueError("No valid scene segment MP4s to stitch.")
+
+    stitch_dir = Path(work_root) / "stitch_segments"
+    stitch_dir.mkdir(parents=True, exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
+
+    try:
+        all_vids = list(valid_segs)
+        if outro_mp4 and os.path.isfile(outro_mp4):
+            all_vids.append(outro_mp4)
+
+        seg_durs = [max(0.5, _probe_duration(p)) for p in valid_segs]
+        all_durs = [max(0.5, _probe_duration(p)) for p in all_vids]
+        eff_fade = max(0.0, float(fade_sec)) if len(all_vids) > 1 else 0.0
+
+        # 1. Stitch video segments with xfade transitions at stitch time
+        stitched_vid = str(stitch_dir / "stitched_video_only.mp4")
+        if len(all_vids) == 1:
+            shutil.copyfile(all_vids[0], stitched_vid)
+        else:
+            cmd: list[str] = ["ffmpeg", "-y"]
+            for p in all_vids:
+                cmd.extend(["-i", p])
+            v_filters: list[str] = []
+            prev_v = "0:v"
+            offset = max(0.2, all_durs[0] - eff_fade)
+            for i in range(1, len(all_vids)):
+                v_out = "vout" if i == len(all_vids) - 1 else f"vx{i}"
+                v_filters.append(
+                    f"[{prev_v}][{i}:v]xfade=transition=fade:duration={eff_fade:.2f}:offset={offset:.3f}[{v_out}]"
+                )
+                prev_v = v_out
+                if i < len(all_vids) - 1:
+                    offset += max(0.2, all_durs[i] - eff_fade)
+            if seamless_loop and len(valid_segs) > 1:
+                v_filters[-1] = v_filters[-1].replace("[vout]", "[vpre]")
+                v_filters.append("[vpre]fade=t=in:st=0:d=0.15[vout]")
+            cmd.extend([
+                "-filter_complex", ";".join(v_filters),
+                "-map", "[vout]", "-an",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+                "-pix_fmt", "yuv420p", stitched_vid,
+            ])
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        # 2. Concatenate audio tracks + outro tail BEFORE mixing & mastering
+        concat_wav = str(stitch_dir / "concat_vo.wav")
+        a_inputs: list[str] = [p for p in audio_wavs if p and os.path.isfile(p)]
+        if outro_wav and os.path.isfile(outro_wav):
+            gap_wav = str(stitch_dir / "outro_gap.wav")
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.25", gap_wav],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            a_inputs.extend([gap_wav, outro_wav])
+
+        a_list = str(stitch_dir / "audio_concat.txt")
+        with open(a_list, "w", encoding="utf-8") as af:
+            for ap in a_inputs:
+                af.write(f"file '{os.path.abspath(ap)}'\n")
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", a_list,
+                "-af", "apad=pad_dur=0.65", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", concat_wav,
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+        # 3. Post-concat micro-SFX + ambient bed ducking + two-pass EBU R128 loudnorm
+        total_vid_dur = max(1.0, _probe_duration(stitched_vid))
+        mixed_wav = str(stitch_dir / "mixed_post.wav")
+        mixed_wav = mix_2d_audio_with_micro_sfx(
+            narration_wav=concat_wav,
+            planned_shots=planned_shots,
+            theme_name=theme_name,
+            total_duration=total_vid_dur,
+            work_dir=str(stitch_dir),
+            out_wav=mixed_wav,
+            bgm_enabled=bgm_enabled,
+            pacing_preset=pacing_preset,
+        )
+        mastered_wav = str(stitch_dir / "mastered_r128.wav")
+        mastered_wav = master_audio_ebu_r128(mixed_wav, mastered_wav)
+
+        # 4. Rebuild full SRT from per-segment words.json + stitch-time offsets
+        global_words: list[dict[str, Any]] = []
+        cursor_sec = 0.0
+        for idx, dur in enumerate(seg_durs):
+            w_list = words_per_scene[idx] if idx < len(words_per_scene) else []
+            offset_ms = int(round(cursor_sec * 1000.0))
+            for w in w_list:
+                if not isinstance(w, dict):
+                    continue
+                st_ms = int(w["start_ms"]) if w.get("start_ms") is not None else int(round(float(w.get("start") or 0.0) * 1000.0))
+                en_ms = int(w["end_ms"]) if w.get("end_ms") is not None else int(round(float(w.get("end") or 0.0) * 1000.0))
+                global_words.append({
+                    "word": str(w.get("word") or w.get("text") or "").strip(),
+                    "text": str(w.get("text") or w.get("word") or "").strip(),
+                    "start_ms": offset_ms + st_ms,
+                    "end_ms": offset_ms + max(st_ms + 40, en_ms),
+                })
+            cursor_sec += max(0.2, dur - eff_fade)
+        srt_content = export_words_to_srt(global_words, out_srt_path, max_words_per_cue=7) if global_words else ""
+
+        # 5. Final mux
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", stitched_vid, "-i", mastered_wav,
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                "-movflags", "+faststart", output_mp4,
+            ],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        return {
+            "output_mp4": output_mp4,
+            "srt_path": out_srt_path if srt_content else "",
+            "srt_content": srt_content,
+            "total_duration_sec": round(_probe_duration(output_mp4), 2),
+        }
+    finally:
+        if stitch_dir.exists():
+            shutil.rmtree(stitch_dir, ignore_errors=True)

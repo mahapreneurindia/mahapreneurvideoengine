@@ -27,6 +27,8 @@ def _empty_state(started_epoch_ms: int | None = None) -> dict[str, Any]:
         "usage": {**{k: 0 for k in _USAGE_KEYS}, "tts_provider": "edge-tts"},
         "fallbacks_fired": [],
         "degraded_by_budget": False,
+        "reused_scene_count": 0,
+        "scene_index": None,
     }
 
 
@@ -57,6 +59,8 @@ class RenderTelemetry:
                     if (raw.get("usage") or {}).get("tts_provider"):
                         state["usage"]["tts_provider"] = str((raw.get("usage") or {}).get("tts_provider"))
                     state["degraded_by_budget"] = bool(raw.get("degraded_by_budget", False))
+                    state["reused_scene_count"] = int(raw.get("reused_scene_count") or 0)
+                    state["scene_index"] = raw.get("scene_index")
                     fb = raw.get("fallbacks_fired")
                     if isinstance(fb, list):
                         state["fallbacks_fired"] = [str(x) for x in fb if str(x).strip()]
@@ -145,6 +149,8 @@ class RenderTelemetry:
                     "usage": usage,
                     "fallbacks_fired": list(self._state.get("fallbacks_fired") or []),
                     "degraded_by_budget": bool(self._state.get("degraded_by_budget", False)),
+                    "reused_scene_count": int(self._state.get("reused_scene_count") or 0),
+                    "scene_index": self._state.get("scene_index"),
                     "engine_version": (os.getenv("GITHUB_SHA") or "")[:12],
                     "engine": get_engine_manifest(),
                 }
@@ -239,6 +245,23 @@ def set_degraded_by_budget(val: bool = True, work_dir: str | None = None) -> Non
             with _LOCK:
                 tel._load_locked()
                 tel._state["degraded_by_budget"] = bool(val)
+                tel._save_locked()
+    except Exception:
+        pass
+
+
+def set_scene_cache_metrics(
+    reused_scene_count: int = 0,
+    scene_index: int | None = None,
+    work_dir: str | None = None,
+) -> None:
+    try:
+        tel = get_telemetry(work_dir)
+        if tel is not None:
+            with _LOCK:
+                tel._load_locked()
+                tel._state["reused_scene_count"] = max(0, int(reused_scene_count))
+                tel._state["scene_index"] = scene_index
                 tel._save_locked()
     except Exception:
         pass

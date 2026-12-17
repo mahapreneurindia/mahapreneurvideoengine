@@ -22,7 +22,8 @@ from engine.job_config import hydrate_payload_from_job_config
 from engine.playwright_2d_renderer import build_scene_html, select_hero_svg_type
 from engine.progress import report as report_progress, reset_progress_state
 from engine.pronunciation import apply_pronunciation_rules
-from engine.telemetry import get_render_report, init_telemetry, set_degraded_by_budget, set_tts_provider
+from engine.scene_cache import compute_audio_hash, compute_visual_hash
+from engine.telemetry import get_render_report, init_telemetry, set_degraded_by_budget, set_scene_cache_metrics, set_tts_provider
 from engine.version import CAPABILITIES, ENGINE_VERSION
 from scripts.render import classify_failure, extract_chapters, normalize_chapter
 from scripts.tts_sarvam import normalize_text_for_tts
@@ -307,14 +308,18 @@ def verify_job_config_and_webhook_telemetry(schema: dict) -> None:
         with patch.dict(os.environ, {"GITHUB_SHA": "abcdef1234567890"}):
             set_degraded_by_budget(True, tmp)
             set_tts_provider("edge-tts", tmp)
+            set_scene_cache_metrics(5, scene_index=2, work_dir=tmp)
             rep = get_render_report(tmp, dummy_mp4)
         assert rep["engine_version"] == "abcdef123456"
         assert rep["file_size_bytes"] == 1234
         assert rep["degraded_by_budget"] is True
+        assert rep["reused_scene_count"] == 5
+        assert rep["scene_index"] == 2
         assert rep["usage"]["tts_provider"] == "edge-tts"
         assert rep["engine"]["version"] == ENGINE_VERSION
         assert rep["engine"]["capabilities"] == CAPABILITIES
         assert "pronunciation_v1" in CAPABILITIES
+        assert "scene_cache_v1" in CAPABILITIES
         assert rep["engine"]["commit_sha"] == "abcdef1234567890"
         _assert_matches_def(rep, "render_report", schema)
 
@@ -395,6 +400,37 @@ def verify_pronunciation_golden() -> None:
     assert "महाप्रेन्युअर" in tts_out and "टक्के" in tts_out
 
 
+def verify_scene_cache_hashes() -> None:
+    """Scenario 6: Editing narration on 1 of 6 scenes changes only 1 visual_hash and reuses 5 hashes."""
+    theme = {"primary": "#0F172A", "accent": "#F59E0B"}
+    bk = {"brand_name": "Mahapreneur", "primary_color": "#0F172A", "accent_color": "#F59E0B"}
+    scenes_v1 = [
+        {"title": f"Scene {i}", "narration": f"Narration text for scene {i}.", "visual_type": "pill_grid"}
+        for i in range(6)
+    ]
+    scenes_v2 = [dict(s) for s in scenes_v1]
+    scenes_v2[3]["narration"] = "Updated narration text for scene 3 only."
+
+    hashes_v1 = [
+        compute_visual_hash(
+            s, theme, bk, "16:9",
+            compute_audio_hash(s["narration"], "mr-IN-AarohiNeural", "mr-IN", None, "edge-tts"),
+        )
+        for s in scenes_v1
+    ]
+    hashes_v2 = [
+        compute_visual_hash(
+            s, theme, bk, "16:9",
+            compute_audio_hash(s["narration"], "mr-IN-AarohiNeural", "mr-IN", None, "edge-tts"),
+        )
+        for s in scenes_v2
+    ]
+    reused = sum(1 for a, b in zip(hashes_v1, hashes_v2) if a == b)
+    changed = sum(1 for a, b in zip(hashes_v1, hashes_v2) if a != b)
+    assert reused == 5 and changed == 1, f"Expected 5 reused and 1 changed, got reused={reused}, changed={changed}"
+    assert hashes_v1[3] != hashes_v2[3]
+
+
 if __name__ == "__main__":
     contract_schema = _load_contract_schema()
     verify_reel_9_16()
@@ -402,4 +438,5 @@ if __name__ == "__main__":
     verify_signed_uploads_r2_vs_supabase(contract_schema)
     verify_job_config_and_webhook_telemetry(contract_schema)
     verify_pronunciation_golden()
+    verify_scene_cache_hashes()
     print("VERIFY_CONTRACTS_OK")

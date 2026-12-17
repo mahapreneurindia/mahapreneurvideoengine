@@ -52,6 +52,7 @@ def master_broadcast_audio(
     bgm_enabled: bool = True,
 ) -> str:
     """Apply FFmpeg loudnorm to narration and mix theme-matched BGM at -18dB with afade."""
+    print("[legacy-hit] scripts/audio_mixer.py:master_broadcast_audio invoked", flush=True)
     if not bgm_enabled:
         proc = subprocess.run(
             [
