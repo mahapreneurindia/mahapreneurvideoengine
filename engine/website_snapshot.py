@@ -19,14 +19,52 @@ _DESKTOP_UA = (
 )
 
 _COOKIE_SELECTORS = (
+    "[role='dialog'] button[aria-label*='close' i]",
+    "[class*='modal' i] button[aria-label*='close' i]",
+    "[class*='popup' i] button[aria-label*='close' i]",
+    "[aria-label*='close' i]",
+    "button[class*='close' i]",
+    "button:has-text('×')",
+    "button:has-text('✕')",
+    "button:has-text('X')",
+    "button:has-text('Close')",
+    "button:has-text('Skip')",
     "button:has-text('Accept')",
     "button:has-text('Accept All')",
     "button:has-text('I Agree')",
     "button:has-text('Got it')",
     "button:has-text('Allow')",
     "[aria-label*='accept' i]",
-    "[aria-label*='close' i]",
 )
+
+
+def pick_preferred_snapshot_url(*candidates: str) -> str:
+    """Prefer a specific notice/article URL (non-root path/query) over a bare domain root."""
+    valid = [str(u or "").strip() for u in candidates if str(u or "").strip().startswith(("http://", "https://"))]
+    if not valid:
+        return ""
+    for u in valid:
+        p = urlparse(u)
+        if (p.path and p.path.strip("/")) or p.query or p.fragment:
+            return u
+    return valid[0]
+
+
+def _dismiss_popups(page: Any) -> None:
+    """Press Escape and click common visible modal/cookie close buttons."""
+    try:
+        page.keyboard.press("Escape")
+    except Exception:
+        pass
+    for sel in _COOKIE_SELECTORS:
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible(timeout=200):
+                loc.click(timeout=400)
+                page.wait_for_timeout(150)
+                break
+        except Exception:
+            continue
 
 
 def capture_website_snapshot(
@@ -83,6 +121,7 @@ def capture_website_snapshot(
                     print(f"[WebsiteSnapshot] Failed for {clean_url} (status_code={goto_resp.status}); falling back to SVG.", flush=True)
                     return None
 
+                _dismiss_popups(page)
                 # Smooth scroll down and back up to trigger lazy-loaded images
                 page.evaluate(
                     """async () => {
@@ -94,16 +133,8 @@ def capture_website_snapshot(
                         window.scrollTo(0, 0);
                     }"""
                 )
-                page.wait_for_timeout(1200)
-
-                for sel in _COOKIE_SELECTORS:
-                    try:
-                        loc = page.locator(sel).first
-                        if loc.is_visible(timeout=250):
-                            loc.click(timeout=500)
-                            break
-                    except Exception:
-                        continue
+                page.wait_for_timeout(900)
+                _dismiss_popups(page)
 
                 scroll_h = int(page.evaluate("() => Math.max(document.body.scrollHeight || 0, document.documentElement.scrollHeight || 0)") or vh)
                 cap_h = max(vh, min(scroll_h, max_cap_h))

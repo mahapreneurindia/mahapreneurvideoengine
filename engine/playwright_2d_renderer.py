@@ -112,6 +112,23 @@ def _wrap_svg_lines(text: str, max_chars_per_line: int = 14, max_lines: int = 2)
     return lines[:max_lines]
 
 
+def _is_grounded_stat(stat_txt: str, shot: dict[str, Any]) -> bool:
+    """Reject unitless bare integer stats unless grounded in scene copy or paired with a unit/symbol."""
+    s = str(stat_txt or "").strip()
+    if not s:
+        return False
+    if re.fullmatch(r"\d+(?:\.\d+)?", s):
+        if any(sym in s for sym in ("%", "₹", "$", "€", "£", "+")):
+            return True
+        copy_blob = " ".join([
+            str(shot.get("title") or shot.get("scene_title") or shot.get("headline") or ""),
+            str(shot.get("narration") or shot.get("marathi_narration") or ""),
+            " ".join(str(b) for b in (shot.get("bullets") or shot.get("points") or shot.get("steps") or shot.get("checklist") or [])),
+        ])
+        return bool(re.search(rf"(?<!\d){re.escape(s)}(?!\d)", copy_blob))
+    return True
+
+
 def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scenes: int = 1) -> str:
     """Pick a topic-matched animated SVG scene type (never blank or generic silhouette)."""
     explicit = str(shot.get("visual_icon_type") or shot.get("scene_layout") or "").strip().lower()
@@ -167,6 +184,12 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
             return "documents_checklist"
         if explicit_vtype == "timeline_bar":
             return "timeline_steps"
+        if explicit_vtype == "stat_spotlight":
+            raw_s = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
+            if not _is_grounded_stat(raw_s, shot):
+                return "documents_checklist" if (shot.get("bullets") or shot.get("checklist") or shot.get("steps")) else "pill_grid"
+        if explicit_vtype == "cta_share_card" and (shot.get("bullets") or shot.get("checklist") or shot.get("steps")):
+            return "documents_checklist"
         return explicit_vtype
 
     has_pros_cons = bool(
@@ -186,9 +209,11 @@ def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scene
     if scene_index == 0:
         return "hook_alert"
     raw_stat = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
-    if raw_stat and len(raw_stat) <= 6 and re.search(r"\d", raw_stat):
+    if raw_stat and len(raw_stat) <= 6 and re.search(r"\d", raw_stat) and _is_grounded_stat(raw_stat, shot):
         return "stat_spotlight"
     if total_scenes >= 3 and scene_index == total_scenes - 1:
+        if shot.get("bullets") or shot.get("checklist") or shot.get("steps"):
+            return "documents_checklist"
         return "cta_share_card"
     rot_pool = ("pill_grid", "documents_checklist", "timeline_steps")
     return rot_pool[(scene_index - 1) % len(rot_pool)]
@@ -790,9 +815,13 @@ def _preset_css_block(
         }}
         .headline {{ color: var(--brand-primary); text-shadow: none; }}
         .bullet-item {{ color: #334155; }}
-        .hero-box {{ background: rgba(15,23,42,0.92); border: 2px solid var(--brand-accent); }}
+        .hero-box {{ background: rgba(255,255,255,0.92); border: 2px solid rgba(15,23,42,0.14); }}
+        .glass-hero {{ background: rgba(255,255,255,0.95); border: 2px solid rgba(15,23,42,0.14); color: #0F172A; box-shadow: 0 18px 40px rgba(15,23,42,0.10); }}
+        .hook-headline, .cta-share-title {{ color: #0F172A; }}
+        .hook-live-row {{ background: rgba(15,23,42,0.06); }}
+        .tag-pill {{ background: rgba(15,23,42,0.05); color: #0F172A; }}
         .top-pill {{ background: var(--brand-primary); color: #FFFFFF; }}
-        .caption-pill {{ background: rgba(15,23,42,0.92); color: #F8FAFC; }}
+        .caption-pill {{ color: #0F172A !important; text-shadow: 0 2px 12px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.98) !important; }}
         """
         return css, ""
 
@@ -921,7 +950,8 @@ def build_scene_html(
     title_txt = _loc(
         str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"Section {scene_index + 1}").strip()
     )
-    stat_txt = _loc(str(shot.get("highlight_stat") or shot.get("stat") or "").strip())
+    raw_stat_txt = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
+    stat_txt = _loc(raw_stat_txt) if _is_grounded_stat(raw_stat_txt, shot) else ""
     header_txt = _loc(
         str((brand_kit or {}).get("brand_name") or "Updates").strip()
     )
@@ -1153,6 +1183,11 @@ html, body {{
   background: rgba(15, 23, 42, 0.92); border: 1.5px solid rgba(255,255,255,0.38);
   color: #FFFFFF; font-size: 20px; font-weight: 800;
   opacity: 1;
+}}
+.step-badge {{
+  font-family: 'Inter', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
 }}
 .wm-img {{ width: 32px; height: 32px; object-fit: contain; border-radius: 8px; }}
 .wm-mono {{

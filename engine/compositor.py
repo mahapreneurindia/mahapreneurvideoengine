@@ -32,7 +32,7 @@ from engine.playwright_2d_renderer import (
     resolve_visual_preset,
 )
 from engine.shot_planner import plan_25d_cutaway_shots, plan_2d_shots, plan_ugc_clone_shots
-from engine.website_snapshot import capture_website_snapshot
+from engine.website_snapshot import capture_website_snapshot, pick_preferred_snapshot_url
 from engine.ugc_clone import (
     cleanup_staged_audio,
     download_product_media,
@@ -1431,14 +1431,18 @@ def render_2d_animation_video(
                 elif sc_data.get(extra_k) is not None:
                     shot[extra_k] = sc_data[extra_k]
 
-            site_url = str(
-                item.get("website_url")
-                or item.get("snapshot_url")
-                or (item.get("scene_data") or {}).get("website_url")
-                or (item.get("scene_data") or {}).get("snapshot_url")
-                or shot.get("website_url")
-                or ""
-            ).strip()
+            site_url = pick_preferred_snapshot_url(
+                str(item.get("source_url") or ""),
+                str(sc_data.get("source_url") or ""),
+                str(shot.get("source_url") or ""),
+                str(item.get("notice_url") or ""),
+                str(sc_data.get("notice_url") or ""),
+                str(item.get("website_url") or ""),
+                str(item.get("snapshot_url") or ""),
+                str(sc_data.get("website_url") or ""),
+                str(sc_data.get("snapshot_url") or ""),
+                str(shot.get("website_url") or ""),
+            )
             site_snap = None
             has_structured_visual = any(
                 bool(shot.get(k))

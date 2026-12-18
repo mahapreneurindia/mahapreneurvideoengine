@@ -230,6 +230,35 @@ def _proportional_fallback(
     return _group_words_into_phrases(timed_words, words_per_phrase=4, caption_style=caption_style)
 
 
+def _map_timings_to_display_words(
+    timed_words: list[dict[str, Any]],
+    display_text: str,
+) -> list[dict[str, Any]]:
+    """Map TTS WordBoundary timings back onto original display words (preserving digits/acronyms)."""
+    disp = [w for w in str(display_text or "").split() if w]
+    if not disp or not timed_words:
+        return timed_words
+    k = len(timed_words)
+    m = len(disp)
+    if k == m:
+        return [
+            {
+                "text": disp[i],
+                "start": float(timed_words[i].get("start") or 0.0),
+                "end": float(timed_words[i].get("end") or 0.0),
+            }
+            for i in range(m)
+        ]
+    mapped: list[dict[str, Any]] = []
+    for i, dw in enumerate(disp):
+        idx0 = min(k - 1, int(i * k / m))
+        idx1 = min(k - 1, max(idx0, int((i + 1) * k / m) - 1))
+        st = float(timed_words[idx0].get("start") or 0.0)
+        en = max(st + 0.04, float(timed_words[idx1].get("end") or st + 0.04))
+        mapped.append({"text": dw, "start": round(st, 3), "end": round(en, 3)})
+    return mapped
+
+
 def align_scene_words(
     audio_path: str,
     script_text: str,
@@ -259,6 +288,7 @@ def align_scene_words(
                             }
                             for w in wb_words
                         ]
+                    wb_words = _map_timings_to_display_words(wb_words, script_text)
                     return _group_words_into_phrases(wb_words, words_per_phrase=3, caption_style=caption_style)
             except Exception:
                 pass
