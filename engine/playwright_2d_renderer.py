@@ -1046,6 +1046,7 @@ def build_scene_html(
         bullets.append(b_clean)
     bullets = bullets[:3]
 
+    svg_type = ""
     website_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait) if isinstance(website_snapshot, dict) else ""
     custom_img_uri = _image_to_data_uri(str(custom_image_path or ""), min_bytes=1024) if custom_image_path else ""
     if website_markup:
@@ -1060,6 +1061,27 @@ def build_scene_html(
     else:
         svg_type = select_hero_svg_type(shot, scene_index=scene_index, total_scenes=total_scenes)
         base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot, lang_short=lang_short)
+
+    # Suppress redundant lower bullet list when documents_checklist or pill_grid already displays the same items
+    if svg_type in ("documents_checklist", "pill_grid") and bullets:
+        raw_hero_items = (
+            (shot.get("checklist") or shot.get("bullets") or shot.get("points") or [])
+            if svg_type == "documents_checklist"
+            else (shot.get("tags") or shot.get("bullets") or shot.get("points") or [])
+        )
+        hero_norms = [
+            re.sub(r"\s+", " ", str(x).strip().rstrip(".").lower())
+            for x in raw_hero_items
+            if str(x).strip()
+        ]
+        if hero_norms:
+            matches = 0
+            for b in bullets:
+                b_norm = re.sub(r"\s+", " ", str(b).strip().rstrip(".").lower())
+                if any(b_norm in h or h in b_norm for h in hero_norms):
+                    matches += 1
+            if (matches / len(bullets)) >= 0.70:
+                bullets = []
 
     active_framing = resolve_character_framing(character_framing, scene_index, total_scenes) if characters_enabled else "chart_cutaway"
     # Omit floating corner_pip when a website mockup is rendered; retire stick avatar unless explicitly requested
@@ -1483,10 +1505,10 @@ html, body {{
   {watermark_html}
   <div class="stage">
     <div class="hero-box" id="hero-box">{hero_inner_markup}</div>
-    <div class="card-box" id="card-box">
+    <div class="card-box{' chk-latin' if lang_short == 'en' else ''}" id="card-box">
       {stat_html}
       <div class="headline" id="headline">{html.escape(title_txt)}</div>
-      <ul class="bullets">{bullets_html}</ul>
+      {f'<ul class="bullets">{bullets_html}</ul>' if bullets_html else ''}
     </div>
   </div>
   <div class="caption-wrap"><div class="caption-pill" id="caption-pill"></div></div>
@@ -1723,14 +1745,16 @@ window.__setTime = function(t) {{
   const capEl = document.getElementById('caption-pill');
   if (capEl) {{
     let active = null;
+    let lastEnded = null;
     for (const p of PHRASES) {{
       const pStMs = (p.start_ms !== undefined) ? p.start_ms : ((p.start || 0) * 1000.0);
       const pEnMs = (p.end_ms !== undefined) ? p.end_ms : ((p.end || 9999) * 1000.0);
       if (localTMs >= pStMs && localTMs <= pEnMs) {{ active = p; break; }}
+      if (localTMs > pEnMs) {{ lastEnded = p; }}
     }}
     if (!active && PHRASES.length) {{
       const firstSt = (PHRASES[0].start_ms !== undefined) ? PHRASES[0].start_ms : ((PHRASES[0].start || 0) * 1000.0);
-      active = (localTMs < firstSt) ? PHRASES[0] : PHRASES[PHRASES.length - 1];
+      active = (localTMs < firstSt) ? PHRASES[0] : (lastEnded || PHRASES[PHRASES.length - 1]);
     }}
     if (active && active.words && active.words.length) {{
       capEl.innerHTML = active.words.map((w) => {{

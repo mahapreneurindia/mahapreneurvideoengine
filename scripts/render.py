@@ -2016,7 +2016,16 @@ def _run_scene_cached_2d_pipeline(
     outro_wav: str | None = None
     if include_outro:
         outro_wav = os.path.join(work_dir, "outro_cache.wav")
-        outro_text = outro_narration or str((brand_kit or {}).get("outro_tagline") or "Follow for more!")
+        bname_outro = str(brand_kit.get("brand_name") or "").strip() if isinstance(brand_kit, dict) else ""
+        default_outro_cache = f"Follow {bname_outro} for more!" if bname_outro else "Follow for more!"
+        outro_text = str(
+            outro_narration
+            or ((brand_kit or {}).get("outro_tagline") if isinstance(brand_kit, dict) else "")
+            or ((brand_kit or {}).get("outro_cta") if isinstance(brand_kit, dict) else "")
+            or default_outro_cache
+        ).strip()
+        if bname_outro and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
+            outro_text = re.sub(r"^\s*follow\s+for\b", f"Follow {bname_outro} for", outro_text, count=1, flags=re.IGNORECASE)
         outro_speaker = tts_speaker or (speaker_resolved_list[0] if speaker_resolved_list else None)
         synthesize_marathi_tts(
             outro_text,

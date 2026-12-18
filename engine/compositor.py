@@ -1262,6 +1262,8 @@ def render_2d_animation_video(
         else:
             default_outro_line = f"दररोजच्या अपडेट्ससाठी {bname} ला फॉलो करा." if bname else "दररोजच्या अपडेट्ससाठी फॉलो करा."
         outro_text = (bk.get("outro_cta") or bk.get("outro_tagline") or bk.get("cta_text") or "").strip() or default_outro_line
+        if bname and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
+            outro_text = re.sub(r"^\s*follow\s+for\b", f"Follow {bname} for", outro_text, count=1, flags=re.IGNORECASE)
         outro_wav = os.path.join(work_dir, "audio_outro.wav")
         synthesize_marathi_tts(
             text=outro_text,
@@ -1820,7 +1822,10 @@ def render_outro_only_mp4(
         if lang_low.startswith("en")
         else ("अशाच माहितीपूर्ण व्हिडिओंसाठी चॅनलला फॉलो आणि सबस्क्राईब करा!" if lang_low.startswith("mr") else "ऐसे ही जानकारीपूर्ण वीडियो के लिए चैनल को फॉलो और सब्सक्राइब करें!")
     )
+    bname_only = str(bk.get("brand_name") or "").strip()
     outro_text = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or default_cta).strip()
+    if bname_only and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
+        outro_text = re.sub(r"^\s*follow\s+for\b", f"Follow {bname_only} for", outro_text, count=1, flags=re.IGNORECASE)
     outro_wav = os.path.join(work_dir, "outro_only.wav")
     try:
         from tts_sarvam import synthesize_marathi_tts

@@ -181,47 +181,61 @@ def capture_website_snapshot(
                     return None
 
                 _dismiss_popups(page, target_language=language)
-                # Smooth scroll down and back up to trigger lazy-loaded images
-                page.evaluate(
-                    """async () => {
-                        const h = Math.min(document.body.scrollHeight || 1800, 2600);
-                        for (let y = 0; y <= h; y += 350) {
-                            window.scrollTo(0, y);
-                            await new Promise(r => setTimeout(r, 90));
-                        }
-                        window.scrollTo(0, 0);
-                    }"""
-                )
-                page.wait_for_timeout(900)
-                _dismiss_popups(page, target_language=language)
 
-                # On bare domain roots, scroll to a visible Updates / Tenders / Announcements section if present
-                if not (parsed.path and parsed.path.strip("/")) and not parsed.query:
+                # On bare domain roots, jump directly to a visible News / Updates / Tenders / Announcements section
+                # before snapping, skipping hero carousels, icon tiles, and minister/leader portrait galleries.
+                clip_y = 0
+                is_bare_root = not (parsed.path and parsed.path.strip("/")) and not parsed.query
+                if is_bare_root:
                     try:
-                        page.evaluate(
+                        found_y = page.evaluate(
                             """() => {
-                                const kws = ['latest updates', 'tenders', 'notifications', "what's new", 'announcements', 'circulars', 'news'];
-                                const els = Array.from(document.querySelectorAll('h1, h2, h3, h4, section, div[class*="update" i], div[class*="tender" i]'));
+                                const kws = ['news & highlights', 'news and highlights', 'latest updates', "what's new", 'notifications', 'tenders', 'announcements', 'circulars', 'news'];
+                                const els = Array.from(document.querySelectorAll('h1, h2, h3, h4, section, div[class*="news" i], div[class*="update" i], div[class*="tender" i], div[class*="highlight" i]'));
                                 for (const el of els) {
                                     const t = (el.innerText || '').trim().toLowerCase();
-                                    if (t.length > 3 && t.length < 80 && kws.some(k => t.includes(k))) {
-                                        el.scrollIntoView({ block: 'start' });
-                                        return true;
+                                    if (t.length > 3 && t.length < 90 && kws.some(k => t.includes(k))) {
+                                        const rect = el.getBoundingClientRect();
+                                        if (rect.width > 80 && rect.height > 10) {
+                                            const absY = Math.max(0, Math.round(rect.top + window.scrollY - 24));
+                                            window.scrollTo(0, absY);
+                                            return absY;
+                                        }
                                     }
                                 }
-                                return false;
+                                return 0;
                             }"""
                         )
-                        page.wait_for_timeout(200)
+                        if isinstance(found_y, (int, float)) and found_y > 0:
+                            clip_y = int(found_y)
+                            page.wait_for_timeout(450)
+                            _dismiss_popups(page, target_language=language)
                     except Exception:
-                        pass
+                        clip_y = 0
+
+                if clip_y == 0:
+                    # Smooth scroll down and back up to trigger lazy-loaded images
+                    page.evaluate(
+                        """async () => {
+                            const h = Math.min(document.body.scrollHeight || 1800, 2600);
+                            for (let y = 0; y <= h; y += 350) {
+                                window.scrollTo(0, y);
+                                await new Promise(r => setTimeout(r, 90));
+                            }
+                            window.scrollTo(0, 0);
+                        }"""
+                    )
+                    page.wait_for_timeout(900)
+                    _dismiss_popups(page, target_language=language)
 
                 scroll_h = int(page.evaluate("() => Math.max(document.body.scrollHeight || 0, document.documentElement.scrollHeight || 0)") or vh)
-                cap_h = max(vh, min(scroll_h, max_cap_h))
+                if clip_y >= scroll_h - 100:
+                    clip_y = 0
+                cap_h = max(min(vh, max(1, scroll_h - clip_y)), min(max(1, scroll_h - clip_y), max_cap_h))
                 page.screenshot(
                     path=out_path,
                     full_page=True,
-                    clip={"x": 0, "y": 0, "width": vw, "height": cap_h},
+                    clip={"x": 0, "y": clip_y, "width": vw, "height": cap_h},
                 )
                 title = (page.title() or "").strip()
             finally:
