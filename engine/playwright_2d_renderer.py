@@ -424,25 +424,27 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           </g>
         </svg>"""
 
+    def _loc_svg(val: str) -> str:
+        return transliterate_marathi_text(val) if lang == "mr" else val
+
     if svg_type == "documents_checklist":
         raw_chk = shot_d.get("checklist") or shot_d.get("checklist_items") or shot_d.get("bullets") or []
-        chk_items = [html.escape(transliterate_marathi_text(str(c).strip())[:24]) for c in list(raw_chk) if str(c).strip()][:3]
+        chk_items: list[str] = []
+        for c in list(raw_chk):
+            txt_c = _truncate_words_safely(_loc_svg(str(c).strip()), max_chars=52, max_words=8)
+            if txt_c:
+                chk_items.append(txt_c)
+        chk_items = chk_items[:3]
         if chk_items:
-            cards_svg = []
-            for ci, c_txt in enumerate(chk_items):
-                cy = 34 + ci * 68
-                cards_svg.append(
-                    f'<g id="doc-card-{ci + 1}" transform="translate(64, {cy})">'
-                    f'<rect width="292" height="54" rx="12" fill="#0F172A" stroke="{accent}" stroke-width="2"/>'
-                    f'<circle cx="32" cy="27" r="14" fill="#22C55E" id="doc-tick-{ci + 1}" opacity="0.2"/>'
-                    f'<path d="M25 27 L30 32 L40 21" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>'
-                    f'<text x="64" y="34" fill="#FFFFFF" font-size="18" font-weight="700">{c_txt}</text>'
-                    f'</g>'
-                )
-            return f"""
-            <svg viewBox="0 0 420 260" class="hero-svg" data-kind="documents_checklist">
-              {''.join(cards_svg)}
-            </svg>"""
+            font_cls = " chk-latin" if lang == "en" else ""
+            rows_html = "".join(
+                f'<div class="chk-row{font_cls}">'
+                f'<span class="chk-num">{ci + 1}</span>'
+                f'<span class="chk-txt">{html.escape(c_txt)}</span>'
+                f'</div>'
+                for ci, c_txt in enumerate(chk_items)
+            )
+            return f'<div class="glass-hero checklist-card" id="glass-hero" data-kind="documents_checklist">{rows_html}</div>'
         svg_type = "stat_pulse"
 
     if svg_type == "eligibility_age":
@@ -556,18 +558,38 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
     # Hook alert, pill_grid, cta_share_card, and stat_spotlight (<=6 chars only)
     if svg_type == "pill_grid":
         raw_tags = shot_d.get("tags") or shot_d.get("bullets") or shot_d.get("points") or []
-        pills_txt: list[str] = []
+        candidates: list[str] = []
         for item_t in list(raw_tags):
             for part in re.split(r"[,/|]+", str(item_t)):
-                w_p = _truncate_words_safely(part.strip(), max_chars=34, max_words=5)
+                w_p = _truncate_words_safely(part.strip(), max_chars=38, max_words=5)
                 if w_p:
-                    pills_txt.append(w_p)
+                    candidates.append(w_p)
+        # Deduplicate case-insensitively and drop prefix/token overlaps (e.g. 'Indus Food 2027' vs 'Indus Food 2027 stall')
+        pills_txt: list[str] = []
+        for cand in candidates:
+            c_low = cand.lower().rstrip("….")
+            c_toks = set(re.findall(r"[a-z0-9\u0900-\u097F]+", c_low))
+            is_dup = False
+            for idx_ex, ex in enumerate(pills_txt):
+                e_low = ex.lower().rstrip("….")
+                e_toks = set(re.findall(r"[a-z0-9\u0900-\u097F]+", e_low))
+                if c_low == e_low or c_low in e_low or e_low in c_low:
+                    if len(c_low) < len(e_low) and not cand.endswith("…"):
+                        pills_txt[idx_ex] = cand
+                    is_dup = True
+                    break
+                if c_toks and e_toks and (len(c_toks & e_toks) / min(len(c_toks), len(e_toks))) >= 0.65:
+                    is_dup = True
+                    break
+            if not is_dup:
+                pills_txt.append(cand)
         if not pills_txt:
             t_words = [w for w in str(shot_d.get("title") or shot_d.get("scene_title") or "").split() if w]
             pills_txt = [" ".join(t_words[i : i + 2]) for i in range(0, min(6, len(t_words)), 2)] or ["Key Topic"]
+        font_cls = " chk-latin" if lang == "en" else ""
         pills_html = "".join(
-            f'<div class="tag-pill" id="tag-pill-{pi}" data-enter="{0.05 + pi * 0.14:.2f}">'
-            f'<span class="tag-dot"></span><span>{html.escape(transliterate_marathi_text(pt))}</span></div>'
+            f'<div class="tag-pill{font_cls}" id="tag-pill-{pi}" data-enter="{pi * 0.08:.2f}">'
+            f'<span class="tag-dot"></span><span>{html.escape(_loc_svg(pt))}</span></div>'
             for pi, pt in enumerate(pills_txt[:4])
         )
         return f'<div class="glass-hero pill-grid-card" id="glass-hero" data-kind="pill_grid">{pills_html}</div>'
@@ -782,11 +804,12 @@ html, body {{
 <script>
 function easeOut(x) {{ const c = Math.max(0, Math.min(1, x)); return c === 1 ? 1 : 1 - Math.pow(2, -10 * c); }}
 window.__setTime = function(t) {{
-  const p = easeOut(t / 0.55);
+  const ep = easeOut(t / 0.35);
+  const p = 0.85 + 0.15 * ep;
   const c = document.getElementById('outro-card');
   if (c) {{
     c.style.opacity = p.toFixed(3);
-    c.style.transform = `translateY(${{((1 - p) * 28).toFixed(1)}}px) scale(${{(0.94 + 0.06 * p).toFixed(4)}})`;
+    c.style.transform = `translateY(${{((1 - ep) * 14).toFixed(1)}}px) scale(${{(0.97 + 0.03 * ep).toFixed(4)}})`;
   }}
 }};
 window.__setTime(0);
@@ -1294,6 +1317,21 @@ html, body {{
 .stat-card {{ align-items: center; text-align: center; padding: 20px 28px; }}
 .stat-ring-svg {{ width: 210px; height: 210px; }}
 .stat-sub {{ font-size: 22px; font-weight: 700; color: #E2E8F0; line-height: 1.3; }}
+.checklist-card {{ gap: 14px; padding: 24px 26px; }}
+.chk-row {{
+  display: flex; align-items: center; gap: 14px;
+  padding: 12px 18px; border-radius: 14px;
+  background: rgba(255,255,255,0.08); border: 1.5px solid rgba(255,255,255,0.16);
+}}
+.chk-num {{
+  flex: 0 0 32px; height: 32px; border-radius: 99px;
+  background: var(--brand-accent); color: #0F172A;
+  font-family: 'Inter', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
+  font-size: 17px; font-weight: 900;
+  display: inline-flex; align-items: center; justify-content: center;
+}}
+.chk-txt {{ font-size: 22px; font-weight: 700; color: #FFFFFF; line-height: 1.3; }}
+.chk-latin {{ font-family: 'Inter', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; }}
 .pill-grid-card {{ flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 26px 22px; }}
 .tag-pill {{
   display: inline-flex; align-items: center; gap: 10px;
@@ -1511,8 +1549,10 @@ window.__setTime = function(t) {{
   setAnimChoreo(document.getElementById('hero-box'), t, 0.0, 0.22);
   setAnimChoreo(document.getElementById('card-box'), t, 0.0, 0.22);
   document.querySelectorAll('.tag-pill').forEach((tp) => {{
-    const ent = parseFloat(tp.getAttribute('data-enter') || '0.05');
-    setAnim(tp, t, ent, 0.24, 0, 12, 0.94);
+    const ent = parseFloat(tp.getAttribute('data-enter') || '0.0');
+    const ep = easeOut((t - ent) / 0.22);
+    tp.style.opacity = (0.85 + 0.15 * ep).toFixed(3);
+    tp.style.transform = `translateY(${{((1 - ep) * 6).toFixed(1)}}px) scale(${{(0.97 + 0.03 * ep).toFixed(4)}})`;
   }});
   const ctaBtn = document.getElementById('cta-save-btn');
   if (ctaBtn) ctaBtn.style.transform = `scale(${{(1.0 + 0.04 * Math.abs(Math.sin(t * 2.8))).toFixed(3)}})`;

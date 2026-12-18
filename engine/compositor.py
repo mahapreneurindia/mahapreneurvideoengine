@@ -1453,6 +1453,7 @@ def render_2d_animation_video(
                     site_url,
                     os.path.join(work_dir, f"site_snap_{idx:02d}.png"),
                     aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+                    language=language or "en-IN",
                 )
                 if site_snap:
                     seen_site_urls.add(site_url)
