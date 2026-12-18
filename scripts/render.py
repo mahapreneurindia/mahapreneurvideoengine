@@ -1705,8 +1705,17 @@ def apply_chapter_enhancements(chapters: list[dict], data: dict, script_data: di
         else ""
     )
 
+    raw_lang = str(
+        script_data.get("tts_language_code")
+        or script_data.get("ttsLanguageCode")
+        or script_data.get("target_language")
+        or script_data.get("language")
+        or data.get("tts_language_code")
+        or data.get("language")
+        or "mr-IN"
+    ).strip().lower()
     has_any_map = any(format_map_location(ch.get("map_location")) for ch in chapters)
-    if not has_any_map and chapters:
+    if not has_any_map and chapters and raw_lang.startswith("mr"):
         fallback_loc = f"{enterprise_name}, महाराष्ट्र" if enterprise_name else "महाराष्ट्र, भारत"
         markers = [m for m in (enterprise_name, "महाराष्ट्र", "गोशाळा", "फार्म") if m]
         target_idx = None

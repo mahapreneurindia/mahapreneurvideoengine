@@ -1645,6 +1645,11 @@ def render_2d_animation_video(
                 if outro_res:
                     scene_mp4s.append(outro_res)
                     durations.append(outro_dur)
+        if render_style == "2d_animation" and pw_count == 0:
+            print(
+                "::warning::[2D-Playwright] playwright_scenes == 0 in 2d_animation mode; all scenes rendered via Pillow fallback.",
+                flush=True,
+            )
 
     scene_mp4s = [p for p in scene_mp4s if p]
 

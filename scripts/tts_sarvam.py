@@ -646,7 +646,8 @@ def synthesize_marathi_tts(
     text = cleaned_input
 
     provider = (tts_provider or os.environ.get("TTS_PROVIDER") or DEFAULT_TTS_PROVIDER).strip().lower()
-    if (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes"):
+    is_budget_degraded = (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes")
+    if is_budget_degraded:
         provider = "edge-tts"
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
     effective_speaker = (
@@ -681,10 +682,14 @@ def synthesize_marathi_tts(
                     except Exception:
                         pass
                     return output_path
+            print(f"[TTS] Sarvam synthesis failed for {label} (quota_exhausted={is_sarvam_quota_exhausted()}); falling back to edge-tts.", flush=True)
         elif is_sarvam_quota_exhausted():
             print(f"[SarvamCircuitBreaker] Skipping opt-in Sarvam TTS for {label}; using edge-tts directly.")
         else:
             print(f"WARNING: SARVAM_API_KEY is missing for opt-in Sarvam {label}; using edge-tts.")
+    else:
+        reason = "budget_degraded=True" if is_budget_degraded else f"tts_provider={provider}"
+        print(f"[TTS] Skipping Sarvam for {label} ({reason}); using edge-tts.", flush=True)
 
     try:
         from engine.telemetry import telemetry_stage

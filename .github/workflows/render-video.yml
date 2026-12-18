@@ -180,12 +180,16 @@ jobs:
       - name: Install Python Requirements
         run: pip install -r requirements.txt
 
+      - name: Resolve Playwright Version
+        id: pw-ver
+        run: echo "version=$(python -c "import importlib.metadata; print(importlib.metadata.version('playwright'))")" >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright Chromium
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-playwright-${{ steps.pw-ver.outputs.version }}-${{ hashFiles('requirements.txt') }}
 
       - name: Cache HuggingFace Whisper Models
         uses: actions/cache@v4
@@ -195,10 +199,12 @@ jobs:
 
       - name: Install Playwright Chromium
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ] || ! find ~/.cache/ms-playwright -type f \( -name "chrome-headless-shell" -o -name "chrome" \) 2>/dev/null | grep -q .; then
+            echo "Installing Playwright Chromium binary..."
             python -m playwright install chromium
           fi
           sudo python -m playwright install-deps chromium || python -m playwright install-deps chromium
+          python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(args=['--no-sandbox', '--disable-dev-shm-usage']); b.close(); p.stop(); print('Playwright Chromium smoke check OK')"
 
       - name: Clone Cinematic Skill
         run: git clone https://github.com/Moh4696/cinematic-skill.git /tmp/cinematic-skill
@@ -497,19 +503,25 @@ jobs:
       - name: Install Python Requirements
         run: pip install -r requirements.txt
 
+      - name: Resolve Playwright Version
+        id: pw-ver
+        run: echo "version=$(python -c "import importlib.metadata; print(importlib.metadata.version('playwright'))")" >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright Chromium
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-playwright-${{ steps.pw-ver.outputs.version }}-${{ hashFiles('requirements.txt') }}
 
       - name: Install Playwright Chromium
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ] || ! find ~/.cache/ms-playwright -type f \( -name "chrome-headless-shell" -o -name "chrome" \) 2>/dev/null | grep -q .; then
+            echo "Installing Playwright Chromium binary..."
             python -m playwright install chromium
           fi
           sudo python -m playwright install-deps chromium || python -m playwright install-deps chromium
+          python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(args=['--no-sandbox', '--disable-dev-shm-usage']); b.close(); p.stop(); print('Playwright Chromium smoke check OK')"
 
       - name: Render Chapter ${{ matrix.chapter_idx }}
         env:
@@ -600,19 +612,25 @@ jobs:
       - name: Install Python Requirements
         run: pip install -r requirements.txt
 
+      - name: Resolve Playwright Version
+        id: pw-ver
+        run: echo "version=$(python -c "import importlib.metadata; print(importlib.metadata.version('playwright'))")" >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright Chromium
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('requirements.txt') }}
+          key: ${{ runner.os }}-playwright-${{ steps.pw-ver.outputs.version }}-${{ hashFiles('requirements.txt') }}
 
       - name: Install Playwright Chromium
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ] || ! find ~/.cache/ms-playwright -type f \( -name "chrome-headless-shell" -o -name "chrome" \) 2>/dev/null | grep -q .; then
+            echo "Installing Playwright Chromium binary..."
             python -m playwright install chromium
           fi
           sudo python -m playwright install-deps chromium || python -m playwright install-deps chromium
+          python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(args=['--no-sandbox', '--disable-dev-shm-usage']); b.close(); p.stop(); print('Playwright Chromium smoke check OK')"
 
       - name: Download All Chapter Artifacts
         if: ${{ needs.render-chapter.result == 'success' }}
