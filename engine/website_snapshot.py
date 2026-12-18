@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from typing import Any
 from urllib.parse import urlparse
@@ -75,9 +76,12 @@ def capture_website_snapshot(
                 )
                 page = context.new_page()
                 try:
-                    page.goto(clean_url, wait_until="networkidle", timeout=min(10000, timeout_ms))
+                    goto_resp = page.goto(clean_url, wait_until="networkidle", timeout=min(10000, timeout_ms))
                 except Exception:
-                    page.goto(clean_url, wait_until="domcontentloaded", timeout=timeout_ms)
+                    goto_resp = page.goto(clean_url, wait_until="domcontentloaded", timeout=timeout_ms)
+                if goto_resp is not None and goto_resp.status >= 400:
+                    print(f"[WebsiteSnapshot] Failed for {clean_url} (status_code={goto_resp.status}); falling back to SVG.", flush=True)
+                    return None
 
                 # Smooth scroll down and back up to trigger lazy-loaded images
                 page.evaluate(
@@ -112,15 +116,36 @@ def capture_website_snapshot(
             finally:
                 browser.close()
 
-        if os.path.isfile(out_path) and os.path.getsize(out_path) > 0:
+        if os.path.isfile(out_path) and os.path.getsize(out_path) > 5120:
+            try:
+                from PIL import Image, ImageStat
+
+                with Image.open(out_path) as im:
+                    w_im, h_im = im.size
+                    if w_im < 200 or h_im < 200:
+                        print(f"[WebsiteSnapshot] Failed for {clean_url} (blank_image size={w_im}x{h_im}); falling back to SVG.", flush=True)
+                        return None
+                    stat = ImageStat.Stat(im.convert("RGB"))
+                    if max(stat.stddev) < 2.5:
+                        print(f"[WebsiteSnapshot] Failed for {clean_url} (blank_image uniform canvas); falling back to SVG.", flush=True)
+                        return None
+                raw_b = open(out_path, "rb").read()
+                data_uri = f"data:image/png;base64,{base64.b64encode(raw_b).decode('ascii')}"
+            except Exception as exc:
+                print(f"[WebsiteSnapshot] Failed for {clean_url} (invalid_src {exc}); falling back to SVG.", flush=True)
+                return None
+
             result = {
                 "image_path": out_path,
+                "image_data_uri": data_uri,
                 "page_title": title,
                 "domain": parsed.netloc,
                 "image_height": cap_h * 2,
             }
             _SNAPSHOT_CACHE[cache_key] = result
             return dict(result)
+        print(f"[WebsiteSnapshot] Failed for {clean_url} (blank_image bytes={os.path.getsize(out_path) if os.path.isfile(out_path) else 0}); falling back to SVG.", flush=True)
     except Exception as exc:
-        print(f"[WebsiteSnapshot] Failed for {clean_url} ({exc}); falling back to SVG.", flush=True)
+        reason = "timeout" if "timeout" in str(exc).lower() else str(exc)
+        print(f"[WebsiteSnapshot] Failed for {clean_url} ({reason}); falling back to SVG.", flush=True)
     return None

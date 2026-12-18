@@ -89,6 +89,20 @@ def resolve_character_dna(
 
     raw_outfit = str(base.get("outfit_style") or base.get("profession") or "banker_advisor").strip().lower()
     base["outfit_style"] = _OUTFIT_ALIASES.get(raw_outfit, raw_outfit if raw_outfit in VALID_OUTFIT_STYLES else "banker_advisor")
+
+    # Infer female presentation from feminine name/honorific cues if gender wasn't explicitly set
+    name_low = str(base.get("name") or "").strip().lower()
+    explicit_gender = ""
+    if isinstance(characters_cfg, dict):
+        for k_g in ("gender",):
+            if (characters_cfg.get(role) or {}).get(k_g):
+                explicit_gender = str(characters_cfg[role][k_g]).strip().lower()
+    if not explicit_gender and any(tok in name_low for tok in ("kavita", "ms.", "mrs.", "madam", "miss", "priya", "anita", "neha", "aarohi", "swara", "ritu", "sita")):
+        base["gender"] = "female"
+    if str(base.get("gender") or "").strip().lower() == "female":
+        base["beard"] = "none"
+        if str(base.get("hair_style") or "") in ("", "short_parted"):
+            base["hair_style"] = "shoulder_wave"
     return base
 
 

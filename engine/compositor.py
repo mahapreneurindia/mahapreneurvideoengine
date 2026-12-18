@@ -383,8 +383,10 @@ def _render_fallback_2d_scene_mp4(
             draw.rounded_rectangle([hx, hy, hx + hw, hy + 48], radius=24, fill=(15, 23, 42, 220), outline=(*accent, 230), width=2)
             draw.text((hx + 22, hy + 10), header_txt, fill=(255, 255, 255, 255), font=pill_font)
 
-            # Top-right scene counter badge (e.g. 01 / 06)
-            ctr_txt = f"{idx + 1:02d} / {max(1, int(total_scenes)):02d}"
+            # Top-right scene counter badge (e.g. 01 / 05)
+            safe_total_fb = max(1, int(total_scenes))
+            safe_idx_fb = max(0, min(safe_total_fb - 1, idx))
+            ctr_txt = f"{safe_idx_fb + 1:02d} / {safe_total_fb:02d}"
             cb = draw.textbbox((0, 0), ctr_txt, font=pill_font)
             cw = (cb[2] - cb[0]) + 36
             cx_r = width - int(width * 0.06) - cw
@@ -1336,6 +1338,7 @@ def render_2d_animation_video(
     total_duration = 0.0
     pw_tasks: list[dict[str, Any]] = []
 
+    seen_site_urls: set[str] = set()
     for idx, item in enumerate(timeline_items):
         shot = planned_shots[idx] if idx < len(planned_shots) else planned_shots[-1]
         dur = durations[idx]
@@ -1437,15 +1440,33 @@ def render_2d_animation_video(
                 or ""
             ).strip()
             site_snap = None
-            if site_url:
+            has_structured_visual = any(
+                bool(shot.get(k))
+                for k in ("tags", "checklist", "checklist_items", "steps", "timeline_steps", "highlight_stat", "comparison", "chart_bars")
+            )
+            if site_url and not (site_url in seen_site_urls and has_structured_visual):
                 site_snap = capture_website_snapshot(
                     site_url,
                     os.path.join(work_dir, f"site_snap_{idx:02d}.png"),
                     aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
                 )
+                if site_snap:
+                    seen_site_urls.add(site_url)
             sp_role = str(item.get("speaker_role") or sc_data.get("speaker") or "").strip().lower()
             char_id = str(item.get("character_id") or sc_data.get("character_id") or "").strip()
-            chars_on = isinstance(characters_cfg, dict) and bool(characters_cfg) and bool(characters_cfg.get("enabled", True))
+            is_news_or_monitor = bool(
+                theme_name == "breaking_news"
+                or site_url
+                or sc_data.get("monitor_id")
+                or item.get("monitor_id")
+                or str(sc_data.get("source_type") or item.get("source_type") or "").strip().lower() in ("web_monitor", "news", "regulatory")
+            )
+            chars_on = (
+                isinstance(characters_cfg, dict)
+                and bool(characters_cfg)
+                and bool(characters_cfg.get("enabled", True))
+                and (not is_news_or_monitor or bool(char_id) or bool(characters_cfg.get("allow_on_news")))
+            )
             char_dna = resolve_character_dna(characters_cfg, speaker_role=sp_role or "host", character_id=char_id) if chars_on else None
             char_pose = str(item.get("character_pose") or sc_data.get("character_pose") or "explaining").strip()
             char_framing = str(item.get("character_framing") or sc_data.get("character_framing") or "").strip()

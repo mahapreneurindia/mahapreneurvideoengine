@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
 import json
@@ -589,9 +590,32 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
     </div>"""
 
 
+def _image_to_data_uri(image_path: str, min_bytes: int = 5120) -> str:
+    """Encode a verified local image file as a data:image/...;base64 URI, or '' if missing/tiny."""
+    p = str(image_path or "").strip()
+    if not p or not os.path.isfile(p):
+        return ""
+    try:
+        size = os.path.getsize(p)
+        if size <= min_bytes:
+            print(f"[WebsiteSnapshot] Skipping tiny/blank image ({size} bytes): {p}", flush=True)
+            return ""
+        raw_b = Path(p).read_bytes()
+        ext = Path(p).suffix.lower()
+        mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext, "image/png")
+        return f"data:{mime};base64,{base64.b64encode(raw_b).decode('ascii')}"
+    except Exception as exc:
+        print(f"[WebsiteSnapshot] Failed encoding image ({exc}): {p}", flush=True)
+        return ""
+
+
 def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
     """Render macOS browser (16:9) or mobile phone frame (9:16) around captured screenshot."""
-    img_uri = Path(str(snapshot["image_path"])).resolve().as_uri()
+    img_uri = str(snapshot.get("image_data_uri") or "").strip()
+    if not img_uri.startswith("data:image/"):
+        img_uri = _image_to_data_uri(str(snapshot.get("image_path") or ""), min_bytes=5120)
+    if not img_uri:
+        return ""
     domain = html.escape(str(snapshot.get("domain") or "portal"))
     if is_portrait:
         return f"""
@@ -917,7 +941,9 @@ def build_scene_html(
     else:
         pill_mono = html.escape((header_txt or "U")[0].upper())
         pill_logo_html = f'<span class="pill-mono">{pill_mono}</span>'
-    step_counter_txt = f"{scene_index + 1:02d} / {max(1, total_scenes):02d}"
+    safe_total = max(1, int(total_scenes))
+    safe_idx = max(0, min(safe_total - 1, int(scene_index)))
+    step_counter_txt = f"{safe_idx + 1:02d} / {safe_total:02d}"
     ch_title_short = str(shot.get("chapter_title") or "").strip()[:26]
     if not is_portrait and ch_title_short:
         step_counter_txt = f"{ch_title_short} · {step_counter_txt}"
@@ -967,14 +993,15 @@ def build_scene_html(
         bullets.append(b_clean)
     bullets = bullets[:3]
 
-    if website_snapshot and os.path.isfile(str(website_snapshot.get("image_path") or "")):
-        base_visual_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait)
-    elif custom_image_path and os.path.isfile(str(custom_image_path)):
-        img_uri = Path(str(custom_image_path)).resolve().as_uri()
+    website_markup = _website_mockup_markup(website_snapshot, is_portrait=is_portrait) if isinstance(website_snapshot, dict) else ""
+    custom_img_uri = _image_to_data_uri(str(custom_image_path or ""), min_bytes=1024) if custom_image_path else ""
+    if website_markup:
+        base_visual_markup = website_markup
+    elif custom_img_uri:
         chip_html = f'<div class="broll-chip">{html.escape(stat_txt)}</div>' if stat_txt else ""
         base_visual_markup = (
             f'<div class="custom-img-wrap" data-kind="broll_kenburns">'
-            f'<img id="kenburns-img" src="{img_uri}" class="custom-img" alt="scene"/>'
+            f'<img id="kenburns-img" src="{custom_img_uri}" class="custom-img" alt="scene"/>'
             f'<div class="broll-vignette"></div>{chip_html}</div>'
         )
     else:
@@ -982,8 +1009,8 @@ def build_scene_html(
         base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot, lang_short=lang_short)
 
     active_framing = resolve_character_framing(character_framing, scene_index, total_scenes) if characters_enabled else "chart_cutaway"
-    # Retire tiny flat stick avatar as default centerpiece; only render when corner_pip or split_with_chart is explicitly requested
-    if characters_enabled and active_framing in ("corner_pip", "split_with_chart") and (character_framing or "").strip():
+    # Omit floating corner_pip when a website mockup is rendered; retire stick avatar unless explicitly requested
+    if characters_enabled and active_framing in ("corner_pip", "split_with_chart") and (character_framing or "").strip() and not (website_markup and active_framing == "corner_pip"):
         char_svg = render_character_svg(
             character_dna=character_dna,
             mouth_shape="rest",
