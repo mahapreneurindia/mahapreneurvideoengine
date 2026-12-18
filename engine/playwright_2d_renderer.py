@@ -70,6 +70,47 @@ def _font_face_css() -> str:
     return "\n".join(rules)
 
 
+def _truncate_words_safely(text: str, max_chars: int = 34, max_words: int = 5) -> str:
+    """Truncate text strictly on word boundaries so Devanagari matras/words are never clipped mid-word."""
+    words = [w for w in str(text or "").strip().split() if w]
+    if not words:
+        return ""
+    chosen: list[str] = []
+    cur_len = 0
+    for w in words[:max_words]:
+        add_len = len(w) + (1 if chosen else 0)
+        if chosen and cur_len + add_len > max_chars:
+            break
+        chosen.append(w)
+        cur_len += add_len
+    if not chosen:
+        return words[0]
+    res = " ".join(chosen)
+    if len(chosen) < len(words):
+        return f"{res}…"
+    return res
+
+
+def _wrap_svg_lines(text: str, max_chars_per_line: int = 14, max_lines: int = 2) -> list[str]:
+    """Wrap short step labels into 1-2 word-safe lines for SVG <tspan> rendering."""
+    words = [w for w in str(text or "").strip().split() if w]
+    if not words:
+        return []
+    lines: list[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        if len(cur) + 1 + len(w) <= max_chars_per_line:
+            cur = f"{cur} {w}"
+        else:
+            lines.append(cur)
+            cur = w
+            if len(lines) >= max_lines:
+                break
+    if len(lines) < max_lines and cur:
+        lines.append(cur)
+    return lines[:max_lines]
+
+
 def select_hero_svg_type(shot: dict[str, Any], scene_index: int = 0, total_scenes: int = 1) -> str:
     """Pick a topic-matched animated SVG scene type (never blank or generic silhouette)."""
     explicit = str(shot.get("visual_icon_type") or shot.get("scene_layout") or "").strip().lower()
@@ -304,28 +345,33 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or []
         steps = []
         for s in list(raw_steps):
-            words_s = [w for w in transliterate_marathi_text(str(s).strip()).split() if w]
-            if words_s:
-                steps.append(" ".join(words_s[:3])[:18])
+            lbl = _truncate_words_safely(transliterate_marathi_text(str(s).strip()), max_chars=26, max_words=4)
+            if lbl:
+                steps.append(lbl)
         steps = steps[:4]
         if len(steps) < 2:
             svg_type = "stat_pulse"
         else:
             n_s = len(steps)
-            xs = [56 + i * ((364 - 56) / max(1, n_s - 1)) for i in range(n_s)]
+            xs = [84 + i * ((436 - 84) / max(1, n_s - 1)) for i in range(n_s)]
             nodes_svg = []
             for si, (sx, st_lbl) in enumerate(zip(xs, steps)):
+                lines = _wrap_svg_lines(st_lbl, max_chars_per_line=14, max_lines=2)
+                tspans = "".join(
+                    f'<tspan x="0" dy="{0 if li == 0 else 18}">{html.escape(ln)}</tspan>'
+                    for li, ln in enumerate(lines)
+                )
                 nodes_svg.append(
-                    f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 122)">'
+                    f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 118)">'
                     f'<circle r="28" fill="#0F172A" stroke="{accent}" stroke-width="3.5" id="tl-circle-{si}"/>'
                     f'<text y="7" text-anchor="middle" fill="#FFFFFF" font-size="20" font-weight="800">{si + 1}</text>'
-                    f'<text y="56" text-anchor="middle" fill="#E2E8F0" font-size="15" font-weight="600">{html.escape(st_lbl)}</text>'
+                    f'<text y="52" text-anchor="middle" fill="#E2E8F0" font-size="14" font-weight="600">{tspans}</text>'
                     f'</g>'
                 )
             return f"""
-            <svg viewBox="0 0 420 260" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
-              <line x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="rgba(255,255,255,0.18)" stroke-width="6" stroke-linecap="round"/>
-              <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="122" x2="{xs[-1]:.1f}" y2="122" stroke="{accent}" stroke-width="6"
+            <svg viewBox="0 0 520 280" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
+              <line x1="{xs[0]:.1f}" y1="118" x2="{xs[-1]:.1f}" y2="118" stroke="rgba(255,255,255,0.18)" stroke-width="6" stroke-linecap="round"/>
+              <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="118" x2="{xs[-1]:.1f}" y2="118" stroke="{accent}" stroke-width="6"
                     stroke-dasharray="{xs[-1] - xs[0]:.1f}" stroke-dashoffset="{xs[-1] - xs[0]:.1f}" data-len="{xs[-1] - xs[0]:.1f}" stroke-linecap="round"/>
               {''.join(nodes_svg)}
             </svg>"""
@@ -487,9 +533,9 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         pills_txt: list[str] = []
         for item_t in list(raw_tags):
             for part in re.split(r"[,/|]+", str(item_t)):
-                w_p = " ".join(part.strip().split()[:3])
+                w_p = _truncate_words_safely(part.strip(), max_chars=34, max_words=5)
                 if w_p:
-                    pills_txt.append(w_p[:20])
+                    pills_txt.append(w_p)
         if not pills_txt:
             t_words = [w for w in str(shot_d.get("title") or shot_d.get("scene_title") or "").split() if w]
             pills_txt = [" ".join(t_words[i : i + 2]) for i in range(0, min(6, len(t_words)), 2)] or ["Key Topic"]
@@ -1189,9 +1235,10 @@ html, body {{
 .pill-grid-card {{ flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 26px 22px; }}
 .tag-pill {{
   display: inline-flex; align-items: center; gap: 10px;
-  padding: 12px 20px; border-radius: 16px;
+  max-width: 100%; padding: 12px 20px; border-radius: 16px;
   background: rgba(255,255,255,0.08); border: 1.5px solid var(--brand-accent);
-  color: #FFFFFF; font-size: 22px; font-weight: 800;
+  color: #FFFFFF; font-size: 21px; font-weight: 800; line-height: 1.28;
+  white-space: normal; text-align: left;
   box-shadow: 0 8px 20px rgba(0,0,0,0.28);
 }}
 .tag-dot {{ width: 10px; height: 10px; border-radius: 99px; background: var(--brand-accent); flex-shrink: 0; }}

@@ -159,11 +159,16 @@ def resolve_brand_kit(
     ).strip()
 
     raw_overrides = raw_kit.get("pronunciation_overrides") or raw_kit.get("pronunciationOverrides") or {}
-    pronunciation_overrides = (
-        {str(k).strip(): str(v).strip() for k, v in raw_overrides.items() if str(k).strip() and str(v).strip()}
-        if isinstance(raw_overrides, dict)
-        else {}
-    )
+    if isinstance(raw_overrides, list):
+        pronunciation_overrides: dict[str, str] | list[Any] = [r for r in raw_overrides if isinstance(r, dict)]
+    elif isinstance(raw_overrides, dict):
+        pronunciation_overrides = {
+            str(k).strip(): str(v).strip()
+            for k, v in raw_overrides.items()
+            if str(k).strip() and str(v).strip()
+        }
+    else:
+        pronunciation_overrides = {}
 
     resolved_brand_name = str(
         raw_kit.get("brand_name")

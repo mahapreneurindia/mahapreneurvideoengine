@@ -1880,6 +1880,7 @@ def _run_scene_cached_2d_pipeline(
     index_entries: list[dict] = []
     reused_count = 0
 
+    speaker_resolved_list: list[str] = []
     for i, ch in enumerate(chapters):
         narration = sanitize_tts_text(
             str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "")
@@ -1890,6 +1891,8 @@ def _run_scene_cached_2d_pipeline(
             speaker_voices=speaker_voices if isinstance(speaker_voices, dict) else None,
             fallback_speaker=tts_speaker,
         )
+        if scene_speaker:
+            speaker_resolved_list.append(scene_speaker)
         voice_key = scene_speaker or resolve_edge_voice(job_language, voice_gender, scene_speaker)
         a_hash = compute_audio_hash(
             narration=narration,
@@ -2005,6 +2008,7 @@ def _run_scene_cached_2d_pipeline(
     if include_outro:
         outro_wav = os.path.join(work_dir, "outro_cache.wav")
         outro_text = outro_narration or str((brand_kit or {}).get("outro_tagline") or "Follow for more!")
+        outro_speaker = tts_speaker or (speaker_resolved_list[0] if speaker_resolved_list else None)
         synthesize_marathi_tts(
             outro_text,
             outro_wav,
@@ -2012,14 +2016,14 @@ def _run_scene_cached_2d_pipeline(
             lang_code=job_language,
             label="outro",
             tts_model=tts_model,
-            speaker=tts_speaker,
+            speaker=outro_speaker,
             pronunciation_overrides=pronunciation_overrides,
             tts_provider=tts_provider,
             voice_gender=voice_gender,
             brand_name=str(brand_kit.get("brand_name") or "") if isinstance(brand_kit, dict) else "",
             brand_pronunciation=brand_pronunciation,
         )
-        o_dur = max(2.8, _probe_audio_duration(outro_wav) + 0.90)
+        o_dur = max(3.2, _probe_audio_duration(outro_wav) + 1.20)
         outro_html = build_outro_html(theme=theme, width=canvas_w, height=canvas_h, duration=o_dur, brand_kit=brand_kit, language=job_language)
         outro_mp4 = os.path.join(work_dir, "outro_cache.mp4")
         with Playwright2DSession(canvas_w, canvas_h) as sess:
@@ -2243,7 +2247,19 @@ def main() -> None:
         tts_provider = str(script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or "").strip().lower() or None
         voice_gender = str(script_data.get("voice_gender") or data.get("voice_gender") or payload.get("voice_gender") or "").strip().lower() or None
         tts_model = str(script_data.get("tts_model") or data.get("tts_model") or payload.get("tts_model") or "").strip() or None
-        tts_speaker = str(script_data.get("speaker") or data.get("speaker") or payload.get("speaker") or "").strip() or None
+        tts_speaker = str(
+            script_data.get("speaker")
+            or script_data.get("tts_speaker")
+            or script_data.get("voice_id")
+            or script_data.get("sarvam_speaker")
+            or data.get("speaker")
+            or data.get("tts_speaker")
+            or data.get("voice_id")
+            or payload.get("speaker")
+            or payload.get("tts_speaker")
+            or payload.get("voice_id")
+            or ""
+        ).strip() or None
         brand_pronunciation = str(
             script_data.get("brand_pronunciation") or data.get("brand_pronunciation") or payload.get("brand_pronunciation") or ""
         ).strip()
@@ -2318,7 +2334,17 @@ def main() -> None:
         script_data.get("tts_model") or data.get("tts_model") or payload.get("tts_model") or ""
     ).strip() or None
     tts_speaker = str(
-        script_data.get("speaker") or data.get("speaker") or payload.get("speaker") or ""
+        script_data.get("speaker")
+        or script_data.get("tts_speaker")
+        or script_data.get("voice_id")
+        or script_data.get("sarvam_speaker")
+        or data.get("speaker")
+        or data.get("tts_speaker")
+        or data.get("voice_id")
+        or payload.get("speaker")
+        or payload.get("tts_speaker")
+        or payload.get("voice_id")
+        or ""
     ).strip() or None
     speaker_voices = (
         script_data.get("speaker_voices")

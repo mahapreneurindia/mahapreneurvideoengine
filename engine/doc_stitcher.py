@@ -561,7 +561,22 @@ def stitch_scene_segments_with_post_audio(
         )
 
         # 3. Post-concat micro-SFX + ambient bed ducking + two-pass EBU R128 loudnorm
-        total_vid_dur = max(1.0, _probe_duration(stitched_vid))
+        raw_vid_dur = max(1.0, _probe_duration(stitched_vid))
+        raw_aud_dur = max(1.0, _probe_duration(concat_wav))
+        if raw_aud_dur > raw_vid_dur + 0.05:
+            pad_sec = round(raw_aud_dur - raw_vid_dur + 0.15, 3)
+            padded_vid = str(stitch_dir / "stitched_padded.mp4")
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-i", stitched_vid,
+                    "-vf", f"tpad=stop_mode=clone:stop_duration={pad_sec:.3f}",
+                    "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-an", padded_vid,
+                ],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            stitched_vid = padded_vid
+        total_vid_dur = max(raw_vid_dur, raw_aud_dur)
         mixed_wav = str(stitch_dir / "mixed_post.wav")
         mixed_wav = mix_2d_audio_with_micro_sfx(
             narration_wav=concat_wav,
