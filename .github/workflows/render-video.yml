@@ -241,6 +241,9 @@ jobs:
 
           if [ -n "$MANIFEST_VERSION" ]; then
             python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/video-job/payload.json
+            if [ -n "${GITHUB_ENV:-}" ] && [ -f "$GITHUB_ENV" ]; then
+              set -a; . "$GITHUB_ENV"; set +a
+            fi
           elif [ -n "$INPUT_PAYLOAD_JSON" ]; then
             printf '%s' "$INPUT_PAYLOAD_JSON" > /tmp/video-job/payload.json
           else
@@ -273,7 +276,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
-          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token || env.JOB_TOKEN }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || 'hybrid' }}
@@ -302,7 +305,7 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
-          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token || env.JOB_TOKEN }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           SUPABASE_BASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -530,6 +533,9 @@ jobs:
           mkdir -p /tmp/video-job
           if [ -n "$MANIFEST_VERSION" ]; then
             python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/video-job/payload.json
+            if [ -n "${GITHUB_ENV:-}" ] && [ -f "$GITHUB_ENV" ]; then
+              set -a; . "$GITHUB_ENV"; set +a
+            fi
           elif [ -n "$INPUT_PAYLOAD_JSON" ]; then
             printf '%s' "$INPUT_PAYLOAD_JSON" > /tmp/video-job/payload.json
           else
@@ -637,6 +643,9 @@ jobs:
           mkdir -p /tmp/video-job
           if [ -n "$MANIFEST_VERSION" ]; then
             python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/video-job/payload.json
+            if [ -n "${GITHUB_ENV:-}" ] && [ -f "$GITHUB_ENV" ]; then
+              set -a; . "$GITHUB_ENV"; set +a
+            fi
           elif [ -n "$INPUT_PAYLOAD_JSON" ]; then
             printf '%s' "$INPUT_PAYLOAD_JSON" > /tmp/video-job/payload.json
           else
@@ -717,7 +726,7 @@ jobs:
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           JOB_ID: ${{ github.event.client_payload.job_id || inputs.job_id }}
-          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
+          JOB_TOKEN: ${{ github.event.client_payload.job_token || env.JOB_TOKEN }}
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           CHAPTER_STATUS: ${{ needs.render-chapter.result }}
           STEP_STATUS: ${{ job.status }}
