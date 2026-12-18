@@ -100,11 +100,52 @@ def _render_cover_pillow_fallback(
 
     draw.rounded_rectangle(badge_box, radius=24, fill=(*accent, 255))
 
+    # Render crisp text inside the cover card so fallback covers are never blank
+    from engine.compositor import _load_2d_font, _resolve_2d_font_paths, _wrap_2d_text
+
+    bold_path, reg_path = _resolve_2d_font_paths()
+    is_reel_cover = variables.get("cover_mode") == "reel_cover"
+    pill_font = _load_2d_font(bold_path, 30 if is_reel_cover else 28)
+    title_font = _load_2d_font(bold_path, 66 if is_reel_cover else 58)
+    stat_font = _load_2d_font(bold_path, 36 if is_reel_cover else 32)
+    sub_font = _load_2d_font(reg_path, 28 if is_reel_cover else 26)
+
+    header_pill_txt = str(variables.get("header_pill") or "Key Insights").strip()[:28]
+    title_txt = str(variables.get("title") or "").strip()
+    stat_txt = str(variables.get("highlight_stat") or "").strip()[:28]
+    bk_dict = variables.get("brand_kit") if isinstance(variables.get("brand_kit"), dict) else {}
+    handle_txt = str(bk_dict.get("handle") or bk_dict.get("social_handle") or "").strip()
+
+    # Fit badge width around header_pill_txt
+    hb = draw.textbbox((0, 0), header_pill_txt, font=pill_font)
+    pill_w = max(220, min(w - 200, (hb[2] - hb[0]) + 56))
+    badge_box = [badge_box[0], badge_box[1], badge_box[0] + pill_w, badge_box[3]]
+    draw.rounded_rectangle(badge_box, radius=24, fill=(*accent, 255))
+    draw.text((badge_box[0] + 28, badge_box[1] + 18), header_pill_txt, fill=(11, 31, 58, 255), font=pill_font)
+
+    text_x = badge_box[0]
+    text_y = badge_box[3] + 44
+    max_text_w = (w - text_x * 2) if is_reel_cover else (w - 220)
+    for ln in _wrap_2d_text(title_txt, title_font, max_text_w, max_lines=3):
+        draw.text((text_x, text_y), ln, fill=(255, 255, 255, 255), font=title_font)
+        text_y += 80 if is_reel_cover else 70
+
+    if stat_txt:
+        text_y += 26
+        sb = draw.textbbox((0, 0), stat_txt, font=stat_font)
+        sw = min(max_text_w, (sb[2] - sb[0]) + 48)
+        draw.rounded_rectangle([text_x, text_y, text_x + sw, text_y + 62], radius=18, fill=(11, 31, 58, 235), outline=(*accent, 235), width=3)
+        draw.text((text_x + 24, text_y + 12), stat_txt, fill=(*accent, 255), font=stat_font)
+        text_y += 82
+
+    if handle_txt:
+        draw.text((text_x, text_y + 10), handle_txt, fill=(203, 213, 225, 240), font=sub_font)
+
     lesson_badge = str(variables.get("lesson_badge") or "").strip()
     if lesson_badge:
         lb_box = [w - 280, h - 96, w - 64, h - 44]
         draw.rounded_rectangle(lb_box, radius=16, fill=(11, 31, 58, 235), outline=(*accent, 230), width=3)
-        draw.text((lb_box[0] + 22, lb_box[1] + 14), lesson_badge, fill=(255, 255, 255, 255))
+        draw.text((lb_box[0] + 22, lb_box[1] + 14), lesson_badge, fill=(255, 255, 255, 255), font=sub_font)
 
     # Composite tenant logo if available
     logo_path = (variables.get("brand_kit") or {}).get("logo_path") or ""

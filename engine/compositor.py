@@ -63,12 +63,22 @@ def _draw_2d_backdrop_layer(
     shot: dict[str, Any],
     theme: dict[str, Any],
 ) -> None:
-    """Draw stylized 2D vector shapes behind the Skia/HarfBuzz text layer."""
+    """Draw structured, labeled 2D vector graphics behind/above the text card (never blank shapes or generic silhouettes)."""
     w, h = img.size
     draw = ImageDraw.Draw(img, "RGBA")
     accent = tuple(theme.get("accent", (245, 158, 11))[:3])
     card_bg = tuple(theme.get("card_bg", (15, 39, 72))[:3])
+    bg_top = tuple(theme.get("bg_top", (11, 31, 58))[:3])
     shot_type = str(shot.get("shot_type") or "2d_character_presenter")
+    visual_type = str(shot.get("visual_type") or "").strip().lower()
+    is_portrait = h > w
+
+    bold_path, reg_path = _resolve_2d_font_paths()
+    step_num_font = _load_2d_font(bold_path, 26 if is_portrait else 24)
+    step_txt_font = _load_2d_font(bold_path, 28 if is_portrait else 24)
+    pill_txt_font = _load_2d_font(bold_path, 26 if is_portrait else 22)
+    stat_big_font = _load_2d_font(bold_path, 62 if is_portrait else 54)
+    stat_sub_font = _load_2d_font(reg_path, 24 if is_portrait else 22)
 
     # Subtle dot/grid texture
     step = max(48, w // 18)
@@ -76,71 +86,136 @@ def _draw_2d_backdrop_layer(
         for gy in range(step, h, step):
             draw.ellipse([gx - 2, gy - 2, gx + 2, gy + 2], fill=(*accent, 28))
 
-    # Decorative geometric shapes per 2D shot type
-    if shot_type == "2d_whiteboard_sketch":
-        pad_x = int(w * 0.06)
-        pad_y = int(h * 0.14)
-        draw.rounded_rectangle(
-            [pad_x, pad_y, w - pad_x, h - pad_y],
-            radius=28,
-            fill=(255, 253, 247, 235),
-            outline=(*accent, 220),
-            width=5,
-        )
-    elif shot_type == "2d_parallax_story":
-        horizon_y = int(h * 0.68)
-        draw.pieslice(
-            [int(w * 0.65), int(h * 0.12), int(w * 0.85), int(h * 0.12) + int(w * 0.2)],
-            0,
-            360,
-            fill=(*accent, 55),
-        )
-        draw.polygon(
-            [(0, h), (0, horizon_y), (int(w * 0.35), int(h * 0.56)), (int(w * 0.72), horizon_y + 20), (w, int(h * 0.60)), (w, h)],
-            fill=(*card_bg, 210),
-        )
-        draw.polygon(
-            [(0, h), (0, int(h * 0.78)), (int(w * 0.45), int(h * 0.70)), (w, int(h * 0.80)), (w, h)],
-            fill=(*accent, 45),
-        )
-    elif shot_type == "2d_data_chart":
-        cx = int(w * 0.5)
-        cy = int(h * 0.44)
-        r = int(min(w, h) * 0.22)
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*card_bg, 225), outline=(*accent, 230), width=18)
-        inner_r = int(r * 0.56)
-        draw.ellipse([cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r], fill=(*tuple(theme.get("bg_top", (11, 31, 58))[:3]), 245))
-    elif shot_type == "2d_process_flowchart":
-        steps = shot.get("steps") or ["पायरी १", "पायरी २", "पायरी ३"]
-        n = min(4, max(2, len(steps)))
-        box_w = int(w * 0.76)
-        box_x = (w - box_w) // 2
-        start_y = int(h * 0.22)
-        gap = int(h * 0.14)
-        for i in range(n):
-            by = start_y + i * gap
+    checklist_items = [
+        str(s).strip()
+        for s in (shot.get("checklist") or shot.get("checklist_items") or [])
+        if str(s).strip()
+    ]
+    step_items = [
+        str(s).strip()
+        for s in (shot.get("steps") or shot.get("timeline_steps") or [])
+        if str(s).strip()
+    ]
+    tag_items = [
+        str(s).strip()
+        for s in (shot.get("tags") or [])
+        if str(s).strip()
+    ]
+    bullet_items = [
+        str(s).strip()
+        for s in (shot.get("bullets") or shot.get("points") or [])
+        if str(s).strip()
+    ]
+    title_fallback = str(shot.get("title") or shot.get("scene_title") or shot.get("headline") or "").strip()
+    stat_val = str(shot.get("hero_stat") or shot.get("highlight_stat") or shot.get("stat") or "").strip()
+
+    # 1. Checklist / Flowchart / Timeline -> numbered rounded bars with REAL text inside
+    if visual_type in ("doc_checklist", "documents_checklist", "timeline_bar", "timeline_steps") or shot_type == "2d_process_flowchart":
+        labels = checklist_items or step_items or bullet_items or ([title_fallback] if title_fallback else ["Compliance Step"])
+        labels = labels[:3]
+        box_w = int(w * 0.84) if is_portrait else int(w * 0.30)
+        box_x = (w - box_w) // 2 if is_portrait else int(w * 0.05)
+        start_y = int(h * 0.14) if is_portrait else int(h * 0.18)
+        row_h = 104 if is_portrait else 112
+        row_gap = 24
+        for i, lbl in enumerate(labels):
+            by = start_y + i * (row_h + row_gap)
             draw.rounded_rectangle(
-                [box_x, by, box_x + box_w, by + int(gap * 0.72)],
-                radius=20,
-                fill=(*card_bg, 215),
-                outline=(*accent, 190),
+                [box_x, by, box_x + box_w, by + row_h],
+                radius=22,
+                fill=(*card_bg, 232),
+                outline=(*accent, 220),
                 width=3,
             )
-            draw.ellipse(
-                [box_x + 18, by + 18, box_x + 58, by + 58],
-                fill=(*accent, 255),
+            bx = box_x + 22
+            bcy = by + row_h // 2
+            draw.ellipse([bx, bcy - 22, bx + 44, bcy + 22], fill=(*accent, 255))
+            num_lbl = f"{i + 1}"
+            nb = draw.textbbox((0, 0), num_lbl, font=step_num_font)
+            nw, nh = nb[2] - nb[0], nb[3] - nb[1]
+            draw.text((bx + 22 - nw // 2, bcy - nh // 2 - nb[1]), num_lbl, fill=(11, 31, 58, 255), font=step_num_font)
+            txt_x = bx + 62
+            txt_max_w = box_w - 92
+            wrapped = _wrap_2d_text(lbl, step_txt_font, txt_max_w, max_lines=2)
+            line_h = 34 if is_portrait else 30
+            start_ty = bcy - (len(wrapped) * line_h) // 2
+            for li, ln in enumerate(wrapped):
+                draw.text((txt_x, start_ty + li * line_h), ln, fill=(255, 255, 255, 255), font=step_txt_font)
+        return
+
+    # 2. Pill grid / Parallax -> labeled key-point pills (never a blank circle)
+    if visual_type == "pill_grid" or shot_type == "2d_parallax_story":
+        pills = tag_items or step_items or bullet_items or ([title_fallback] if title_fallback else ["Key Insight"])
+        pills = pills[:3]
+        box_w = int(w * 0.84) if is_portrait else int(w * 0.30)
+        box_x = (w - box_w) // 2 if is_portrait else int(w * 0.05)
+        start_y = int(h * 0.14) if is_portrait else int(h * 0.18)
+        row_h = 92 if is_portrait else 96
+        row_gap = 20
+        for i, pt in enumerate(pills):
+            by = start_y + i * (row_h + row_gap)
+            draw.rounded_rectangle(
+                [box_x, by, box_x + box_w, by + row_h],
+                radius=24,
+                fill=(*card_bg, 225),
+                outline=(*accent, 210),
+                width=3,
             )
-    else:
-        # 2d_character_presenter / stat_counter_roll / cta_endcard
-        cx = int(w * 0.22) if w > h else int(w * 0.50)
-        cy = int(h * 0.56) if w > h else int(h * 0.34)
+            draw.ellipse([box_x + 24, by + row_h // 2 - 9, box_x + 42, by + row_h // 2 + 9], fill=(*accent, 255))
+            wrapped = _wrap_2d_text(pt, pill_txt_font, box_w - 86, max_lines=2)
+            line_h = 32 if is_portrait else 28
+            start_ty = by + row_h // 2 - (len(wrapped) * line_h) // 2
+            for li, ln in enumerate(wrapped):
+                draw.text((box_x + 60, start_ty + li * line_h), ln, fill=(248, 250, 252, 255), font=pill_txt_font)
+        return
+
+    # 3. Stat spotlight / Data chart -> labeled ring with stat text inside
+    if visual_type == "stat_spotlight" or shot_type == "2d_data_chart":
+        cx = int(w * 0.50) if is_portrait else int(w * 0.20)
+        cy = int(h * 0.30) if is_portrait else int(h * 0.48)
         r = int(min(w, h) * 0.16)
-        draw.ellipse([cx - r - 18, cy - r - 18, cx + r + 18, cy + r + 18], fill=(*accent, 35))
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*card_bg, 225), outline=(*accent, 210), width=4)
-        # Stylized character head + shoulders silhouette
-        hr = int(r * 0.34)
-        draw.ellipse([cx - hr, cy - int(r * 0.48), cx + hr, cy - int(r * 0.48) + hr * 2], fill=(*accent, 235))
-        draw.pieslice([cx - int(r * 0.62), cy + int(r * 0.05), cx + int(r * 0.62), cy + int(r * 1.1)], 180, 360, fill=(*accent, 200))
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*card_bg, 235), outline=(*accent, 240), width=16)
+        inner_r = int(r * 0.76)
+        draw.ellipse([cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r], fill=(*bg_top, 245))
+        ring_txt = (stat_val or f"#{int(shot.get('scene_index', shot.get('index', 0))) + 1:02d}")[:8]
+        rb = draw.textbbox((0, 0), ring_txt, font=stat_big_font)
+        rw, rh = rb[2] - rb[0], rb[3] - rb[1]
+        draw.text((cx - rw // 2, cy - rh // 2 - rb[1]), ring_txt, fill=(255, 255, 255, 255), font=stat_big_font)
+        sub_lbl = str(shot.get("hero_label") or shot.get("kicker") or title_fallback)[:36]
+        if sub_lbl:
+            sb = draw.textbbox((0, 0), sub_lbl, font=stat_sub_font)
+            sw = sb[2] - sb[0]
+            draw.text((cx - sw // 2, cy + r + 20), sub_lbl, fill=(226, 232, 240, 245), font=stat_sub_font)
+        return
+
+    # 4. Default: clean compliance shield + checkmark emblem (NEVER a generic person-avatar silhouette)
+    cx = int(w * 0.50) if is_portrait else int(w * 0.20)
+    cy = int(h * 0.29) if is_portrait else int(h * 0.48)
+    r = int(min(w, h) * 0.15)
+    draw.ellipse([cx - r - 18, cy - r - 18, cx + r + 18, cy + r + 18], fill=(*accent, 34))
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*card_bg, 235), outline=(*accent, 225), width=4)
+    sh_w = int(r * 0.56)
+    sh_h = int(r * 0.66)
+    shield_pts = [
+        (cx, cy - sh_h),
+        (cx + sh_w, cy - int(sh_h * 0.55)),
+        (cx + sh_w, cy + int(sh_h * 0.15)),
+        (cx, cy + sh_h),
+        (cx - sh_w, cy + int(sh_h * 0.15)),
+        (cx - sh_w, cy - int(sh_h * 0.55)),
+    ]
+    draw.polygon(shield_pts, fill=(*accent, 48), outline=(*accent, 255))
+    draw.line(
+        [(cx - int(sh_w * 0.42), cy + int(sh_h * 0.02)), (cx - int(sh_w * 0.08), cy + int(sh_h * 0.34)), (cx + int(sh_w * 0.46), cy - int(sh_h * 0.26))],
+        fill=(255, 255, 255, 255),
+        width=8,
+    )
+    kicker_lbl = str(shot.get("kicker") or ("KEY UPDATE" if visual_type == "hook_alert" else "OFFICIAL BRIEF")).strip().upper()[:24]
+    kb = draw.textbbox((0, 0), kicker_lbl, font=stat_sub_font)
+    kw = (kb[2] - kb[0]) + 40
+    ky = cy + r + 24
+    draw.rounded_rectangle([cx - kw // 2, ky, cx + kw // 2, ky + 44], radius=22, fill=(*card_bg, 235), outline=(*accent, 210), width=2)
+    draw.text((cx - (kb[2] - kb[0]) // 2, ky + 9), kicker_lbl, fill=(*accent, 255), font=stat_sub_font)
 
 
 def _resolve_2d_font_paths() -> tuple[str | None, str | None]:
@@ -218,6 +293,7 @@ def _render_fallback_2d_scene_mp4(
     caption_phrases: list[dict[str, Any]] | None = None,
     brand_kit: dict[str, Any] | None = None,
     sample_png_out: str | None = None,
+    total_scenes: int = 1,
 ) -> str:
     """Render animated 2D scene MP4 with Devanagari cards, stat badges, subtitles, and motion."""
     idx = int(shot.get("scene_index", shot.get("index", 0)))
@@ -256,11 +332,19 @@ def _render_fallback_2d_scene_mp4(
         except Exception as exc:
             print(f"Skia composite warning on 2D scene {idx}: {exc}")
 
-    # Card region layout
+    # Dynamically size card region to eliminate dead whitespace
     if is_portrait:
-        card_x, card_y, card_w, card_h = int(width * 0.07), int(height * 0.50), int(width * 0.86), int(height * 0.28)
+        card_x, card_y, card_w = int(width * 0.07), int(height * 0.49), int(width * 0.86)
+        inner_w_est = card_w - 64
+        est_h = 56
+        if stat_txt:
+            est_h += 56
+        est_h += len(_wrap_2d_text(title_txt, title_font, inner_w_est, max_lines=2)) * 54 + 18
+        for b_txt in bullets:
+            est_h += len(_wrap_2d_text(f"• {b_txt}", body_font, inner_w_est, max_lines=2)) * 40 + 8
+        card_h = max(240, min(int(height * 0.30), est_h + 24))
     else:
-        card_x, card_y, card_w, card_h = int(width * 0.38), int(height * 0.16), int(width * 0.56), int(height * 0.62)
+        card_x, card_y, card_w, card_h = int(width * 0.38), int(height * 0.16), int(width * 0.56), int(height * 0.58)
 
     fps = 30
     total_frames = max(45, int(round(max(1.5, duration) * fps)))
@@ -298,6 +382,14 @@ def _render_fallback_2d_scene_mp4(
             hw = (hb[2] - hb[0]) + 44
             draw.rounded_rectangle([hx, hy, hx + hw, hy + 48], radius=24, fill=(15, 23, 42, 220), outline=(*accent, 230), width=2)
             draw.text((hx + 22, hy + 10), header_txt, fill=(255, 255, 255, 255), font=pill_font)
+
+            # Top-right scene counter badge (e.g. 01 / 06)
+            ctr_txt = f"{idx + 1:02d} / {max(1, int(total_scenes)):02d}"
+            cb = draw.textbbox((0, 0), ctr_txt, font=pill_font)
+            cw = (cb[2] - cb[0]) + 36
+            cx_r = width - int(width * 0.06) - cw
+            draw.rounded_rectangle([cx_r, hy, cx_r + cw, hy + 48], radius=24, fill=(15, 23, 42, 225), outline=(255, 255, 255, 110), width=2)
+            draw.text((cx_r + 18, hy + 10), ctr_txt, fill=(255, 255, 255, 255), font=pill_font)
 
             # Main info card
             cy = card_y + y_slide
@@ -379,6 +471,111 @@ def _render_fallback_2d_scene_mp4(
             err_fh.close()
         except Exception:
             pass
+    return out_mp4
+
+
+def _render_fallback_outro_mp4(
+    theme: dict[str, Any],
+    duration: float,
+    width: int,
+    height: int,
+    out_mp4: str,
+    brand_kit: dict[str, Any] | None = None,
+    language: str = "en-IN",
+    sample_png_out: str | None = None,
+) -> str:
+    """Render a crisp Pillow Branded Outro Card MP4 whenever Playwright outro fails."""
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    lang_short = (language or "en").split("-")[0].strip().lower() or "en"
+    bg_top = tuple(theme.get("bg_top", (11, 31, 58))[:3])
+    bg_bottom = tuple(theme.get("bg_bottom", (7, 20, 40))[:3])
+    accent = tuple(theme.get("accent", (245, 158, 11))[:3])
+    card_bg = tuple(theme.get("card_bg", (15, 39, 72))[:3])
+
+    bold_path, reg_path = _resolve_2d_font_paths()
+    brand_font = _load_2d_font(bold_path, 54 if height > width else 58)
+    handle_font = _load_2d_font(bold_path, 30)
+    cta_font = _load_2d_font(reg_path, 34 if height > width else 32)
+    mono_font = _load_2d_font(bold_path, 60)
+
+    brand_name = str(bk.get("brand_name") or theme.get("header_pill") or "Updates").strip()
+    handle = str(bk.get("handle") or bk.get("social_handle") or "").strip()
+    default_cta = (
+        f"Follow {brand_name} for daily updates."
+        if lang_short == "en"
+        else (f"दैनिक अपडेट्स के लिए {brand_name} को फॉलो करें।" if lang_short == "hi" else f"दररोजच्या अपडेट्ससाठी {brand_name} ला फॉलो करा.")
+    )
+    tagline = str(bk.get("outro_tagline") or bk.get("outro_cta") or bk.get("cta_text") or default_cta).strip()
+
+    frame = _draw_theme_gradient(width, height, bg_top, bg_bottom)
+    draw = ImageDraw.Draw(frame, "RGBA")
+    cw = int(width * 0.84)
+    ch = int(height * 0.42) if height > width else int(height * 0.62)
+    cx = (width - cw) // 2
+    cy = (height - ch) // 2
+    draw.rounded_rectangle([cx, cy, cx + cw, cy + ch], radius=32, fill=(*card_bg, 235), outline=(*accent, 235), width=4)
+
+    cur_y = cy + 48
+    logo_path = str(bk.get("logo_path") or "").strip()
+    logo_drawn = False
+    if logo_path and os.path.isfile(logo_path):
+        try:
+            logo_im = Image.open(logo_path).convert("RGBA")
+            logo_im.thumbnail((200, 110), Image.Resampling.LANCZOS)
+            lx = (width - logo_im.width) // 2
+            draw.rounded_rectangle([lx - 14, cur_y - 10, lx + logo_im.width + 14, cur_y + logo_im.height + 10], radius=16, fill=(255, 255, 255, 240))
+            frame.alpha_composite(logo_im, (lx, cur_y))
+            cur_y += logo_im.height + 34
+            logo_drawn = True
+        except Exception:
+            logo_drawn = False
+    if not logo_drawn:
+        mono = (brand_name or "U")[0].upper()
+        mr = 54
+        draw.rounded_rectangle([width // 2 - mr, cur_y, width // 2 + mr, cur_y + mr * 2], radius=28, fill=(*accent, 255))
+        mb = draw.textbbox((0, 0), mono, font=mono_font)
+        draw.text((width // 2 - (mb[2] - mb[0]) // 2, cur_y + mr - (mb[3] - mb[1]) // 2 - mb[1]), mono, fill=(11, 31, 58, 255), font=mono_font)
+        cur_y += mr * 2 + 28
+
+    bb = draw.textbbox((0, 0), brand_name, font=brand_font)
+    draw.text(((width - (bb[2] - bb[0])) // 2, cur_y), brand_name, fill=(255, 255, 255, 255), font=brand_font)
+    cur_y += (bb[3] - bb[1]) + 28
+
+    if handle:
+        hb = draw.textbbox((0, 0), handle, font=handle_font)
+        hw = (hb[2] - hb[0]) + 48
+        draw.rounded_rectangle([(width - hw) // 2, cur_y, (width + hw) // 2, cur_y + 52], radius=26, fill=(*accent, 255))
+        draw.text(((width - (hb[2] - hb[0])) // 2, cur_y + 10), handle, fill=(11, 31, 58, 255), font=handle_font)
+        cur_y += 74
+
+    for ln in _wrap_2d_text(tagline, cta_font, cw - 80, max_lines=3):
+        lb = draw.textbbox((0, 0), ln, font=cta_font)
+        draw.text(((width - (lb[2] - lb[0])) // 2, cur_y), ln, fill=(226, 232, 240, 255), font=cta_font)
+        cur_y += 44
+
+    draw.rectangle([0, height - 10, width, height], fill=(*accent, 255))
+
+    still_png = f"{out_mp4}.outro.png"
+    frame.convert("RGB").save(still_png, "PNG")
+    if sample_png_out:
+        frame.convert("RGB").save(sample_png_out, "PNG")
+
+    dur = max(2.2, float(duration))
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loop", "1", "-i", still_png,
+            "-t", f"{dur:.3f}", "-r", "30",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", out_mp4,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        os.remove(still_png)
+    except OSError:
+        pass
     return out_mp4
 
 
@@ -1209,12 +1406,22 @@ def render_2d_animation_video(
         if render_style == "2d_animation":
             sc_data = item.get("scene_data") if isinstance(item.get("scene_data"), dict) else {}
             for extra_k in (
+                "visual_type",
                 "visual_icon_type",
                 "scene_layout",
                 "comparison",
                 "chart_value",
                 "chart_bars",
                 "timeline_steps",
+                "steps",
+                "checklist",
+                "checklist_items",
+                "tags",
+                "kicker",
+                "hero_stat",
+                "hero_label",
+                "citations",
+                "citation_label",
             ):
                 if item.get(extra_k) is not None:
                     shot[extra_k] = item[extra_k]
@@ -1374,7 +1581,17 @@ def render_2d_animation_video(
                             report_progress("rendering", pct, {"scenes_total": len(pw_tasks)}, job_id=job_id)
                         except Exception as exc:
                             print(f"[2D-Playwright] Task {t_item['idx']} failed ({exc}); using Pillow fallback.", flush=True)
-                            if not t_item.get("is_outro"):
+                            if t_item.get("is_outro"):
+                                outro_res = _render_fallback_outro_mp4(
+                                    theme=theme,
+                                    duration=t_item["dur"],
+                                    width=canvas_w,
+                                    height=canvas_h,
+                                    out_mp4=t_item["out_mp4"],
+                                    brand_kit=brand_kit,
+                                    language=language or "en-IN",
+                                )
+                            else:
                                 w_fb += 1
                                 scene_mp4s[t_item["idx"]] = _render_fallback_2d_scene_mp4(
                                     shot=t_item["shot"],
@@ -1387,11 +1604,22 @@ def render_2d_animation_video(
                                     skia_img_path=t_item.get("skia_img"),
                                     caption_phrases=t_item.get("caption_phrases"),
                                     brand_kit=brand_kit,
+                                    total_scenes=len(timeline_items),
                                 )
             except Exception as exc:
                 print(f"[2D-Playwright] Worker session failed ({exc}); using Pillow fallback.", flush=True)
                 for t_item in worker_tasks:
-                    if not t_item.get("is_outro") and not scene_mp4s[t_item["idx"]]:
+                    if t_item.get("is_outro") and not outro_res:
+                        outro_res = _render_fallback_outro_mp4(
+                            theme=theme,
+                            duration=t_item["dur"],
+                            width=canvas_w,
+                            height=canvas_h,
+                            out_mp4=t_item["out_mp4"],
+                            brand_kit=brand_kit,
+                            language=language or "en-IN",
+                        )
+                    elif not t_item.get("is_outro") and not scene_mp4s[t_item["idx"]]:
                         w_fb += 1
                         scene_mp4s[t_item["idx"]] = _render_fallback_2d_scene_mp4(
                             shot=t_item["shot"],
@@ -1404,6 +1632,7 @@ def render_2d_animation_video(
                             skia_img_path=t_item.get("skia_img"),
                             caption_phrases=t_item.get("caption_phrases"),
                             brand_kit=brand_kit,
+                            total_scenes=len(timeline_items),
                         )
             return w_pw, w_fb, outro_res
 

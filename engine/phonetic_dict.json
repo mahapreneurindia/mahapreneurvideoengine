@@ -6,6 +6,14 @@
       "/": " किंवा "
     },
     "acronyms": {
+      "NABL": "एन ए बी एल",
+      "APEDA": "अपेडा",
+      "CAB": "सी ए बी",
+      "ISO": "आय एस ओ",
+      "BIS": "बी आय एस",
+      "ILAC": "आय एल ए सी",
+      "MRA": "एम आर ए",
+      "FOSTAC": "फॉस्टॅक",
       "CMEGP": "सीएमईजीपी",
       "PMEGP": "पीएमईजीपी",
       "MSME": "एमएसएमई",
@@ -46,16 +54,24 @@
       "/": " या "
     },
     "acronyms": {
+      "NABL": "एन ए बी एल",
+      "APEDA": "अपेडा",
+      "CAB": "सी ए बी",
+      "ISO": "आई एस ओ",
+      "BIS": "बी आई एस",
+      "ILAC": "आई एल ए सी",
+      "MRA": "एम आर ए",
+      "FOSTAC": "फॉस्टैक",
       "CMEGP": "सीएमईजीपी",
       "PMEGP": "पीएमईजीपी",
       "MSME": "एमएसएमई",
       "DPR": "डीपीआर",
       "GST": "जीएसटी",
-      "ROI": "आरओआय",
+      "ROI": "आरओआई",
       "FPC": "एफपीसी",
       "FPO": "एफपीओ",
       "NABARD": "नाबार्ड",
-      "FSSAI": "एफएसएसएआय",
+      "FSSAI": "एफएसएसएआई",
       "Udyam": "उद्यम",
       "TDR": "टीडीआर",
       "CIBIL": "सिबिल",
@@ -72,7 +88,29 @@
     "symbols": {
       "₹": "Rupees "
     },
-    "acronyms": {},
+    "acronyms": {
+      "NABL": "N A B L",
+      "FSSAI": "F S S A I",
+      "APEDA": "A P E D A",
+      "CAB": "C A B",
+      "ISO": "I S O",
+      "BIS": "B I S",
+      "ILAC": "I L A C",
+      "MRA": "M R A",
+      "NABARD": "N A B A R D",
+      "FOSTAC": "F O S T A C",
+      "FPO": "F P O",
+      "FPC": "F P C",
+      "DPR": "D P R",
+      "MSME": "M S M E",
+      "CMEGP": "C M E G P",
+      "PMEGP": "P M E G P",
+      "GST": "G S T",
+      "ROI": "R O I",
+      "KYC": "K Y C",
+      "EMI": "E M I",
+      "TDR": "T D R"
+    },
     "vocab": {}
   }
 }

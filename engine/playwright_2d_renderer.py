@@ -399,7 +399,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         </svg>"""
 
     if svg_type == "documents_checklist":
-        raw_chk = shot_d.get("checklist_items") or shot_d.get("bullets") or []
+        raw_chk = shot_d.get("checklist") or shot_d.get("checklist_items") or shot_d.get("bullets") or []
         chk_items = [html.escape(transliterate_marathi_text(str(c).strip())[:24]) for c in list(raw_chk) if str(c).strip()][:3]
         if chk_items:
             cards_svg = []

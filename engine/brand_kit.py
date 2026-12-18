@@ -98,15 +98,28 @@ def resolve_brand_kit(
 ) -> dict[str, Any]:
     """Resolve and normalize multi-tenant brand_kit over theme defaults."""
     raw_kit: dict[str, Any] = {}
-    if isinstance(payload, dict):
+    p_dict = payload if isinstance(payload, dict) else {}
+    cp_dict = p_dict.get("client_payload") if isinstance(p_dict.get("client_payload"), dict) else {}
+    cp_manifest = cp_dict.get("manifest") if isinstance(cp_dict.get("manifest"), dict) else {}
+    cp_sd = cp_dict.get("script_data") if isinstance(cp_dict.get("script_data"), dict) else {}
+    sd_dict = p_dict.get("script_data") if isinstance(p_dict.get("script_data"), dict) else cp_sd
+    d_dict = p_dict.get("data") if isinstance(p_dict.get("data"), dict) else {}
+    if p_dict:
         for src in (
-            payload.get("brand_kit"),
-            payload.get("brandKit"),
-            (payload.get("script_data") or {}).get("brand_kit") if isinstance(payload.get("script_data"), dict) else None,
-            (payload.get("script_data") or {}).get("brandKit") if isinstance(payload.get("script_data"), dict) else None,
-            (payload.get("script") or {}).get("brand_kit") if isinstance(payload.get("script"), dict) else None,
-            (payload.get("data") or {}).get("brand_kit") if isinstance(payload.get("data"), dict) else None,
-            payload.get("branding"),
+            p_dict.get("brand_kit"),
+            p_dict.get("brandKit"),
+            cp_dict.get("brand_kit"),
+            cp_dict.get("brandKit"),
+            cp_manifest.get("brand_kit"),
+            cp_manifest.get("brandKit"),
+            sd_dict.get("brand_kit") if isinstance(sd_dict, dict) else None,
+            sd_dict.get("brandKit") if isinstance(sd_dict, dict) else None,
+            cp_sd.get("brand_kit") if isinstance(cp_sd, dict) else None,
+            cp_sd.get("brandKit") if isinstance(cp_sd, dict) else None,
+            (p_dict.get("script") or {}).get("brand_kit") if isinstance(p_dict.get("script"), dict) else None,
+            d_dict.get("brand_kit") if isinstance(d_dict, dict) else None,
+            p_dict.get("branding"),
+            cp_dict.get("branding"),
         ):
             if isinstance(src, dict) and src:
                 raw_kit = src
@@ -115,9 +128,6 @@ def resolve_brand_kit(
     theme_primary = _rgb_to_hex(resolved_theme.get("bg_top"), "#0F172A")
     theme_accent = _rgb_to_hex(resolved_theme.get("accent"), "#F59E0B")
 
-    p_dict = payload if isinstance(payload, dict) else {}
-    sd_dict = p_dict.get("script_data") if isinstance(p_dict.get("script_data"), dict) else {}
-    d_dict = p_dict.get("data") if isinstance(p_dict.get("data"), dict) else {}
     logo_url = str(
         raw_kit.get("logo_url")
         or raw_kit.get("logoUrl")
@@ -125,6 +135,10 @@ def resolve_brand_kit(
         or raw_kit.get("brandLogoUrl")
         or sd_dict.get("brand_logo_url")
         or sd_dict.get("brandLogoUrl")
+        or cp_sd.get("brand_logo_url")
+        or cp_sd.get("brandLogoUrl")
+        or cp_dict.get("brand_logo_url")
+        or cp_dict.get("brandLogoUrl")
         or d_dict.get("brand_logo_url")
         or p_dict.get("brand_logo_url")
         or ""
@@ -178,6 +192,17 @@ def resolve_brand_kit(
         or sd_dict.get("brandName")
         or sd_dict.get("tenant_name")
         or sd_dict.get("channel_name")
+        or cp_sd.get("brand_name")
+        or cp_sd.get("brandName")
+        or cp_sd.get("tenant_name")
+        or cp_sd.get("channel_name")
+        or cp_dict.get("brand_name")
+        or cp_dict.get("brandName")
+        or cp_dict.get("tenant_name")
+        or cp_dict.get("channel_name")
+        or cp_manifest.get("brand_name")
+        or cp_manifest.get("tenant_name")
+        or cp_manifest.get("channel_name")
         or d_dict.get("brand_name")
         or d_dict.get("brandName")
         or d_dict.get("tenant_name")
