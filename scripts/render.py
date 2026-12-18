@@ -1884,7 +1884,12 @@ def _run_scene_cached_2d_pipeline(
         narration = sanitize_tts_text(
             str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "")
         )
-        scene_speaker = resolve_scene_speaker(ch, speaker_voices, tts_speaker)
+        raw_scene_speaker = str(ch.get("speaker") or ch.get("voice_speaker") or "").strip()
+        _, scene_speaker = resolve_scene_speaker(
+            scene_speaker=raw_scene_speaker,
+            speaker_voices=speaker_voices if isinstance(speaker_voices, dict) else None,
+            fallback_speaker=tts_speaker,
+        )
         voice_key = scene_speaker or resolve_edge_voice(job_language, voice_gender, scene_speaker)
         a_hash = compute_audio_hash(
             narration=narration,
