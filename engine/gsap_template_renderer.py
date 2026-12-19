@@ -16,7 +16,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-TEMPLATE_VERSION = "1.0.0"
+TEMPLATE_VERSION = "1.1.0"
+COMPATIBLE_TEMPLATE_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0")
+DEFAULT_MP4_CRF = 22
 
 ALLOWED_TEMPLATES: tuple[str, ...] = (
     "kinetic_hook_9x16",
@@ -24,12 +26,31 @@ ALLOWED_TEMPLATES: tuple[str, ...] = (
     "brand_bumper_3s",
 )
 
-ALLOWED_STYLE_PRESETS: tuple[str, ...] = (
-    "editorial_light",
-    "poster_color_block",
-    "cinematic_dark",
-    "paper_print",
-)
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_TEMPLATES_DIR = _REPO_ROOT / "motion_engine" / "templates"
+_FONTS_DIR = _REPO_ROOT / "assets" / "fonts"
+_GSAP_JS_PATH = _REPO_ROOT / "motion_engine" / "lib" / "gsap.min.js"
+_STYLE_PRESETS_PATH = _REPO_ROOT / "motion_engine" / "style_presets.json"
+
+
+def _load_style_presets() -> list[dict[str, Any]]:
+    raw = json.loads(_STYLE_PRESETS_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, list) or not raw:
+        raise RuntimeError(f"Invalid style_presets.json at {_STYLE_PRESETS_PATH}")
+    return [item for item in raw if isinstance(item, dict) and item.get("id")]
+
+
+STYLE_PRESETS: list[dict[str, Any]] = _load_style_presets()
+STYLE_PRESETS_BY_ID: dict[str, dict[str, Any]] = {str(p["id"]): p for p in STYLE_PRESETS}
+ALLOWED_STYLE_PRESETS: tuple[str, ...] = tuple(str(p["id"]) for p in STYLE_PRESETS)
+
+
+def get_preset_crf_override(style_preset: str | None, default_crf: int = DEFAULT_MP4_CRF) -> int:
+    """Return banding-resistant CRF override for a preset, or default CRF."""
+    entry = STYLE_PRESETS_BY_ID.get(str(style_preset or "").strip())
+    if entry and entry.get("crf_override") is not None:
+        return int(entry["crf_override"])
+    return int(default_crf)
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _PROPS_SCRIPT_RE = re.compile(
@@ -54,12 +75,6 @@ _STRING_CAPS: dict[str, int] = {
     "aspect_ratio": 8,
 }
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_TEMPLATES_DIR = _REPO_ROOT / "motion_engine" / "templates"
-_FONTS_DIR = _REPO_ROOT / "assets" / "fonts"
-_GSAP_JS_PATH = _REPO_ROOT / "motion_engine" / "lib" / "gsap.min.js"
-
-
 def serialize_props_safe(props: dict[str, Any]) -> str:
     """Serialize props dict to JSON escaping ``</`` to prevent ``</script>`` breakouts."""
     raw = json.dumps(props, ensure_ascii=False, separators=(",", ":"))
@@ -74,6 +89,24 @@ def is_allowed_logo_uri(uri: Any) -> bool:
     if not s:
         return False
     return s.startswith("data:image/") or s.startswith("https://")
+
+
+def is_allowed_photo_uri(uri: Any) -> bool:
+    """Allow only PNG/JPEG/WEBP base64 data URIs or ``https://`` URLs for photos (blocks SVG/JS)."""
+    if not isinstance(uri, str):
+        return False
+    s = uri.strip()
+    if not s:
+        return False
+    lower = s.lower()
+    if lower.startswith("data:image/svg") or lower.startswith("javascript:"):
+        return False
+    return (
+        lower.startswith("data:image/png;base64,")
+        or lower.startswith("data:image/jpeg;base64,")
+        or lower.startswith("data:image/webp;base64,")
+        or s.startswith("https://")
+    )
 
 
 def validate_template_props(template_id: str, props: dict[str, Any] | None) -> dict[str, Any]:
@@ -113,6 +146,17 @@ def validate_template_props(template_id: str, props: dict[str, Any] | None) -> d
         if len(slogo) > 2_000_000:
             raise ValueError("logo_data_uri exceeds 2 MB cap")
         out["logo_data_uri"] = slogo
+
+    raw_photo = props.get("photo_data_uri")
+    if raw_photo is not None and str(raw_photo).strip():
+        sphoto = str(raw_photo).strip()
+        if not is_allowed_photo_uri(sphoto):
+            raise ValueError(
+                "photo_data_uri must be data:image/(png|jpeg|webp);base64,... or https:// (SVG/JS blocked)"
+            )
+        if len(sphoto) > 2_000_000:
+            raise ValueError("photo_data_uri exceeds 2 MB cap")
+        out["photo_data_uri"] = sphoto
 
     default_dur = 3.0 if tid == "brand_bumper_3s" else 3.5
     max_dur = 15.0 if tid == "brand_bumper_3s" else 30.0
@@ -449,6 +493,7 @@ def render_gsap_segment_mp4(
     else:
         cmd.extend(["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={dur:.3f}"])
 
+    crf_val = get_preset_crf_override(validated.get("style_preset"), DEFAULT_MP4_CRF)
     cmd.extend(
         [
             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1:1",
@@ -456,7 +501,7 @@ def render_gsap_segment_mp4(
             "-map", "1:a:0",
             "-c:v", "libx264",
             "-preset", "fast",
-            "-crf", "22",
+            "-crf", str(crf_val),
             "-pix_fmt", "yuv420p",
             "-r", str(int(fps)),
             "-ar", "48000",

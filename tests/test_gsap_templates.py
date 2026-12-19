@@ -1,7 +1,8 @@
-"""Offline unit tests for Phase-1A locked HTML/GSAP motion templates."""
+"""Offline unit tests for Phase-2A locked HTML/GSAP motion templates and 10 style presets."""
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import unittest
@@ -14,9 +15,13 @@ if str(_REPO_ROOT) not in sys.path:
 from engine.gsap_template_renderer import (
     ALLOWED_STYLE_PRESETS,
     ALLOWED_TEMPLATES,
+    COMPATIBLE_TEMPLATE_VERSIONS,
+    STYLE_PRESETS,
     TEMPLATE_VERSION,
+    get_preset_crf_override,
     get_template_cache_fields,
     hydrate_template_html,
+    is_allowed_photo_uri,
     render_gsap_template_with_fallback,
     serialize_props_safe,
     validate_template_props,
@@ -24,12 +29,47 @@ from engine.gsap_template_renderer import (
 from engine.scene_cache import compute_visual_hash
 from engine.version import CAPABILITIES
 
+EXPECTED_PRESETS = (
+    "editorial_light",
+    "poster_color_block",
+    "cinematic_dark",
+    "paper_print",
+    "retro_analog",
+    "brutalist_mono",
+    "pastel_playful",
+    "luxury_dark",
+    "flat_pop_photos",
+    "grainy_gradient",
+)
+
+EXPECTED_CATEGORIES = {"editorial_print", "bold_reels", "dark_premium", "clean_saas"}
+
 
 class TestGsapTemplates(unittest.TestCase):
     def test_capability_registered(self) -> None:
         self.assertIn("motion_graphics_v1", CAPABILITIES)
+        self.assertIn("1.0.0", COMPATIBLE_TEMPLATE_VERSIONS)
+        self.assertIn("1.1.0", COMPATIBLE_TEMPLATE_VERSIONS)
 
-    def test_templates_have_zero_cdn_or_banned_apis(self) -> None:
+    def test_style_presets_json_registry(self) -> None:
+        raw = json.loads((_REPO_ROOT / "motion_engine" / "style_presets.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(raw), 10)
+        self.assertEqual(ALLOWED_STYLE_PRESETS, EXPECTED_PRESETS)
+        self.assertEqual(len(STYLE_PRESETS), 10)
+        for entry in STYLE_PRESETS:
+            self.assertIn(entry["category"], EXPECTED_CATEGORIES)
+            self.assertIn(entry["theme_mode"], {"light", "dark"})
+            self.assertIs(entry["devanagari_safe_tracking"], True)
+            for field in ("id", "label", "tagline", "recommended_for", "bg", "surface", "ink", "muted", "ease", "motion_profile"):
+                self.assertTrue(str(entry.get(field) or "").strip(), f"Missing {field} in {entry.get('id')}")
+
+    def test_crf_overrides(self) -> None:
+        self.assertEqual(get_preset_crf_override("grainy_gradient"), 18)
+        self.assertEqual(get_preset_crf_override("retro_analog"), 19)
+        self.assertEqual(get_preset_crf_override("editorial_light"), 22)
+        self.assertEqual(get_preset_crf_override("brutalist_mono"), 22)
+
+    def test_templates_support_all_presets_zero_cdn_and_devanagari_rule(self) -> None:
         tpl_dir = _REPO_ROOT / "motion_engine" / "templates"
         for tid in ALLOWED_TEMPLATES:
             html = (tpl_dir / f"{tid}.html").read_text(encoding="utf-8")
@@ -43,6 +83,26 @@ class TestGsapTemplates(unittest.TestCase):
             self.assertIn("window.__READY", html)
             self.assertIn("document.fonts.ready", html)
             self.assertIn("gsap.timeline({ paused: true })", html)
+            self.assertIn("letter-spacing: 0 !important", html)
+            self.assertIn('[data-lang="hi"]', html)
+            self.assertIn('[data-lang="mr"]', html)
+            for pid in EXPECTED_PRESETS:
+                self.assertIn(pid, html)
+
+    def test_photo_data_uri_sanitization(self) -> None:
+        self.assertTrue(is_allowed_photo_uri("data:image/png;base64,iVBORw0KGgo="))
+        self.assertTrue(is_allowed_photo_uri("data:image/jpeg;base64,/9j/4AAQ"))
+        self.assertTrue(is_allowed_photo_uri("data:image/webp;base64,UklGR"))
+        self.assertTrue(is_allowed_photo_uri("https://example.com/photo.jpg"))
+        self.assertFalse(is_allowed_photo_uri("data:image/svg+xml;base64,PHN2Zz4="))
+        self.assertFalse(is_allowed_photo_uri("javascript:alert(1)"))
+        self.assertFalse(is_allowed_photo_uri("file:///etc/passwd"))
+
+        with self.assertRaises(ValueError):
+            validate_template_props(
+                "kinetic_hook_9x16",
+                {"style_preset": "flat_pop_photos", "photo_data_uri": "data:image/svg+xml;base64,PHN2Zz4="},
+            )
 
     def test_validation_rejects_bad_inputs(self) -> None:
         with self.assertRaises(ValueError):

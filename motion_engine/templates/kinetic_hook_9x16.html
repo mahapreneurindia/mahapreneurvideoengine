@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -73,7 +73,13 @@
     --font-stack: 'Noto Sans Devanagari', 'Inter', sans-serif;
   }
 
-  /* 4 Brand-Kit-parameterized style presets */
+  /* Devanagari-safe tracking across all 10 presets */
+  [data-lang="hi"], [data-lang="hi"] *,
+  [data-lang="mr"], [data-lang="mr"] * {
+    letter-spacing: 0 !important;
+  }
+
+  /* 1. editorial_light */
   body.preset-editorial_light {
     --bg: #F8FAFC;
     --surface: #FFFFFF;
@@ -87,12 +93,13 @@
     --cue-active-ink: #FFFFFF;
   }
 
+  /* 2. poster_color_block */
   body.preset-poster_color_block {
     --bg: var(--primary);
-    --surface: rgba(255, 255, 255, 0.12);
+    --surface: rgba(0, 0, 0, 0.14);
     --ink: #FFFFFF;
-    --muted: rgba(255, 255, 255, 0.85);
-    --border: rgba(255, 255, 255, 0.28);
+    --muted: rgba(255, 255, 255, 0.88);
+    --border: rgba(255, 255, 255, 0.30);
     --kicker-bg: var(--accent);
     --kicker-ink: #0F172A;
     --cue-bg: rgba(0, 0, 0, 0.22);
@@ -100,6 +107,7 @@
     --cue-active-ink: #0F172A;
   }
 
+  /* 3. cinematic_dark */
   body.preset-cinematic_dark {
     --bg: #090D16;
     --surface: rgba(255, 255, 255, 0.06);
@@ -113,6 +121,7 @@
     --cue-active-ink: #090D16;
   }
 
+  /* 4. paper_print */
   body.preset-paper_print {
     --bg: #F4EFE6;
     --surface: #FFFDF8;
@@ -126,6 +135,94 @@
     --cue-active-ink: #1C1917;
   }
 
+  /* 5. retro_analog */
+  body.preset-retro_analog {
+    --bg: #1A1816;
+    --surface: #26231F;
+    --ink: #F3EAD8;
+    --muted: #C8BFA9;
+    --border: rgba(243, 234, 216, 0.28);
+    --kicker-bg: var(--accent);
+    --kicker-ink: #1A1816;
+    --cue-bg: rgba(243, 234, 216, 0.10);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #1A1816;
+  }
+
+  /* 6. brutalist_mono */
+  body.preset-brutalist_mono {
+    --bg: #FFFFFF;
+    --surface: #FFFFFF;
+    --ink: #0A0A0A;
+    --muted: #3F3F46;
+    --border: #0A0A0A;
+    --kicker-bg: #0A0A0A;
+    --kicker-ink: #FFFFFF;
+    --cue-bg: #F4F4F5;
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #0A0A0A;
+  }
+  body.preset-brutalist_mono.lang-en {
+    --font-stack: 'Consolas', 'Courier New', 'Inter', 'Noto Sans Devanagari', monospace;
+  }
+
+  /* 7. pastel_playful */
+  body.preset-pastel_playful {
+    --bg: #EEF6F5;
+    --bg: color-mix(in srgb, var(--primary) 12%, #FFFFFF);
+    --surface: #FFFFFF;
+    --ink: #132A2E;
+    --muted: #4B6468;
+    --border: rgba(19, 42, 46, 0.12);
+    --kicker-bg: var(--accent);
+    --kicker-ink: #132A2E;
+    --cue-bg: rgba(255, 255, 255, 0.72);
+    --cue-active-bg: var(--primary);
+    --cue-active-ink: #FFFFFF;
+  }
+
+  /* 8. luxury_dark */
+  body.preset-luxury_dark {
+    --bg: #0B0B0D;
+    --surface: #141418;
+    --ink: #F8F4EC;
+    --muted: #C9B99B;
+    --border: rgba(201, 185, 155, 0.34);
+    --kicker-bg: transparent;
+    --kicker-ink: #D8B978;
+    --cue-bg: rgba(201, 185, 155, 0.08);
+    --cue-active-bg: #D8B978;
+    --cue-active-ink: #0B0B0D;
+  }
+
+  /* 9. flat_pop_photos */
+  body.preset-flat_pop_photos {
+    --bg: #F1F5F9;
+    --surface: #FFFFFF;
+    --ink: #0F172A;
+    --muted: #475569;
+    --border: rgba(15, 23, 42, 0.10);
+    --kicker-bg: var(--primary);
+    --kicker-ink: #FFFFFF;
+    --cue-bg: rgba(15, 23, 42, 0.06);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #0F172A;
+  }
+
+  /* 10. grainy_gradient */
+  body.preset-grainy_gradient {
+    --bg: #0A101D;
+    --surface: rgba(15, 23, 42, 0.56);
+    --ink: #F8FAFC;
+    --muted: #CBD5E1;
+    --border: rgba(248, 250, 252, 0.18);
+    --kicker-bg: var(--accent);
+    --kicker-ink: #0A101D;
+    --cue-bg: rgba(255, 255, 255, 0.08);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #0A101D;
+  }
+
   #stage {
     position: relative;
     width: 1080px;
@@ -135,7 +232,6 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    /* Respect 9:16 platform UI safe zones (top 136px, right 128px, bottom 332px) */
     padding: 152px 128px 344px 72px;
   }
 
@@ -143,11 +239,96 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    opacity: 0.18;
+    opacity: 0.16;
   }
-  body.preset-poster_color_block .bg-grid { opacity: 0.14; }
-  body.preset-cinematic_dark .bg-grid { opacity: 0.22; }
-  body.preset-paper_print .bg-grid { opacity: 0.10; }
+  body.preset-brutalist_mono .bg-grid { opacity: 0.24; }
+  body.preset-luxury_dark .bg-grid { opacity: 0.08; }
+  body.preset-pastel_playful .bg-grid { opacity: 0.10; }
+  body.preset-grainy_gradient .bg-grid { opacity: 0.08; }
+
+  .grain-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    opacity: 0.18;
+    z-index: 1;
+  }
+  body.preset-paper_print .grain-overlay,
+  body.preset-retro_analog .grain-overlay,
+  body.preset-grainy_gradient .grain-overlay {
+    display: block;
+  }
+  body.preset-retro_analog .grain-overlay { opacity: 0.22; }
+  body.preset-grainy_gradient .grain-overlay { opacity: 0.20; }
+
+  .scanlines {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    z-index: 1;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.20) 0px,
+      rgba(0, 0, 0, 0.20) 2px,
+      transparent 2px,
+      transparent 6px
+    );
+  }
+  body.preset-retro_analog .scanlines { display: block; }
+
+  .orbs-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    z-index: 0;
+  }
+  body.preset-cinematic_dark .orbs-layer,
+  body.preset-grainy_gradient .orbs-layer,
+  body.preset-pastel_playful .orbs-layer {
+    display: block;
+  }
+  .orb {
+    position: absolute;
+    border-radius: 999px;
+    filter: blur(90px);
+  }
+  .orb-a {
+    width: 680px;
+    height: 680px;
+    top: -120px;
+    right: -140px;
+    background: var(--primary);
+    opacity: 0.55;
+  }
+  .orb-b {
+    width: 620px;
+    height: 620px;
+    bottom: 120px;
+    left: -180px;
+    background: var(--accent);
+    opacity: 0.42;
+  }
+  body.preset-cinematic_dark .orb-a { opacity: 0.26; }
+  body.preset-cinematic_dark .orb-b { opacity: 0.18; }
+  body.preset-pastel_playful .orb-a { opacity: 0.28; filter: blur(60px); }
+  body.preset-pastel_playful .orb-b { opacity: 0.24; filter: blur(60px); }
+
+  .sheen-sweep {
+    position: absolute;
+    top: -20%;
+    left: -60%;
+    width: 55%;
+    height: 140%;
+    pointer-events: none;
+    display: none;
+    z-index: 1;
+    background: linear-gradient(105deg, transparent 20%, rgba(216, 185, 120, 0.14) 50%, transparent 80%);
+    transform: rotate(12deg);
+  }
+  body.preset-luxury_dark .sheen-sweep { display: block; }
 
   .accent-bar-top {
     position: absolute;
@@ -157,6 +338,16 @@
     height: 18px;
     background: var(--accent);
     transform-origin: left center;
+    z-index: 3;
+  }
+  body.preset-luxury_dark .accent-bar-top {
+    height: 6px;
+    background: #D8B978;
+  }
+  body.preset-brutalist_mono .accent-bar-top {
+    height: 24px;
+    background: var(--accent);
+    border-bottom: 4px solid #0A0A0A;
   }
 
   .accent-block-side {
@@ -168,6 +359,17 @@
     background: var(--accent);
     border-radius: 12px 0 0 12px;
     transform-origin: center top;
+    z-index: 2;
+  }
+  body.preset-brutalist_mono .accent-block-side {
+    border-radius: 0;
+    width: 28px;
+    background: #0A0A0A;
+  }
+  body.preset-luxury_dark .accent-block-side {
+    width: 4px;
+    background: #D8B978;
+    opacity: 0.65;
   }
 
   .header {
@@ -198,6 +400,14 @@
     justify-content: center;
     overflow: hidden;
     flex-shrink: 0;
+  }
+  body.preset-brutalist_mono .logo-badge,
+  body.preset-paper_print .logo-badge {
+    border-radius: 4px;
+    border: 3px solid #0A0A0A;
+  }
+  body.preset-pastel_playful .logo-badge {
+    border-radius: 999px;
   }
 
   .logo-badge img {
@@ -235,15 +445,40 @@
     border-radius: 999px;
     flex-shrink: 0;
   }
+  body.preset-brutalist_mono .scene-pill {
+    border-radius: 0;
+    border: 3px solid #0A0A0A;
+    color: #0A0A0A;
+  }
 
   .hero {
     position: relative;
     z-index: 2;
     display: flex;
     flex-direction: column;
-    gap: 36px;
+    gap: 32px;
     margin: auto 0;
-    padding: 24px 0;
+    padding: 20px 0;
+  }
+
+  .photo-inset {
+    display: none;
+    width: 100%;
+    height: 360px;
+    border-radius: 26px;
+    overflow: hidden;
+    border: 4px solid var(--primary);
+    background: var(--primary);
+    align-items: center;
+    justify-content: center;
+  }
+  body.preset-flat_pop_photos .photo-inset.has-photo {
+    display: flex;
+  }
+  .photo-inset img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .kicker-wrap {
@@ -268,12 +503,23 @@
   }
   body.lang-deva .kicker-chip {
     text-transform: none;
-    letter-spacing: 0.01em;
     line-height: 1.35;
   }
   body.preset-paper_print .kicker-chip {
     border-radius: 4px;
     box-shadow: 6px 6px 0 var(--accent);
+  }
+  body.preset-brutalist_mono .kicker-chip {
+    border-radius: 0;
+    border: 3px solid #0A0A0A;
+    box-shadow: 6px 6px 0 var(--accent);
+  }
+  body.preset-luxury_dark .kicker-chip {
+    border: 1.5px solid #D8B978;
+    border-radius: 4px;
+  }
+  body.preset-luxury_dark.lang-en .kicker-chip {
+    letter-spacing: 0.16em;
   }
 
   .headline-card {
@@ -292,6 +538,27 @@
     border-radius: 8px;
     box-shadow: 12px 12px 0 #1C1917;
   }
+  body.preset-brutalist_mono .headline-card {
+    border-radius: 0;
+    border: 5px solid #0A0A0A;
+    box-shadow: 14px 14px 0 #0A0A0A;
+  }
+  body.preset-pastel_playful .headline-card {
+    border-radius: 40px;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.08);
+  }
+  body.preset-luxury_dark .headline-card {
+    border: 1.5px solid rgba(216, 185, 120, 0.45);
+    border-radius: 10px;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+  }
+  body.preset-flat_pop_photos .headline-card {
+    border: 4px solid #0F172A;
+    box-shadow: 10px 10px 0 var(--primary);
+  }
+  body.preset-grainy_gradient .headline-card {
+    backdrop-filter: blur(18px);
+  }
 
   #headline-text {
     font-size: 74px;
@@ -304,6 +571,9 @@
   }
   body.lang-deva #headline-text {
     line-height: 1.38;
+  }
+  body.preset-luxury_dark.lang-en #headline-text {
+    letter-spacing: 0.04em;
   }
   #headline-text.is-long {
     font-size: 58px;
@@ -319,6 +589,16 @@
     background: var(--accent);
     margin-top: 32px;
     transform-origin: left center;
+  }
+  body.preset-luxury_dark .headline-rule {
+    height: 3px;
+    background: #D8B978;
+    width: 220px;
+  }
+  body.preset-brutalist_mono .headline-rule {
+    border-radius: 0;
+    height: 12px;
+    background: #0A0A0A;
   }
 
   .karaoke-zone {
@@ -377,8 +657,12 @@
   }
 </style>
 </head>
-<body class="lang-en preset-editorial_light">
+<body class="lang-en preset-editorial_light" data-lang="en">
   <div id="stage">
+    <div class="orbs-layer" aria-hidden="true">
+      <div class="orb orb-a"></div>
+      <div class="orb orb-b"></div>
+    </div>
     <svg class="bg-grid" viewBox="0 0 1080 1920" width="1080" height="1920" aria-hidden="true">
       <defs>
         <pattern id="gridPat" width="90" height="90" patternUnits="userSpaceOnUse">
@@ -389,6 +673,15 @@
       <circle cx="930" cy="340" r="240" fill="var(--accent)" opacity="0.16"/>
       <circle cx="140" cy="1480" r="210" fill="var(--primary)" opacity="0.14"/>
     </svg>
+    <svg class="grain-overlay" viewBox="0 0 1080 1920" width="1080" height="1920" aria-hidden="true">
+      <filter id="grainFilter">
+        <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="2" stitchTiles="stitch"/>
+        <feColorMatrix type="saturate" values="0"/>
+      </filter>
+      <rect width="1080" height="1920" filter="url(#grainFilter)" opacity="0.45"/>
+    </svg>
+    <div class="scanlines" aria-hidden="true"></div>
+    <div class="sheen-sweep" id="sheen-sweep" aria-hidden="true"></div>
 
     <div class="accent-bar-top" id="accent-top"></div>
     <div class="accent-block-side" id="accent-side"></div>
@@ -397,14 +690,17 @@
       <div class="brand-row">
         <div class="logo-badge" id="logo-badge">
           <img id="logo-img" alt="Logo" />
-          <span class="logo-monogram" id="logo-monogram">M</span>
+          <span class="logo-monogram" id="logo-monogram">B</span>
         </div>
-        <div class="brand-name" id="brand-name">Brand</div>
+        <div class="brand-name" id="brand-name">Your Brand</div>
       </div>
       <div class="scene-pill" id="scene-pill">01</div>
     </div>
 
     <div class="hero">
+      <div class="photo-inset" id="photo-inset">
+        <img id="photo-img" alt="Feature Visual" />
+      </div>
       <div class="kicker-wrap" id="kicker-wrap">
         <span class="kicker-chip" id="kicker-text">KEY UPDATE</span>
       </div>
@@ -432,12 +728,29 @@
         'poster_color_block',
         'cinematic_dark',
         'paper_print',
+        'retro_analog',
+        'brutalist_mono',
+        'pastel_playful',
+        'luxury_dark',
+        'flat_pop_photos',
+        'grainy_gradient',
       ]);
 
       function isSafeUrl(val) {
         if (typeof val !== 'string') return false;
         const s = val.trim();
         return s.startsWith('data:image/') || s.startsWith('https://');
+      }
+
+      function isSafePhotoUrl(val) {
+        if (typeof val !== 'string') return false;
+        const s = val.trim();
+        return (
+          s.startsWith('data:image/png;base64,') ||
+          s.startsWith('data:image/jpeg;base64,') ||
+          s.startsWith('data:image/webp;base64,') ||
+          s.startsWith('https://')
+        );
       }
 
       function isHexColor(val) {
@@ -457,11 +770,14 @@
       const props = readProps();
       const dur = Math.max(0.5, Math.min(30.0, Number(props.duration_sec) || 3.5));
       const langRaw = String(props.language || 'en').toLowerCase().split('-')[0];
-      const isDeva = langRaw === 'hi' || langRaw === 'mr';
+      const langNorm = (langRaw === 'hi' || langRaw === 'mr') ? langRaw : 'en';
+      const isDeva = langNorm === 'hi' || langNorm === 'mr';
       const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
 
       document.body.className = (isDeva ? 'lang-deva' : 'lang-en') + ' preset-' + preset;
-      document.documentElement.lang = isDeva ? langRaw : 'en';
+      document.documentElement.lang = langNorm;
+      document.documentElement.setAttribute('data-lang', langNorm);
+      document.body.setAttribute('data-lang', langNorm);
 
       if (isHexColor(props.primary_color)) {
         document.documentElement.style.setProperty('--primary', props.primary_color.trim());
@@ -470,7 +786,7 @@
         document.documentElement.style.setProperty('--accent', props.accent_color.trim());
       }
 
-      const brandName = String(props.brand_name || 'Studio').slice(0, 60);
+      const brandName = String(props.brand_name || 'Your Brand').slice(0, 60);
       document.getElementById('brand-name').textContent = brandName;
 
       const scenePill = String(props.scene_label || '01').slice(0, 12);
@@ -509,7 +825,20 @@
         });
       }
 
-      // Optional phrases[] karaoke cues
+      let photoPromise = Promise.resolve();
+      const photoInset = document.getElementById('photo-inset');
+      const photoImg = document.getElementById('photo-img');
+      if (preset === 'flat_pop_photos' && isSafePhotoUrl(props.photo_data_uri)) {
+        photoPromise = new Promise((resolve) => {
+          photoImg.onload = () => {
+            photoInset.classList.add('has-photo');
+            resolve();
+          };
+          photoImg.onerror = () => resolve();
+          photoImg.src = props.photo_data_uri.trim();
+        });
+      }
+
       const rawPhrases = Array.isArray(props.phrases) ? props.phrases : [];
       const words = [];
       for (let i = 0; i < rawPhrases.length; i += 1) {
@@ -550,16 +879,31 @@
         }
       }
 
-      // Deterministic paused GSAP timeline (frame 0 headline & logo opacity >= 0.85)
+      const easeMap = {
+        editorial_light: 'power3.out',
+        poster_color_block: 'power4.out',
+        cinematic_dark: 'power2.out',
+        paper_print: 'power3.out',
+        retro_analog: 'steps(6)',
+        brutalist_mono: 'steps(4)',
+        pastel_playful: 'back.out(1.5)',
+        luxury_dark: 'power2.inOut',
+        flat_pop_photos: 'back.out(1.2)',
+        grainy_gradient: 'power3.out',
+      };
+      const easeName = easeMap[preset] || 'power3.out';
+
       const tl = gsap.timeline({ paused: true });
-      tl.fromTo('#accent-top', { scaleX: 0.25 }, { scaleX: 1, duration: Math.min(0.6, dur * 0.25), ease: 'power3.out' }, 0);
-      tl.fromTo('#accent-side', { scaleY: 0.35 }, { scaleY: 1, duration: Math.min(0.7, dur * 0.3), ease: 'power2.out' }, 0);
-      tl.fromTo('#header-bar', { opacity: 0.92, y: -12 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }, 0);
-      tl.fromTo('#kicker-wrap', { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.38, ease: 'power3.out' }, 0);
-      tl.fromTo('#headline-card', { opacity: 0.92, y: 20, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.48, ease: 'power3.out' }, 0);
-      tl.fromTo('#headline-rule', { scaleX: 0.25 }, { scaleX: 1, duration: 0.55, ease: 'power3.out' }, 0.05);
+      tl.fromTo('#accent-top', { scaleX: 0.25 }, { scaleX: 1, duration: Math.min(0.6, dur * 0.25), ease: easeName }, 0);
+      tl.fromTo('#accent-side', { scaleY: 0.35 }, { scaleY: 1, duration: Math.min(0.7, dur * 0.3), ease: easeName }, 0);
+      tl.fromTo('#header-bar', { opacity: 0.92, y: -12 }, { opacity: 1, y: 0, duration: 0.35, ease: easeName }, 0);
+      tl.fromTo('#kicker-wrap', { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.38, ease: easeName }, 0);
+      tl.fromTo('#headline-card', { opacity: 0.92, y: 20, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.48, ease: easeName }, 0);
+      tl.fromTo('#headline-rule', { scaleX: 0.25 }, { scaleX: 1, duration: 0.55, ease: easeName }, 0.05);
+      if (preset === 'luxury_dark') {
+        tl.fromTo('#sheen-sweep', { x: 0 }, { x: 2200, duration: dur, ease: 'power1.inOut' }, 0);
+      }
       tl.fromTo('#progress-fill', { scaleX: 0.02 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
-      // Gentle settle hold to avoid frozen frames
       tl.to('#headline-card', { y: -6, duration: Math.max(0.4, dur - 0.5), ease: 'sine.inOut' }, 0.5);
 
       function updateKaraoke(t) {
@@ -592,7 +936,7 @@
       };
 
       (async function init() {
-        await Promise.all([document.fonts.ready, logoPromise]);
+        await Promise.all([document.fonts.ready, logoPromise, photoPromise]);
         window.__setTime(0);
         window.__READY = true;
       })();
