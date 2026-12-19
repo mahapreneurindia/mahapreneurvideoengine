@@ -16,14 +16,21 @@ import time
 from pathlib import Path
 from typing import Any
 
-TEMPLATE_VERSION = "1.1.0"
-COMPATIBLE_TEMPLATE_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0")
+TEMPLATE_VERSION = "1.2.0"
+COMPATIBLE_TEMPLATE_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0")
 DEFAULT_MP4_CRF = 22
+
+EXPLAINER_TEMPLATES: tuple[str, ...] = (
+    "visual_journalism",
+    "white_catalog",
+)
 
 ALLOWED_TEMPLATES: tuple[str, ...] = (
     "kinetic_hook_9x16",
     "citation_stat_card",
     "brand_bumper_3s",
+    "visual_journalism",
+    "white_catalog",
 )
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -92,6 +99,9 @@ _STRING_CAPS: dict[str, int] = {
     "citation_label": 64,
     "source_title": 180,
     "page_number": 24,
+    "date_label": 32,
+    "highlight_quote": 220,
+    "subtitle": 180,
     "language": 16,
     "aspect_ratio": 8,
 }
@@ -178,6 +188,37 @@ def validate_template_props(template_id: str, props: dict[str, Any] | None) -> d
         if len(sphoto) > 2_000_000:
             raise ValueError("photo_data_uri exceeds 2 MB cap")
         out["photo_data_uri"] = sphoto
+
+    raw_snap = props.get("snapshot_data_uri")
+    if raw_snap is not None and str(raw_snap).strip():
+        ssnap = str(raw_snap).strip()
+        if not is_allowed_photo_uri(ssnap):
+            raise ValueError(
+                "snapshot_data_uri must be data:image/(png|jpeg|webp);base64,... or https:// (SVG/JS blocked)"
+            )
+        if len(ssnap) > 2_000_000:
+            raise ValueError("snapshot_data_uri exceeds 2 MB cap")
+        out["snapshot_data_uri"] = ssnap
+
+    raw_bullets = props.get("bullets")
+    if isinstance(raw_bullets, list):
+        clean_bullets = [str(b).strip()[:140] for b in raw_bullets[:3] if str(b or "").strip()]
+        if clean_bullets:
+            out["bullets"] = clean_bullets
+
+    raw_items = props.get("items")
+    if isinstance(raw_items, list):
+        clean_items: list[dict[str, str]] = []
+        for it in raw_items[:4]:
+            if not isinstance(it, dict):
+                continue
+            lbl = str(it.get("label") or "").strip()[:80]
+            det = str(it.get("detail") or "").strip()[:160]
+            tag = str(it.get("tag") or "").strip()[:32]
+            if lbl or det:
+                clean_items.append({"label": lbl, "detail": det, "tag": tag})
+        if clean_items:
+            out["items"] = clean_items
 
     default_dur = 3.0 if tid == "brand_bumper_3s" else 3.5
     max_dur = 15.0 if tid == "brand_bumper_3s" else 30.0
@@ -302,9 +343,24 @@ def resolve_scene_motion_template(
 
     explicit_id = str(src.get("template_id") or "").strip()
     if explicit_id and explicit_id in ALLOWED_TEMPLATES and not is_outro:
+        if explicit_id in EXPLAINER_TEMPLATES and "motion_explainers_v1" not in capabilities:
+            return (None, {}, "explainer_capability_disabled")
         preset = str(src.get("style_preset") or mt_preset or ("cinematic_dark" if explicit_id == "brand_bumper_3s" else "editorial_light")).strip()
         if preset not in ALLOWED_STYLE_PRESETS:
             preset = "editorial_light"
+        g_dur = src.get("duration_sec") or src.get("duration")
+        if g_dur is not None:
+            try:
+                eff_p, g_reason = apply_render_budget_guard(preset, float(g_dur))
+                if g_reason:
+                    preset = eff_p
+                    print(
+                        f"[MotionGraphics] budget_guard requested={src.get('style_preset')} effective={eff_p} "
+                        f"duration_sec={float(g_dur):.2f} reason={g_reason}",
+                        flush=True,
+                    )
+            except (TypeError, ValueError):
+                pass
         return (
             explicit_id,
             {"style_preset": preset, "template_version": TEMPLATE_VERSION},
@@ -356,6 +412,13 @@ def resolve_scene_motion_template(
         if has_website_snapshot:
             return (None, {}, "scene1_has_website_snapshot")
         return ("kinetic_hook_9x16", base_meta, "top_level_kinetic_hook")
+
+    if mt_id in EXPLAINER_TEMPLATES:
+        if "motion_explainers_v1" not in capabilities:
+            return (None, {}, "explainer_capability_disabled")
+        if scene_index == 0 and has_website_snapshot:
+            return (None, {}, "scene1_has_website_snapshot")
+        return (mt_id, base_meta, f"top_level_{mt_id}")
 
     return (None, {}, "scene_uses_build_scene_html")
 

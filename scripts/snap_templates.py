@@ -215,6 +215,121 @@ def run_qa(out_dir: str, gallery_dir: Path = _GALLERY_DIR) -> dict[str, Any]:
                             raise AssertionError(f"XSS probe failed: dialogs={dialogs} imgs={imgs}")
                         report["xss_escaped"] = True
                     ctx.close()
+
+            # 4) Phase 2B explainer templates: visual_journalism & white_catalog (9:16 + 16:9 thumbs + en/hi/mr QA)
+            explainer_cases = [
+                {
+                    "id": "visual_journalism",
+                    "preset": "paper_print",
+                    "opacity_sel": "#headline-col",
+                    "base_props": {
+                        "style_preset": "paper_print",
+                        "duration_sec": 3.0,
+                        "brand_name": "Your Brand",
+                        "kicker": "FIELD REPORT",
+                        "date_label": "DEC 2026",
+                        "headline": "Verified Trends Reshaping Regional Supply Chains",
+                        "highlight_quote": "Direct digital filing cut manual review cycles in half across pilot hubs.",
+                        "bullets": [
+                            "Standardized portal forms reduced resubmission errors",
+                            "Automated status alerts improved response turnaround",
+                            "Quarterly audits published openly for public tracking",
+                        ],
+                        "citation_label": "Annual Brief",
+                        "source_title": "Statistical Digest 2026 — Section 3",
+                        "page_number": "18",
+                        "primary_color": "#0F766E",
+                        "accent_color": "#F59E0B",
+                    },
+                },
+                {
+                    "id": "white_catalog",
+                    "preset": "editorial_light",
+                    "opacity_sel": "#header-block",
+                    "base_props": {
+                        "style_preset": "editorial_light",
+                        "duration_sec": 3.0,
+                        "brand_name": "Your Brand",
+                        "kicker": "FEATURE CATALOG",
+                        "headline": "Four Core Pillars for Faster Delivery",
+                        "subtitle": "Structured workflow upgrades for modern teams.",
+                        "items": [
+                            {"label": "Automated Intake", "detail": "Validate inputs at capture before routing.", "tag": "Speed"},
+                            {"label": "Live Tracking", "detail": "Real-time milestones across every team.", "tag": "Clarity"},
+                            {"label": "Verified Citations", "detail": "Trace every claim back to primary records.", "tag": "Trust"},
+                            {"label": "Export Ready", "detail": "Deliver clean outputs in multiple formats.", "tag": "Scale"},
+                        ],
+                        "primary_color": "#0F766E",
+                        "accent_color": "#F59E0B",
+                    },
+                },
+            ]
+            report["explainer_qa"] = {}
+            for ec in explainer_cases:
+                eid = ec["id"]
+                report["explainer_qa"][eid] = {"frame0_opacity": {}, "letter_spacing_ok": True, "xss_escaped": False}
+                for ratio, (vw, vh), (tw, th) in (
+                    ("9x16", (1080, 1920), (360, 640)),
+                    ("16x9", (1920, 1080), (480, 270)),
+                ):
+                    eprops = validate_template_props(
+                        eid,
+                        {**ec["base_props"], "language": "en", "aspect_ratio": "16:9" if ratio == "16x9" else "9:16"},
+                    )
+                    ehtml = hydrate_template_html(eid, eprops)
+                    etmp = os.path.join(out_dir, f"{eid}_{ratio}.html")
+                    Path(etmp).write_text(ehtml, encoding="utf-8")
+                    ctx = browser.new_context(viewport={"width": vw, "height": vh}, device_scale_factor=1)
+                    page = ctx.new_page()
+                    ereqs: list[str] = []
+                    page.on("request", lambda req: ereqs.append(str(req.url)) if str(req.url).startswith(("http://", "https://")) else None)
+                    q = "?aspect=16:9" if ratio == "16x9" else ""
+                    page.goto(f"{Path(etmp).as_uri()}{q}", wait_until="load", timeout=15000)
+                    page.wait_for_function("window.__READY === true", timeout=15000)
+                    if ereqs:
+                        report["external_requests"].extend(ereqs)
+                    page.evaluate("window.__setTime(0.0)")
+                    op_e = float(page.evaluate(f"parseFloat(getComputedStyle(document.querySelector('{ec['opacity_sel']}')).opacity)"))
+                    report["explainer_qa"][eid]["frame0_opacity"][ratio] = round(op_e, 3)
+                    if op_e < 0.85:
+                        raise AssertionError(f"{eid} {ratio} frame-0 opacity {op_e} < 0.85")
+                    page.evaluate("window.__setTime(1.2)")
+                    png_e = page.screenshot(type="png")
+                    out_e = gallery_dir / f"{eid}_{ratio}.webp"
+                    b_e = _save_webp_thumb(png_e, out_e, (tw, th))
+                    report["thumbnails"].append({"file": out_e.name, "bytes": b_e, "kb": round(b_e / 1024, 1)})
+                    ctx.close()
+
+                for lang_code, head_txt in (
+                    ("hi", "ग्रामीण उद्यमियों के लिए नई प्रशिक्षण और वित्त सहायता योजना"),
+                    ("mr", f"प्रशिक्षण आणि ग्रामीण उद्योजकता विकास {XSS_PROBE}"),
+                ):
+                    dprops = validate_template_props(
+                        eid,
+                        {**ec["base_props"], "language": lang_code, "headline": head_txt, "aspect_ratio": "9:16"},
+                    )
+                    dhtml = hydrate_template_html(eid, dprops)
+                    dtmp = os.path.join(out_dir, f"{eid}_{lang_code}.html")
+                    Path(dtmp).write_text(dhtml, encoding="utf-8")
+                    ctx = browser.new_context(viewport={"width": 1080, "height": 1920}, device_scale_factor=1)
+                    page = ctx.new_page()
+                    dialogs2: list[str] = []
+                    page.on("dialog", lambda d: (dialogs2.append(d.message), d.dismiss()))
+                    page.goto(Path(dtmp).as_uri(), wait_until="load", timeout=15000)
+                    page.wait_for_function("window.__READY === true", timeout=15000)
+                    ls_h = str(page.evaluate("getComputedStyle(document.getElementById('headline-text')).letterSpacing"))
+                    ls_k = str(page.evaluate("getComputedStyle(document.getElementById('kicker-text')).letterSpacing"))
+                    if ls_h not in ("0px", "normal") or ls_k not in ("0px", "normal"):
+                        report["explainer_qa"][eid]["letter_spacing_ok"] = False
+                        report["devanagari_letter_spacing_ok"] = False
+                        report["devanagari_failures"].append({"preset": eid, "lang": lang_code, "headline": ls_h, "kicker": ls_k})
+                    if lang_code == "mr":
+                        txt2 = str(page.evaluate("document.getElementById('headline-text').textContent"))
+                        imgs2 = int(page.evaluate("document.querySelectorAll('#headline-text img').length"))
+                        if dialogs2 or imgs2 > 0 or XSS_PROBE not in txt2:
+                            raise AssertionError(f"{eid} XSS probe failed: dialogs={dialogs2} imgs={imgs2}")
+                        report["explainer_qa"][eid]["xss_escaped"] = True
+                    ctx.close()
         finally:
             browser.close()
 
@@ -257,6 +372,68 @@ def run_qa(out_dir: str, gallery_dir: Path = _GALLERY_DIR) -> dict[str, Any]:
         "sample_aspect_ratio": vs.get("sample_aspect_ratio"),
         "wall_sec": mp4_wall,
     }
+
+    # 5) 1.2s 30fps MP4 smoke renders for visual_journalism and white_catalog
+    report["explainer_smoke_mp4s"] = {}
+    for eid, preset_name, extra in (
+        (
+            "visual_journalism",
+            "paper_print",
+            {
+                "kicker": "FIELD REPORT",
+                "date_label": "DEC 2026",
+                "headline": "Verified Trends Reshaping Regional Supply Chains",
+                "highlight_quote": "Direct digital filing cut manual review cycles in half.",
+                "bullets": ["Standardized portal forms", "Automated alerts"],
+                "citation_label": "Annual Brief",
+                "source_title": "Statistical Digest 2026",
+                "page_number": "18",
+            },
+        ),
+        (
+            "white_catalog",
+            "editorial_light",
+            {
+                "kicker": "FEATURE CATALOG",
+                "headline": "Four Core Pillars for Faster Delivery",
+                "items": [
+                    {"label": "Automated Intake", "detail": "Validate inputs cleanly.", "tag": "Speed"},
+                    {"label": "Live Tracking", "detail": "Real-time milestones.", "tag": "Clarity"},
+                ],
+            },
+        ),
+    ):
+        epath = os.path.join(out_dir, f"smoke_{eid}.mp4")
+        ts0 = time.monotonic()
+        render_gsap_segment_mp4(
+            eid,
+            {
+                "style_preset": preset_name,
+                "language": "en",
+                "duration_sec": 1.2,
+                "aspect_ratio": "16:9",
+                "brand_name": "Your Brand",
+                "primary_color": "#0F766E",
+                "accent_color": "#F59E0B",
+                **extra,
+            },
+            epath,
+            width=1920,
+            height=1080,
+            fps=30,
+        )
+        ewall = round(time.monotonic() - ts0, 2)
+        einfo = _ffprobe_stream(epath)
+        evs = next(s for s in einfo["streams"] if s["codec_type"] == "video")
+        report["explainer_smoke_mp4s"][eid] = {
+            "codec": evs.get("codec_name"),
+            "width": evs.get("width"),
+            "height": evs.get("height"),
+            "pix_fmt": evs.get("pix_fmt"),
+            "r_frame_rate": evs.get("r_frame_rate"),
+            "sample_aspect_ratio": evs.get("sample_aspect_ratio"),
+            "wall_sec": ewall,
+        }
 
     sizes = [t["kb"] for t in report["thumbnails"]]
     report["thumbnail_stats"] = {

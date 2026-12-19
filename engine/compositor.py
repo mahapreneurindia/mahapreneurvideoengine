@@ -1551,6 +1551,17 @@ def render_2d_animation_video(
                 tpl_props.setdefault("hero_stat", shot.get("highlight_stat") or sc_data.get("hero_stat") or "")
                 tpl_props.setdefault("claim_short", shot.get("scene_title") or sc_data.get("title") or "")
                 tpl_props.setdefault("citation_label", sc_data.get("citation_label") or "")
+                tpl_props.setdefault("source_title", sc_data.get("source_title") or "")
+                tpl_props.setdefault("page_number", sc_data.get("page_number") or "")
+                tpl_props.setdefault("date_label", sc_data.get("date_label") or "")
+                tpl_props.setdefault("highlight_quote", sc_data.get("highlight_quote") or "")
+                tpl_props.setdefault("subtitle", shot.get("subtitle") or sc_data.get("subtitle") or "")
+                if (shot.get("bullets") or sc_data.get("bullets")) and "bullets" not in tpl_props:
+                    tpl_props["bullets"] = shot.get("bullets") or sc_data.get("bullets")
+                if sc_data.get("items") and "items" not in tpl_props:
+                    tpl_props["items"] = sc_data.get("items")
+                if sc_data.get("snapshot_data_uri") and "snapshot_data_uri" not in tpl_props:
+                    tpl_props["snapshot_data_uri"] = sc_data.get("snapshot_data_uri")
                 tpl_props.setdefault("brand_name", (brand_kit or {}).get("brand_name") if isinstance(brand_kit, dict) else "")
                 tpl_props.setdefault("handle", (brand_kit or {}).get("handle") if isinstance(brand_kit, dict) else "")
                 tpl_props.setdefault("outro_tagline", (brand_kit or {}).get("outro_tagline") if isinstance(brand_kit, dict) else "")

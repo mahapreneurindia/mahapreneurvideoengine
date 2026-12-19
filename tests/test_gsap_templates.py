@@ -16,6 +16,7 @@ from engine.gsap_template_renderer import (
     ALLOWED_STYLE_PRESETS,
     ALLOWED_TEMPLATES,
     COMPATIBLE_TEMPLATE_VERSIONS,
+    EXPLAINER_TEMPLATES,
     STYLE_PRESETS,
     TEMPLATE_VERSION,
     apply_render_budget_guard,
@@ -24,6 +25,7 @@ from engine.gsap_template_renderer import (
     hydrate_template_html,
     is_allowed_photo_uri,
     render_gsap_template_with_fallback,
+    resolve_scene_motion_template,
     serialize_props_safe,
     validate_template_props,
 )
@@ -49,8 +51,78 @@ EXPECTED_CATEGORIES = {"editorial_print", "bold_reels", "dark_premium", "clean_s
 class TestGsapTemplates(unittest.TestCase):
     def test_capability_registered(self) -> None:
         self.assertIn("motion_graphics_v1", CAPABILITIES)
+        self.assertIn("motion_explainers_v1", CAPABILITIES)
         self.assertIn("1.0.0", COMPATIBLE_TEMPLATE_VERSIONS)
         self.assertIn("1.1.0", COMPATIBLE_TEMPLATE_VERSIONS)
+        self.assertIn("1.2.0", COMPATIBLE_TEMPLATE_VERSIONS)
+        self.assertEqual(TEMPLATE_VERSION, "1.2.0")
+        self.assertIn("visual_journalism", EXPLAINER_TEMPLATES)
+        self.assertIn("white_catalog", EXPLAINER_TEMPLATES)
+
+    def test_explainer_props_and_routing(self) -> None:
+        vj = validate_template_props(
+            "visual_journalism",
+            {
+                "style_preset": "paper_print",
+                "date_label": "DEC 2026",
+                "headline": "Policy Summary",
+                "highlight_quote": "Key finding quote",
+                "bullets": ["b1", "b2", "b3", "b4_dropped"],
+                "snapshot_data_uri": "data:image/png;base64,iVBORw0KGgo=",
+            },
+        )
+        self.assertEqual(len(vj["bullets"]), 3)
+        self.assertTrue(vj["snapshot_data_uri"].startswith("data:image/png;base64,"))
+        with self.assertRaises(ValueError):
+            validate_template_props(
+                "visual_journalism",
+                {"snapshot_data_uri": "data:image/svg+xml;base64,PHN2Zz4="},
+            )
+
+        wc = validate_template_props(
+            "white_catalog",
+            {
+                "style_preset": "editorial_light",
+                "subtitle": "Clean overview",
+                "items": [
+                    {"label": f"Item {i}", "detail": "Detail", "tag": "Tag"}
+                    for i in range(6)
+                ],
+            },
+        )
+        self.assertEqual(len(wc["items"]), 4)
+
+        # Top-level explainer routing preserves Scene 1 live website snapshot
+        mt = {"template_id": "visual_journalism", "style_preset": "grainy_gradient", "duration_sec": 12.0}
+        tid_s1_snap, _, reason_snap = resolve_scene_motion_template(
+            shot_or_scene={"title": "Portal"},
+            scene_index=0,
+            has_website_snapshot=True,
+            motion_template=mt,
+            aspect_ratio="16:9",
+        )
+        self.assertIsNone(tid_s1_snap)
+        self.assertEqual(reason_snap, "scene1_has_website_snapshot")
+
+        tid_s2, meta_s2, reason_s2 = resolve_scene_motion_template(
+            shot_or_scene={"title": "Explainer"},
+            scene_index=1,
+            has_website_snapshot=False,
+            motion_template=mt,
+            aspect_ratio="16:9",
+        )
+        self.assertEqual(tid_s2, "visual_journalism")
+        self.assertEqual(meta_s2["style_preset"], "cinematic_dark")  # budget guard downgraded 12s grainy_gradient
+        self.assertEqual(reason_s2, "top_level_visual_journalism")
+
+        # Capability gate blocks explainer when motion_explainers_v1 absent
+        tid_off, _, reason_off = resolve_scene_motion_template(
+            shot_or_scene={"template_id": "white_catalog"},
+            scene_index=0,
+            capabilities=["motion_graphics_v1"],
+        )
+        self.assertIsNone(tid_off)
+        self.assertEqual(reason_off, "explainer_capability_disabled")
 
     def test_style_presets_json_registry(self) -> None:
         raw = json.loads((_REPO_ROOT / "motion_engine" / "style_presets.json").read_text(encoding="utf-8"))

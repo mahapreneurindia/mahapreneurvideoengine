@@ -2005,6 +2005,17 @@ def _run_scene_cached_2d_pipeline(
             tpl_props.setdefault("hero_stat", ch.get("hero_stat") or shot.get("highlight_stat") or "")
             tpl_props.setdefault("claim_short", ch.get("title") or "")
             tpl_props.setdefault("citation_label", ch.get("citation_label") or "")
+            tpl_props.setdefault("source_title", ch.get("source_title") or "")
+            tpl_props.setdefault("page_number", ch.get("page_number") or "")
+            tpl_props.setdefault("date_label", ch.get("date_label") or "")
+            tpl_props.setdefault("highlight_quote", ch.get("highlight_quote") or "")
+            tpl_props.setdefault("subtitle", ch.get("subtitle") or shot.get("subtitle") or "")
+            if (ch.get("bullets") or shot.get("bullets")) and "bullets" not in tpl_props:
+                tpl_props["bullets"] = ch.get("bullets") or shot.get("bullets")
+            if ch.get("items") and "items" not in tpl_props:
+                tpl_props["items"] = ch.get("items")
+            if ch.get("snapshot_data_uri") and "snapshot_data_uri" not in tpl_props:
+                tpl_props["snapshot_data_uri"] = ch.get("snapshot_data_uri")
             tpl_props.setdefault("brand_name", brand_kit.get("brand_name") if isinstance(brand_kit, dict) else "")
             tpl_props.setdefault("handle", brand_kit.get("handle") if isinstance(brand_kit, dict) else "")
             tpl_props.setdefault("outro_tagline", brand_kit.get("outro_tagline") if isinstance(brand_kit, dict) else "")
