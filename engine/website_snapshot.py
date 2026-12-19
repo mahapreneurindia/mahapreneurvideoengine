@@ -103,7 +103,8 @@ def _dismiss_popups(page: Any, target_language: str = "en") -> None:
         except Exception:
             continue
 
-    # 2. Remove any remaining blocking fixed/modal backdrop covering >45% of the viewport
+    # 2. Remove any remaining blocking fixed/modal backdrop covering >45% of the viewport,
+    #    and hide small floating corner chatbot / launcher widgets before snapping.
     try:
         page.evaluate(
             """() => {
@@ -115,6 +116,21 @@ def _dismiss_popups(page: Any, target_language: str = "en") -> None:
                     const r = el.getBoundingClientRect();
                     if (st.position === 'fixed' && r.width >= vw * 0.45 && r.height >= vh * 0.45) {
                         el.remove();
+                    }
+                });
+                const chatRe = /(chat|bot|whatsapp|vaani|vani|assist|helpdesk|feedback|cookie|launcher|widget|float)/i;
+                document.querySelectorAll('body *').forEach((el) => {
+                    const st = window.getComputedStyle(el);
+                    if (!st || st.display === 'none' || st.visibility === 'hidden') return;
+                    if (st.position !== 'fixed' && st.position !== 'sticky') return;
+                    const r = el.getBoundingClientRect();
+                    if (r.width <= 0 || r.height <= 0) return;
+                    const z = parseInt(st.zIndex, 10) || 0;
+                    const meta = [el.id || '', typeof el.className === 'string' ? el.className : '', el.getAttribute('aria-label') || '', el.getAttribute('title') || ''].join(' ');
+                    const isCornerBubble = r.width <= 260 && r.height <= 260 && (r.right >= vw - 180 || r.left <= 180) && r.bottom >= vh - 260;
+                    if ((isCornerBubble && z >= 20) || (chatRe.test(meta) && r.width <= 420 && r.height <= 420 && z >= 10)) {
+                        el.style.setProperty('display', 'none', 'important');
+                        el.style.setProperty('visibility', 'hidden', 'important');
                     }
                 });
                 if (document.body) document.body.style.overflow = 'auto';
@@ -146,7 +162,8 @@ def capture_website_snapshot(
 
     is_mobile = ar_norm == "9:16"
     vw, vh = (430, 932) if is_mobile else (1440, 900)
-    max_cap_h = 2600 if is_mobile else 2400
+    # Keep captures focused around header + updates (~1.8x-2.2x mockup viewport height, never 5000px dumps)
+    max_cap_h = int(round(max(vh, vw * 2.25))) if is_mobile else int(round(vw * 1.35))
     ua = _MOBILE_UA if is_mobile else _DESKTOP_UA
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -190,7 +207,7 @@ def capture_website_snapshot(
                     try:
                         found_y = page.evaluate(
                             """() => {
-                                const kws = ['news & highlights', 'news and highlights', 'latest updates', "what's new", 'notifications', 'tenders', 'announcements', 'circulars', 'news'];
+                                const kws = ['news & events', 'news and events', 'news & highlights', 'news and highlights', 'latest updates', "what's new", 'notifications', 'orders', 'circulars', 'tenders', 'announcements', 'news'];
                                 const els = Array.from(document.querySelectorAll('h1, h2, h3, h4, section, div[class*="news" i], div[class*="update" i], div[class*="tender" i], div[class*="highlight" i]'));
                                 for (const el of els) {
                                     const t = (el.innerText || '').trim().toLowerCase();
@@ -265,7 +282,9 @@ def capture_website_snapshot(
                 "image_data_uri": data_uri,
                 "page_title": title,
                 "domain": parsed.netloc,
-                "image_height": cap_h * 2,
+                "img_width": int(w_im),
+                "img_height": int(h_im),
+                "image_height": int(h_im),
             }
             _SNAPSHOT_CACHE[cache_key] = result
             return dict(result)

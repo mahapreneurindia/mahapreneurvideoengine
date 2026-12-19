@@ -235,6 +235,12 @@ def normalize_text_for_tts(
     lang_cfg = pdict.get(lang) if isinstance(pdict.get(lang), dict) else {}
 
     out = text
+    # 0. Normalize financial/academic year ranges (e.g. "2011-12" -> "2011 to 12") so TTS never speaks "dash"
+    out = re.sub(
+        r"\b((?:19|20)\d{2})\s*[-–—]\s*(\d{2}|\d{4})\b",
+        r"\1 to \2" if lang == "en" else r"\1 \2",
+        out,
+    )
     # 1. Symbols & units (strictly before digits for Rs./₹ so 'understanding'/'first'/'numbers' are never corrupted)
     if lang == "mr":
         out = re.sub(r"\s*%", " टक्के", out)

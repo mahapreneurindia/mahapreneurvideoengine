@@ -113,9 +113,12 @@ def _wrap_svg_lines(text: str, max_chars_per_line: int = 14, max_lines: int = 2)
 
 
 def _is_grounded_stat(stat_txt: str, shot: dict[str, Any]) -> bool:
-    """Reject unitless bare integer stats unless grounded in scene copy or paired with a unit/symbol."""
+    """Reject dates/date-fragments and unitless bare integer stats unless grounded in scene copy or paired with a unit/symbol."""
     s = str(stat_txt or "").strip()
     if not s:
+        return False
+    # Never render dates or truncated date fragments (e.g. "07-10", "07-10-2026", "2026-10-07", "10/07", "07.10.2026") inside stat gauges/donuts
+    if re.fullmatch(r"\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|\d{1,4}\.\d{1,2}\.\d{1,4}", s):
         return False
     if re.fullmatch(r"\d+(?:\.\d+)?", s):
         if any(sym in s for sym in ("%", "₹", "$", "€", "£", "+")):
@@ -431,7 +434,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         raw_chk = shot_d.get("checklist") or shot_d.get("checklist_items") or shot_d.get("bullets") or []
         chk_items: list[str] = []
         for c in list(raw_chk):
-            txt_c = _truncate_words_safely(_loc_svg(str(c).strip()), max_chars=52, max_words=8)
+            txt_c = _truncate_words_safely(_loc_svg(str(c).strip()), max_chars=96, max_words=14)
             if txt_c:
                 chk_items.append(txt_c)
         chk_items = chk_items[:3]
@@ -620,7 +623,18 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
           <div class="hook-bar-track"><div class="hook-bar-fill" id="hook-bar-fill"></div></div>
         </div>"""
 
-    # Stat spotlight: strictly for short numeric stats (<= 6 chars) with overflow: visible
+    # Stat spotlight: strictly for grounded short numeric stats (<= 6 chars, never dates) with overflow: visible
+    if not _is_grounded_stat(stat_txt, shot_d):
+        safe_title = html.escape(transliterate_marathi_text(str(shot_d.get("title") or shot_d.get("scene_title") or "")[:64]))
+        return f"""
+        <div class="glass-hero hook-card" id="glass-hero" data-kind="hook_alert">
+          <div class="hook-live-row">
+            <span class="live-dot" id="hook-live-dot"></span>
+            <span class="hook-kicker">{html.escape(stat_txt.strip() or "UPDATE")}</span>
+          </div>
+          <div class="hook-headline">{safe_title}</div>
+          <div class="hook-bar-track"><div class="hook-bar-fill" id="hook-bar-fill"></div></div>
+        </div>"""
     ring_lbl = html.escape((stat_txt.strip() or f"#{shot_d.get('index', 0) + 1:02d}")[:6])
     ring_fs = 42 if len(ring_lbl) <= 4 else 32
     sub_lbl = html.escape(transliterate_marathi_text(str(shot_d.get("title") or shot_d.get("scene_title") or "")[:36]))
@@ -664,6 +678,9 @@ def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
     if not img_uri:
         return ""
     domain = html.escape(str(snapshot.get("domain") or "portal"))
+    img_w = int(snapshot.get("img_width") or snapshot.get("image_width") or 0)
+    img_h = int(snapshot.get("img_height") or snapshot.get("image_height") or 0)
+    dim_attrs = f' data-img-w="{img_w}" data-img-h="{img_h}"' if (img_w > 0 and img_h > 0) else ""
     if is_portrait:
         return f"""
         <div class="device-frame phone-frame">
@@ -671,7 +688,7 @@ def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
             <span class="phone-notch"></span>
             <span class="domain-pill">https://{domain}</span>
           </div>
-          <div class="mockup-viewport"><img id="website-shot" src="{img_uri}" alt="{domain}" /></div>
+          <div class="mockup-viewport"><img id="website-shot" src="{img_uri}" alt="{domain}"{dim_attrs} /></div>
         </div>"""
     return f"""
     <div class="device-frame browser-frame">
@@ -681,7 +698,7 @@ def _website_mockup_markup(snapshot: dict[str, Any], is_portrait: bool) -> str:
         </div>
         <div class="domain-pill">https://{domain}</div>
       </div>
-      <div class="mockup-viewport"><img id="website-shot" src="{img_uri}" alt="{domain}" /></div>
+      <div class="mockup-viewport"><img id="website-shot" src="{img_uri}" alt="{domain}"{dim_attrs} /></div>
     </div>"""
 
 
@@ -1665,15 +1682,30 @@ window.__setTime = function(t) {{
     }});
   }}
 
-  // Live website scroll-pan + 1.00 -> 1.03 zoom (cubic-bezier(0.25, 0.1, 0.25, 1) curve)
+  // Clamped live website scroll-pan with hold -> easeInOutCubic -> hold pacing (zero overscroll void)
   const webShot = document.getElementById('website-shot');
   if (webShot && webShot.parentElement) {{
+    const vpW = webShot.parentElement.clientWidth || 430;
     const vpH = webShot.parentElement.clientHeight || 360;
-    const imgH = webShot.getBoundingClientRect().height / (1 + 0.03 * prog) || webShot.naturalHeight || vpH;
-    const maxPan = Math.max(0, imgH - vpH);
-    const cp = prog < 0.5 ? 2 * prog * prog : 1 - Math.pow(-2 * prog + 2, 2) / 2;
-    const panY = -(maxPan * cp);
-    const zoom = 1.0 + 0.03 * prog;
+    const natW = parseFloat(webShot.getAttribute('data-img-w')) || webShot.naturalWidth || 0;
+    const natH = parseFloat(webShot.getAttribute('data-img-h')) || webShot.naturalHeight || 0;
+    const renderedH = (natW > 0 && natH > 0) ? (vpW * (natH / natW)) : (webShot.getBoundingClientRect().height || vpH);
+    const rawMaxScroll = Math.max(0, renderedH - vpH);
+    const maxPanPx = vpH * 1.1; // gentle 0.8x-1.3x mockup viewport travel cap
+    const targetPan = Math.min(rawMaxScroll, maxPanPx);
+    let ep = 0;
+    if (targetPan > 0) {{
+      if (prog <= 0.18) {{
+        ep = 0;
+      }} else if (prog >= 0.82) {{
+        ep = 1;
+      }} else {{
+        const u = (prog - 0.18) / (0.82 - 0.18);
+        ep = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      }}
+    }}
+    const panY = -Math.max(0, Math.min(rawMaxScroll, targetPan * ep));
+    const zoom = (targetPan > 0) ? (1.0 + 0.025 * ep) : 1.0;
     webShot.style.transform = `translateY(${{panY.toFixed(1)}}px) scale(${{zoom.toFixed(4)}})`;
   }}
 
