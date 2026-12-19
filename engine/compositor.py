@@ -1562,6 +1562,8 @@ def render_2d_animation_video(
                     tpl_props["items"] = sc_data.get("items")
                 if sc_data.get("snapshot_data_uri") and "snapshot_data_uri" not in tpl_props:
                     tpl_props["snapshot_data_uri"] = sc_data.get("snapshot_data_uri")
+                if sc_data.get("motif_key") and "motif_key" not in tpl_props:
+                    tpl_props["motif_key"] = sc_data.get("motif_key")
                 tpl_props.setdefault("brand_name", (brand_kit or {}).get("brand_name") if isinstance(brand_kit, dict) else "")
                 tpl_props.setdefault("handle", (brand_kit or {}).get("handle") if isinstance(brand_kit, dict) else "")
                 tpl_props.setdefault("outro_tagline", (brand_kit or {}).get("outro_tagline") if isinstance(brand_kit, dict) else "")

@@ -17,6 +17,7 @@ CAPABILITIES: list[str] = [
     "multilang_v1",
     "motion_graphics_v1",
     "motion_explainers_v1",
+    "motion_explainers_v2",
 ]
 
 

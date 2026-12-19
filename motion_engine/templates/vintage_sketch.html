@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vintage Sketch Explainer</title>
+<style>
+  @font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Noto Sans Devanagari';
+    src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Noto Sans Devanagari';
+    src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+
+  :root {
+    --primary: #7C2D12;
+    --accent: #B45309;
+    --bg: #F2E7D3;
+    --surface: #FBF6EC;
+    --ink: #2C2117;
+    --muted: #6B5744;
+    --rule: #4A3728;
+    --font-stack: Georgia, 'Times New Roman', 'Inter', 'Noto Sans Devanagari', serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 1080px; height: 1920px; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-stack); -webkit-font-smoothing: antialiased;
+  }
+  html.landscape, body.landscape { width: 1920px; height: 1080px; }
+
+  body.lang-en { --font-stack: Georgia, 'Times New Roman', 'Inter', 'Noto Sans Devanagari', serif; }
+  body.lang-deva { --font-stack: 'Noto Sans Devanagari', 'Inter', sans-serif; }
+
+  [data-lang="hi"], [data-lang="hi"] *,
+  [data-lang="mr"], [data-lang="mr"] * {
+    letter-spacing: 0 !important;
+  }
+
+  /* All 10 style_presets.json skins */
+  body.preset-editorial_light { --bg: #F2E7D3; --surface: #FBF6EC; --ink: #2C2117; --muted: #6B5744; --rule: #4A3728; }
+  body.preset-poster_color_block { --bg: var(--primary); --surface: #FBF6EC; --ink: #2C2117; --muted: #5C4938; --rule: #2C2117; }
+  body.preset-cinematic_dark { --bg: #12100E; --surface: #1C1814; --ink: #F2E7D3; --muted: #C2B097; --rule: #C2B097; }
+  body.preset-paper_print { --bg: #F4EFE6; --surface: #FFFDF8; --ink: #1C1917; --muted: #57534E; --rule: #292524; }
+  body.preset-retro_analog { --bg: #1A1816; --surface: #26221D; --ink: #F3EAD8; --muted: #C8BFA9; --rule: #C8BFA9; }
+  body.preset-brutalist_mono { --bg: #F5F5F4; --surface: #FFFFFF; --ink: #0A0A0A; --muted: #3F3F46; --rule: #0A0A0A; }
+  body.preset-pastel_playful { --bg: #F4EEE6; --surface: #FFFFFF; --ink: #2C2117; --muted: #5C4B3B; --rule: var(--primary); }
+  body.preset-luxury_dark { --bg: #0B0B0D; --surface: #151411; --ink: #F8F4EC; --muted: #C9B99B; --rule: #D8B978; }
+  body.preset-flat_pop_photos { --bg: #EFE9DF; --surface: #FFFFFF; --ink: #1E1B18; --muted: #57534E; --rule: #1E1B18; }
+  body.preset-grainy_gradient { --bg: #131118; --surface: #1E1B24; --ink: #F3EAD8; --muted: #C8BFA9; --rule: #C8BFA9; }
+
+  #stage {
+    position: relative; width: 100%; height: 100%;
+    background: var(--bg); overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 156px 124px 326px 84px; gap: 24px;
+  }
+  body.landscape #stage { padding: 68px 104px 68px 104px; gap: 20px; }
+
+  .grain-overlay {
+    position: absolute; inset: 0; pointer-events: none;
+    opacity: 0.16; z-index: 1; background-repeat: repeat; background-size: 128px 128px;
+    transform: translateZ(0);
+  }
+  .scanlines {
+    position: absolute; inset: 0; pointer-events: none; display: none; z-index: 1;
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0px, rgba(0, 0, 0, 0.16) 2px, transparent 2px, transparent 6px);
+  }
+  body.preset-retro_analog .scanlines { display: block; }
+
+  /* Ornamental double-rule frame */
+  .frame-outer {
+    position: absolute; inset: 34px; border: 3px solid var(--rule);
+    pointer-events: none; z-index: 2; opacity: 0.65;
+  }
+  .frame-inner {
+    position: absolute; inset: 46px; border: 1.5px solid var(--rule);
+    pointer-events: none; z-index: 2; opacity: 0.45;
+  }
+  body.portrait .frame-outer { inset: 112px 92px 286px 46px; }
+  body.portrait .frame-inner { inset: 124px 104px 298px 58px; }
+
+  /* Archival header */
+  .archival-header {
+    position: relative; z-index: 3;
+    display: flex; align-items: center; justify-content: space-between; gap: 20px;
+    border-bottom: 2px solid var(--rule); padding-bottom: 16px;
+  }
+  .header-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-width: 0; }
+  .stamp-seal {
+    width: 82px; height: 82px; border-radius: 999px; flex-shrink: 0;
+    border: 3px double var(--accent); background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; text-align: center; color: var(--accent);
+    padding: 6px; transform: rotate(-6deg); font-variant-numeric: tabular-nums;
+  }
+  .kicker-txt {
+    font-size: 24px; font-weight: 700; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.12em;
+  }
+  body.lang-deva .kicker-txt { text-transform: none; }
+  .brand-row { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+  .logo-box {
+    width: 48px; height: 48px; border-radius: 8px; background: #FFFFFF;
+    border: 2px solid var(--rule); display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .logo-box img { width: 38px; height: 38px; object-fit: contain; display: none; }
+  .logo-mono { font-size: 24px; font-weight: 700; color: var(--primary); }
+  .brand-name { font-size: 24px; font-weight: 700; color: var(--ink); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Headline + engraving motif */
+  .title-band {
+    position: relative; z-index: 3;
+    display: flex; align-items: center; gap: 24px; opacity: 1;
+  }
+  .engraving-medallion {
+    width: 100px; height: 100px; border-radius: 999px; flex-shrink: 0;
+    border: 2.5px solid var(--rule); background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .engraving-medallion svg { width: 58px; height: 58px; color: var(--accent); }
+  #headline-text {
+    font-size: 56px; font-weight: 700; line-height: 1.18; color: var(--ink);
+    white-space: normal; word-break: normal; overflow-wrap: break-word; opacity: 1;
+  }
+  body.lang-deva #headline-text { line-height: 1.38; }
+  body.landscape #headline-text { font-size: 46px; }
+  #headline-text.is-long { font-size: 44px; }
+  body.landscape #headline-text.is-long { font-size: 38px; }
+
+  .rule-svg { position: relative; z-index: 3; width: 100%; height: 18px; }
+  .rule-line { stroke: var(--accent); stroke-width: 3; fill: none; }
+
+  /* Main archival stage */
+  .archival-body {
+    position: relative; z-index: 3; flex: 1;
+    display: flex; flex-direction: column; justify-content: center; gap: 22px;
+  }
+  body.landscape .archival-body { flex-direction: row; align-items: center; gap: 36px; }
+
+  .plate-frame {
+    display: none; width: 100%; padding: 12px;
+    background: var(--surface); border: 2px solid var(--rule);
+  }
+  .plate-frame.is-active { display: block; }
+  body.landscape .plate-frame { flex: 0.95; }
+  .plate-inner { width: 100%; height: 420px; overflow: hidden; border: 1.5px solid var(--rule); }
+  body.landscape .plate-inner { height: 370px; }
+  #photo-img { width: 100%; height: 100%; object-fit: cover; filter: sepia(0.55) contrast(1.12); display: block; }
+
+  .quote-plate {
+    background: var(--surface); border-top: 2px solid var(--rule); border-bottom: 2px solid var(--rule);
+    padding: 24px 28px;
+  }
+  body.landscape .quote-plate { flex: 0.9; }
+  #highlight-quote {
+    font-size: 30px; font-style: italic; line-height: 1.4; color: var(--ink);
+    white-space: normal; word-break: normal; overflow-wrap: break-word;
+  }
+  body.lang-deva #highlight-quote { font-style: normal; line-height: 1.48; }
+
+  .ledger-list { display: flex; flex-direction: column; gap: 16px; width: 100%; }
+  body.landscape .ledger-list { flex: 1.1; }
+  .ledger-row {
+    display: flex; align-items: flex-start; gap: 16px;
+    border-bottom: 1.5px dashed var(--rule); padding-bottom: 14px;
+    opacity: 1;
+  }
+  .ledger-num {
+    font-size: 26px; font-weight: 700; color: var(--accent);
+    font-variant-numeric: tabular-nums; flex-shrink: 0;
+  }
+  .ledger-txt {
+    font-size: 26px; font-weight: 400; line-height: 1.36; color: var(--ink);
+    white-space: normal; word-break: normal; overflow-wrap: break-word;
+  }
+  body.landscape .ledger-txt { font-size: 23px; }
+
+  /* Archival footer plate */
+  .footer-plate {
+    position: relative; z-index: 3;
+    border-top: 2px solid var(--rule); padding-top: 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    font-size: 20px; color: var(--muted);
+  }
+  .progress-track {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(74, 55, 40, 0.22); z-index: 4;
+  }
+  .progress-fill { width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0.02); }
+</style>
+</head>
+<body class="lang-en preset-editorial_light" data-lang="en">
+  <!-- Self-contained offline SVG engraving motif pack -->
+  <svg width="0" height="0" style="position:absolute;overflow:hidden;" aria-hidden="true">
+    <defs>
+      <symbol id="motif-spark" viewBox="0 0 64 64">
+        <path d="M32 8 L36 26 L56 32 L36 38 L32 56 L28 38 L8 32 L28 26 Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="motif-chart" viewBox="0 0 64 64">
+        <path d="M10 52 H54 M16 52 V34 M28 52 V24 M40 52 V14 M16 30 L28 22 L40 12 L50 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="motif-alert" viewBox="0 0 64 64">
+        <path d="M32 10 L54 50 H10 Z M32 24 V38 M32 44 V46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="motif-guide" viewBox="0 0 64 64">
+        <path d="M14 10 H50 V54 H14 Z M22 22 H42 M22 32 H42 M22 42 H34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="motif-money" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="3"/>
+        <path d="M22 22 H42 M22 29 H42 M26 22 C35 22 36 35 24 36 L39 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="motif-globe" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="3"/>
+        <ellipse cx="32" cy="32" rx="9" ry="22" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <line x1="10" y1="32" x2="54" y2="32" stroke="currentColor" stroke-width="2.5"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div id="stage">
+    <div class="grain-overlay" id="grain-overlay" aria-hidden="true"></div>
+    <div class="scanlines" aria-hidden="true"></div>
+    <div class="frame-outer" aria-hidden="true"></div>
+    <div class="frame-inner" aria-hidden="true"></div>
+
+    <div class="archival-header" id="archival-header">
+      <div class="header-left">
+        <div class="stamp-seal" id="stamp-seal">ARCH</div>
+        <span class="kicker-txt" id="kicker-text">ARCHIVE</span>
+      </div>
+      <div class="brand-row">
+        <div class="logo-box">
+          <img id="logo-img" alt="Logo" />
+          <span class="logo-mono" id="logo-mono">B</span>
+        </div>
+        <span class="brand-name" id="brand-name">Your Brand</span>
+      </div>
+    </div>
+
+    <div class="title-band" id="title-band">
+      <div class="engraving-medallion">
+        <svg viewBox="0 0 64 64" id="motif-svg" aria-hidden="true"></svg>
+      </div>
+      <h1 id="headline-text">Archival Briefing</h1>
+    </div>
+
+    <svg class="rule-svg" viewBox="0 0 1000 18" preserveAspectRatio="none" aria-hidden="true">
+      <path class="rule-line" id="rule-line" d="M 0 9 L 1000 9"></path>
+    </svg>
+
+    <div class="archival-body">
+      <div class="plate-frame" id="plate-frame">
+        <div class="plate-inner">
+          <img id="photo-img" alt="Engraved plate" />
+        </div>
+      </div>
+
+      <div class="quote-plate" id="quote-plate" style="display:none;">
+        <p id="highlight-quote"></p>
+      </div>
+
+      <div class="ledger-list" id="ledger-list"></div>
+    </div>
+
+    <div class="footer-plate" id="footer-plate" style="visibility:hidden;">
+      <span id="source-left"></span>
+      <span id="page-right"></span>
+    </div>
+
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+  </div>
+
+  <script id="template-props" type="application/json">{}</script>
+  <script src="../lib/gsap.min.js"></script>
+  <script>
+    (function () {
+      const PRESETS = new Set([
+        'editorial_light', 'poster_color_block', 'cinematic_dark', 'paper_print',
+        'retro_analog', 'brutalist_mono', 'pastel_playful', 'luxury_dark',
+        'flat_pop_photos', 'grainy_gradient',
+      ]);
+      const MOTIFS = ['spark', 'chart', 'alert', 'guide', 'money', 'globe'];
+
+      function isSafeUrl(val) {
+        if (typeof val !== 'string') return false;
+        const s = val.trim();
+        return s.startsWith('data:image/') || s.startsWith('https://');
+      }
+
+      function isSafePhotoUrl(val) {
+        if (typeof val !== 'string') return false;
+        const s = val.trim();
+        return (
+          s.startsWith('data:image/png;base64,') ||
+          s.startsWith('data:image/jpeg;base64,') ||
+          s.startsWith('data:image/webp;base64,') ||
+          s.startsWith('https://')
+        );
+      }
+
+      function isHexColor(val) {
+        return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+      }
+
+      function readProps() {
+        try {
+          const el = document.getElementById('template-props');
+          const parsed = JSON.parse(el ? el.textContent : '{}');
+          return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_err) {
+          return {};
+        }
+      }
+
+      function pickMotif(requested, seedText) {
+        const key = String(requested || 'auto').trim().toLowerCase();
+        if (MOTIFS.indexOf(key) !== -1) return key;
+        let h = 0;
+        const s = String(seedText || '');
+        for (let i = 0; i < s.length; i += 1) {
+          h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+        }
+        return MOTIFS[Math.abs(h) % MOTIFS.length];
+      }
+
+      function bakeDeterministicGrainTile(seed) {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        const img = ctx.createImageData(size, size);
+        const data = img.data;
+        let s = seed >>> 0;
+        function nextRand() {
+          s = (s + 0x6D2B79F5) >>> 0;
+          let t = Math.imul(s ^ (s >>> 15), 1 | s);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        for (let i = 0; i < data.length; i += 4) {
+          const v = (nextRand() * 255) | 0;
+          data[i] = v; data[i + 1] = Math.round(v * 0.92); data[i + 2] = Math.round(v * 0.78); data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        return canvas.toDataURL('image/png');
+      }
+
+      const props = readProps();
+      const params = new URLSearchParams(window.location.search);
+      const isLandscape = (
+        props.aspect_ratio === '16:9' ||
+        Number(props.width) > Number(props.height) ||
+        params.get('aspect') === '16:9'
+      );
+      const dur = Math.max(0.5, Math.min(30.0, Number(props.duration_sec) || 4.0));
+      const langRaw = String(props.language || 'en').toLowerCase().split('-')[0];
+      const langNorm = (langRaw === 'hi' || langRaw === 'mr') ? langRaw : 'en';
+      const isDeva = langNorm === 'hi' || langNorm === 'mr';
+      const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
+
+      const classes = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset, isLandscape ? 'landscape' : 'portrait'];
+      if (isLandscape) document.documentElement.classList.add('landscape');
+      document.body.className = classes.join(' ');
+      document.documentElement.lang = langNorm;
+      document.documentElement.setAttribute('data-lang', langNorm);
+      document.body.setAttribute('data-lang', langNorm);
+
+      if (isHexColor(props.primary_color)) document.documentElement.style.setProperty('--primary', props.primary_color.trim());
+      if (isHexColor(props.accent_color)) document.documentElement.style.setProperty('--accent', props.accent_color.trim());
+
+      const grainEl = document.getElementById('grain-overlay');
+      if (grainEl) {
+        const tileUrl = bakeDeterministicGrainTile(0x5F3759DF);
+        if (tileUrl) grainEl.style.backgroundImage = 'url("' + tileUrl + '")';
+      }
+
+      const brandName = String(props.brand_name || 'Your Brand').trim().slice(0, 64);
+      document.getElementById('brand-name').textContent = brandName;
+
+      const kicker = String(props.kicker || 'ARCHIVE').trim().slice(0, 48);
+      document.getElementById('kicker-text').textContent = kicker;
+
+      const sealText = String(props.date_label || kicker).trim().slice(0, 10).toUpperCase();
+      document.getElementById('stamp-seal').textContent = sealText;
+
+      const headlineText = String(props.headline || '').trim().slice(0, 180) || brandName;
+      const headlineEl = document.getElementById('headline-text');
+      headlineEl.textContent = headlineText;
+      if (headlineText.length > 68) headlineEl.classList.add('is-long');
+
+      const chosenMotif = pickMotif(props.motif_key, kicker + ' ' + headlineText);
+      const motifSvg = document.getElementById('motif-svg');
+      const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      useEl.setAttribute('href', '#motif-' + chosenMotif);
+      motifSvg.appendChild(useEl);
+
+      const logoImg = document.getElementById('logo-img');
+      const logoMono = document.getElementById('logo-mono');
+      logoMono.textContent = (brandName[0] || 'B').toUpperCase();
+      let logoPromise = Promise.resolve();
+      if (isSafeUrl(props.logo_data_uri)) {
+        logoPromise = new Promise((resolve) => {
+          logoImg.onload = () => { logoImg.style.display = 'block'; logoMono.style.display = 'none'; resolve(); };
+          logoImg.onerror = () => resolve();
+          logoImg.src = props.logo_data_uri.trim();
+        });
+      }
+
+      const imgUri = isSafePhotoUrl(props.photo_data_uri)
+        ? props.photo_data_uri.trim()
+        : (isSafePhotoUrl(props.snapshot_data_uri) ? props.snapshot_data_uri.trim() : '');
+      let imgPromise = Promise.resolve();
+      if (imgUri) {
+        const frame = document.getElementById('plate-frame');
+        const pImg = document.getElementById('photo-img');
+        imgPromise = new Promise((resolve) => {
+          pImg.onload = () => { frame.classList.add('is-active'); resolve(); };
+          pImg.onerror = () => resolve();
+          pImg.src = imgUri;
+        });
+      } else {
+        const quoteTxt = String(props.highlight_quote || '').trim().slice(0, 220);
+        if (quoteTxt) {
+          document.getElementById('highlight-quote').textContent = quoteTxt;
+          document.getElementById('quote-plate').style.display = 'block';
+        }
+      }
+
+      const bullets = Array.isArray(props.bullets) ? props.bullets.slice(0, 3) : [];
+      const ledgerEl = document.getElementById('ledger-list');
+      const rowEls = [];
+      for (let i = 0; i < bullets.length; i += 1) {
+        const bt = String(bullets[i] || '').trim().slice(0, 140);
+        if (!bt) continue;
+        const row = document.createElement('div');
+        row.className = 'ledger-row';
+        const num = document.createElement('span');
+        num.className = 'ledger-num';
+        num.textContent = String(i + 1).padStart(2, '0');
+        const txt = document.createElement('span');
+        txt.className = 'ledger-txt';
+        txt.textContent = bt;
+        row.appendChild(num);
+        row.appendChild(txt);
+        ledgerEl.appendChild(row);
+        rowEls.push(row);
+      }
+
+      const srcParts = [props.citation_label, props.source_title].map((x) => String(x || '').trim()).filter(Boolean);
+      const pg = String(props.page_number || '').trim();
+      if (srcParts.length > 0 || pg) {
+        document.getElementById('source-left').textContent = srcParts.join(' — ');
+        document.getElementById('page-right').textContent = pg ? ('p. ' + pg.replace(/^p\.?\s*/i, '')) : '';
+        document.getElementById('footer-plate').style.visibility = 'visible';
+      }
+
+      const ruleLine = document.getElementById('rule-line');
+      ruleLine.style.strokeDasharray = '1000';
+      ruleLine.style.strokeDashoffset = '650';
+
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo('#archival-header', { opacity: 0.92, y: -10 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, 0);
+      tl.fromTo('#title-band', { opacity: 0.94, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' }, 0);
+      tl.fromTo(ruleLine, { strokeDashoffset: 650 }, { strokeDashoffset: 0, duration: Math.min(0.95, dur * 0.4), ease: 'power2.out' }, 0);
+      tl.fromTo('#quote-plate', { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' }, 0.08);
+      rowEls.forEach((el, idx) => {
+        tl.fromTo(el, { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.38, ease: 'power2.out' }, 0.1 + idx * 0.12);
+      });
+      tl.fromTo('#progress-fill', { scaleX: 0.02 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+
+      window.__DURATION_SEC = dur;
+      window.__READY = false;
+      window.__setTime = function (t) {
+        const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
+        tl.seek(clamped, false);
+        return clamped;
+      };
+
+      (async function init() {
+        await Promise.all([document.fonts.ready, logoPromise, imgPromise]);
+        window.__setTime(0);
+        window.__READY = true;
+      })();
+    })();
+  </script>
+</body>
+</html>

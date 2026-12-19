@@ -2016,6 +2016,8 @@ def _run_scene_cached_2d_pipeline(
                 tpl_props["items"] = ch.get("items")
             if ch.get("snapshot_data_uri") and "snapshot_data_uri" not in tpl_props:
                 tpl_props["snapshot_data_uri"] = ch.get("snapshot_data_uri")
+            if ch.get("motif_key") and "motif_key" not in tpl_props:
+                tpl_props["motif_key"] = ch.get("motif_key")
             tpl_props.setdefault("brand_name", brand_kit.get("brand_name") if isinstance(brand_kit, dict) else "")
             tpl_props.setdefault("handle", brand_kit.get("handle") if isinstance(brand_kit, dict) else "")
             tpl_props.setdefault("outro_tagline", brand_kit.get("outro_tagline") if isinstance(brand_kit, dict) else "")

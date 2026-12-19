@@ -16,13 +16,28 @@ import time
 from pathlib import Path
 from typing import Any
 
-TEMPLATE_VERSION = "1.2.0"
-COMPATIBLE_TEMPLATE_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0")
+TEMPLATE_VERSION = "1.3.0"
+COMPATIBLE_TEMPLATE_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", "1.2.0", "1.3.0")
 DEFAULT_MP4_CRF = 22
 
 EXPLAINER_TEMPLATES: tuple[str, ...] = (
     "visual_journalism",
     "white_catalog",
+)
+
+EXPLAINER_V2_TEMPLATES: tuple[str, ...] = (
+    "cartoon_collage",
+    "vintage_sketch",
+)
+
+ALLOWED_MOTIF_KEYS: tuple[str, ...] = (
+    "auto",
+    "spark",
+    "chart",
+    "alert",
+    "guide",
+    "money",
+    "globe",
 )
 
 ALLOWED_TEMPLATES: tuple[str, ...] = (
@@ -31,6 +46,8 @@ ALLOWED_TEMPLATES: tuple[str, ...] = (
     "brand_bumper_3s",
     "visual_journalism",
     "white_catalog",
+    "cartoon_collage",
+    "vintage_sketch",
 )
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -220,6 +237,9 @@ def validate_template_props(template_id: str, props: dict[str, Any] | None) -> d
         if clean_items:
             out["items"] = clean_items
 
+    raw_motif = str(props.get("motif_key") or "auto").strip().lower()
+    out["motif_key"] = raw_motif if raw_motif in ALLOWED_MOTIF_KEYS else "auto"
+
     default_dur = 3.0 if tid == "brand_bumper_3s" else 3.5
     max_dur = 15.0 if tid == "brand_bumper_3s" else 30.0
     try:
@@ -345,6 +365,8 @@ def resolve_scene_motion_template(
     if explicit_id and explicit_id in ALLOWED_TEMPLATES and not is_outro:
         if explicit_id in EXPLAINER_TEMPLATES and "motion_explainers_v1" not in capabilities:
             return (None, {}, "explainer_capability_disabled")
+        if explicit_id in EXPLAINER_V2_TEMPLATES and "motion_explainers_v2" not in capabilities:
+            return (None, {}, "explainer_v2_capability_disabled")
         preset = str(src.get("style_preset") or mt_preset or ("cinematic_dark" if explicit_id == "brand_bumper_3s" else "editorial_light")).strip()
         if preset not in ALLOWED_STYLE_PRESETS:
             preset = "editorial_light"
@@ -416,6 +438,13 @@ def resolve_scene_motion_template(
     if mt_id in EXPLAINER_TEMPLATES:
         if "motion_explainers_v1" not in capabilities:
             return (None, {}, "explainer_capability_disabled")
+        if scene_index == 0 and has_website_snapshot:
+            return (None, {}, "scene1_has_website_snapshot")
+        return (mt_id, base_meta, f"top_level_{mt_id}")
+
+    if mt_id in EXPLAINER_V2_TEMPLATES:
+        if "motion_explainers_v2" not in capabilities:
+            return (None, {}, "explainer_v2_capability_disabled")
         if scene_index == 0 and has_website_snapshot:
             return (None, {}, "scene1_has_website_snapshot")
         return (mt_id, base_meta, f"top_level_{mt_id}")

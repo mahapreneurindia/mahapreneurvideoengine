@@ -13,10 +13,12 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from engine.gsap_template_renderer import (
+    ALLOWED_MOTIF_KEYS,
     ALLOWED_STYLE_PRESETS,
     ALLOWED_TEMPLATES,
     COMPATIBLE_TEMPLATE_VERSIONS,
     EXPLAINER_TEMPLATES,
+    EXPLAINER_V2_TEMPLATES,
     STYLE_PRESETS,
     TEMPLATE_VERSION,
     apply_render_budget_guard,
@@ -52,12 +54,52 @@ class TestGsapTemplates(unittest.TestCase):
     def test_capability_registered(self) -> None:
         self.assertIn("motion_graphics_v1", CAPABILITIES)
         self.assertIn("motion_explainers_v1", CAPABILITIES)
-        self.assertIn("1.0.0", COMPATIBLE_TEMPLATE_VERSIONS)
-        self.assertIn("1.1.0", COMPATIBLE_TEMPLATE_VERSIONS)
-        self.assertIn("1.2.0", COMPATIBLE_TEMPLATE_VERSIONS)
-        self.assertEqual(TEMPLATE_VERSION, "1.2.0")
+        self.assertIn("motion_explainers_v2", CAPABILITIES)
+        for ver in ("1.0.0", "1.1.0", "1.2.0", "1.3.0"):
+            self.assertIn(ver, COMPATIBLE_TEMPLATE_VERSIONS)
+        self.assertEqual(TEMPLATE_VERSION, "1.3.0")
+        self.assertEqual(len(ALLOWED_TEMPLATES), 7)
         self.assertIn("visual_journalism", EXPLAINER_TEMPLATES)
         self.assertIn("white_catalog", EXPLAINER_TEMPLATES)
+        self.assertIn("cartoon_collage", EXPLAINER_V2_TEMPLATES)
+        self.assertIn("vintage_sketch", EXPLAINER_V2_TEMPLATES)
+
+    def test_explainer_v2_motif_and_routing(self) -> None:
+        for mk in ALLOWED_MOTIF_KEYS:
+            v = validate_template_props("cartoon_collage", {"motif_key": mk})
+            self.assertEqual(v["motif_key"], mk)
+        bad_motif = validate_template_props("vintage_sketch", {"motif_key": "evil_svg"})
+        self.assertEqual(bad_motif["motif_key"], "auto")
+
+        mt = {"template_id": "cartoon_collage", "style_preset": "grainy_gradient", "duration_sec": 12.0}
+        tid_s1_snap, _, reason_snap = resolve_scene_motion_template(
+            shot_or_scene={"title": "Portal"},
+            scene_index=0,
+            has_website_snapshot=True,
+            motion_template=mt,
+            aspect_ratio="9:16",
+        )
+        self.assertIsNone(tid_s1_snap)
+        self.assertEqual(reason_snap, "scene1_has_website_snapshot")
+
+        tid_s2, meta_s2, reason_s2 = resolve_scene_motion_template(
+            shot_or_scene={"title": "Explainer"},
+            scene_index=1,
+            has_website_snapshot=False,
+            motion_template=mt,
+            aspect_ratio="16:9",
+        )
+        self.assertEqual(tid_s2, "cartoon_collage")
+        self.assertEqual(meta_s2["style_preset"], "cinematic_dark")
+        self.assertEqual(reason_s2, "top_level_cartoon_collage")
+
+        tid_off, _, reason_off = resolve_scene_motion_template(
+            shot_or_scene={"template_id": "vintage_sketch"},
+            scene_index=0,
+            capabilities=["motion_graphics_v1", "motion_explainers_v1"],
+        )
+        self.assertIsNone(tid_off)
+        self.assertEqual(reason_off, "explainer_v2_capability_disabled")
 
     def test_explainer_props_and_routing(self) -> None:
         vj = validate_template_props(
@@ -181,7 +223,8 @@ class TestGsapTemplates(unittest.TestCase):
         tpl_dir = _REPO_ROOT / "motion_engine" / "templates"
         for tid in ALLOWED_TEMPLATES:
             html = (tpl_dir / f"{tid}.html").read_text(encoding="utf-8")
-            self.assertIsNone(re.search(r"https?://[a-zA-Z0-9]", html))
+            html_no_ns = html.replace("http://www.w3.org/2000/svg", "")
+            self.assertIsNone(re.search(r"https?://[a-zA-Z0-9]", html_no_ns))
             self.assertNotIn("fonts.googleapis.com", html)
             self.assertNotIn("innerHTML", html)
             self.assertNotIn("Math.random", html)
