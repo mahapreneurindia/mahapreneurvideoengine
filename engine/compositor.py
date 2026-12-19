@@ -1132,6 +1132,46 @@ def composite_vp9_alpha_overlay(base_mp4: str, overlay_webm: str, out_mp4: str) 
     return out_mp4
 
 
+def resolve_outro_text(
+    brand_kit: dict[str, Any] | None,
+    language: str = "mr-IN",
+    outro_narration: str | None = None,
+    *,
+    prefer_cta: bool = True,
+) -> tuple[str, str]:
+    """Resolve outro spoken text and inject brand_name into generic 'Follow for ...' CTAs."""
+    bk = brand_kit if isinstance(brand_kit, dict) else {}
+    bname = str(bk.get("brand_name") or "").strip()
+    lang_short = str(language or "mr-IN").split("-")[0].strip().lower()
+    if prefer_cta:
+        if lang_short == "en":
+            default_line = f"Follow {bname} for daily updates." if bname else "Follow for daily updates."
+        elif lang_short == "hi":
+            default_line = f"दैनिक अपडेट्स के लिए {bname} को फॉलो करें।" if bname else "दैनिक अपडेट्स के लिए फॉलो करें।"
+        else:
+            default_line = f"दररोजच्या अपडेट्ससाठी {bname} ला फॉलो करा." if bname else "दररोजच्या अपडेट्ससाठी फॉलो करा."
+        raw = str(outro_narration or bk.get("outro_cta") or bk.get("outro_tagline") or bk.get("cta_text") or "").strip()
+    else:
+        if lang_short == "en":
+            default_line = "Follow and subscribe for more updates!"
+        elif lang_short == "mr":
+            default_line = "अशाच माहितीपूर्ण व्हिडिओंसाठी चॅनलला फॉलो आणि सबस्क्राईब करा!"
+        else:
+            default_line = "ऐसे ही जानकारीपूर्ण वीडियो के लिए चैनल को फॉलो और सब्सक्राइब करें!"
+        raw = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or "").strip()
+
+    outro_text = raw or default_line
+    if bname and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
+        outro_text = re.sub(
+            r"^\s*follow\s+for\b",
+            f"Follow {bname} for",
+            outro_text,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+    return outro_text, bname
+
+
 def _probe_audio_duration(audio_path: str) -> float:
     """Measure exact audio duration in seconds via ffprobe."""
     if not audio_path or not os.path.isfile(audio_path):
@@ -1254,17 +1294,7 @@ def render_2d_animation_video(
     base_audio_dur = probed_audio_dur if probed_audio_dur > 0.5 else sum(raw_durs)
 
     if has_branded_outro:
-        lang_short = (language or "mr-IN").split("-")[0].strip().lower()
-        bname = str(bk.get("brand_name") or "").strip()
-        if lang_short == "en":
-            default_outro_line = f"Follow {bname} for daily updates." if bname else "Follow for daily updates."
-        elif lang_short == "hi":
-            default_outro_line = f"दैनिक अपडेट्स के लिए {bname} को फॉलो करें।" if bname else "दैनिक अपडेट्स के लिए फॉलो करें।"
-        else:
-            default_outro_line = f"दररोजच्या अपडेट्ससाठी {bname} ला फॉलो करा." if bname else "दररोजच्या अपडेट्ससाठी फॉलो करा."
-        outro_text = (bk.get("outro_cta") or bk.get("outro_tagline") or bk.get("cta_text") or "").strip() or default_outro_line
-        if bname and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
-            outro_text = re.sub(r"^\s*follow\s+for\b", f"Follow {bname} for", outro_text, count=1, flags=re.IGNORECASE)
+        outro_text, bname = resolve_outro_text(bk, language=language or "mr-IN", prefer_cta=True)
         outro_wav = os.path.join(work_dir, "audio_outro.wav")
         synthesize_marathi_tts(
             text=outro_text,
@@ -1860,17 +1890,13 @@ def render_outro_only_mp4(
     """Render a standalone branded Outro MP4 with unified-voice narration + tail silence."""
     os.makedirs(work_dir, exist_ok=True)
     os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
-    lang_low = str(language or "mr-IN").strip().lower()
     bk = brand_kit if isinstance(brand_kit, dict) else {}
-    default_cta = (
-        "Follow and subscribe for more updates!"
-        if lang_low.startswith("en")
-        else ("अशाच माहितीपूर्ण व्हिडिओंसाठी चॅनलला फॉलो आणि सबस्क्राईब करा!" if lang_low.startswith("mr") else "ऐसे ही जानकारीपूर्ण वीडियो के लिए चैनल को फॉलो और सब्सक्राइब करें!")
+    outro_text, bname_only = resolve_outro_text(
+        bk,
+        language=language or "mr-IN",
+        outro_narration=outro_narration,
+        prefer_cta=False,
     )
-    bname_only = str(bk.get("brand_name") or "").strip()
-    outro_text = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or default_cta).strip()
-    if bname_only and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
-        outro_text = re.sub(r"^\s*follow\s+for\b", f"Follow {bname_only} for", outro_text, count=1, flags=re.IGNORECASE)
     outro_wav = os.path.join(work_dir, "outro_only.wav")
     try:
         from tts_sarvam import synthesize_marathi_tts
