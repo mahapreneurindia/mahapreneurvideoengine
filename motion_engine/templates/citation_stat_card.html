@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Citation Stat Card</title>
+<style>
+  @font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Noto Sans Devanagari';
+    src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Noto Sans Devanagari';
+    src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+
+  :root {
+    --primary: #0F766E;
+    --accent: #F59E0B;
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --ink: #0F172A;
+    --muted: #475569;
+    --border: rgba(15, 23, 42, 0.14);
+    --font-stack: 'Inter', 'Noto Sans Devanagari', sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-stack);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body.lang-en {
+    --font-stack: 'Inter', 'Noto Sans Devanagari', sans-serif;
+  }
+  body.lang-deva {
+    --font-stack: 'Noto Sans Devanagari', 'Inter', sans-serif;
+  }
+
+  body.preset-editorial_light {
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --ink: #0F172A;
+    --muted: #475569;
+    --border: rgba(15, 23, 42, 0.14);
+  }
+  body.preset-poster_color_block {
+    --bg: var(--primary);
+    --surface: rgba(255, 255, 255, 0.96);
+    --ink: #0F172A;
+    --muted: #334155;
+    --border: rgba(255, 255, 255, 0.35);
+  }
+  body.preset-cinematic_dark {
+    --bg: #090D16;
+    --surface: #111827;
+    --ink: #F8FAFC;
+    --muted: #CBD5E1;
+    --border: rgba(248, 250, 252, 0.2);
+  }
+  body.preset-paper_print {
+    --bg: #F4EFE6;
+    --surface: #FFFDF8;
+    --ink: #1C1917;
+    --muted: #57534E;
+    --border: #1C1917;
+  }
+
+  /* Transparent overlay mode for VP9 alpha WebM compositing */
+  html.alpha-mode, body.alpha-mode {
+    background: transparent !important;
+  }
+  body.alpha-mode #stage {
+    background: transparent !important;
+  }
+
+  /* 16:9 landscape layout */
+  html.landscape, body.landscape {
+    width: 1920px;
+    height: 1080px;
+  }
+
+  #stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    padding: 160px 128px 344px 72px;
+  }
+
+  body.landscape #stage {
+    padding: 72px 96px;
+    justify-content: flex-end;
+    align-items: center;
+  }
+
+  body.alpha-mode.landscape #stage {
+    padding: 64px 84px 120px 84px;
+    justify-content: flex-end;
+    align-items: flex-end;
+  }
+
+  .card-shell {
+    position: relative;
+    width: 100%;
+    max-width: 880px;
+    background: var(--surface);
+    border-radius: 28px;
+    padding: 56px 52px;
+    opacity: 1;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.14);
+  }
+  body.landscape .card-shell {
+    max-width: 780px;
+    padding: 44px 46px;
+  }
+  body.preset-paper_print .card-shell {
+    border-radius: 8px;
+    box-shadow: 12px 12px 0 #1C1917;
+  }
+
+  .frame-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .frame-rect {
+    fill: none;
+    stroke: var(--primary);
+    stroke-width: 6;
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+
+  .citation-badge {
+    display: inline-block;
+    padding: 10px 22px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: #FFFFFF;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    max-width: 560px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .page-pill {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--muted);
+    border: 2px solid var(--border);
+    padding: 8px 18px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .stat-row {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 24px;
+  }
+
+  #hero-stat {
+    font-size: 112px;
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--primary);
+    letter-spacing: -0.02em;
+    opacity: 1;
+    word-break: break-word;
+  }
+  body.preset-cinematic_dark #hero-stat {
+    color: var(--accent);
+  }
+  body.landscape #hero-stat {
+    font-size: 88px;
+  }
+  #hero-stat.is-long {
+    font-size: 76px;
+  }
+
+  #stat-unit {
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+  }
+  body.landscape #stat-unit {
+    font-size: 30px;
+  }
+
+  .accent-divider {
+    width: 120px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    margin-bottom: 24px;
+    transform-origin: left center;
+  }
+
+  #claim-short {
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--ink);
+    margin-bottom: 28px;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  body.lang-deva #claim-short {
+    line-height: 1.45;
+  }
+  body.landscape #claim-short {
+    font-size: 32px;
+    margin-bottom: 20px;
+  }
+
+  .source-footer {
+    border-top: 2px solid var(--border);
+    padding-top: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .source-label {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  #source-title {
+    font-size: 26px;
+    font-weight: 400;
+    line-height: 1.35;
+    color: var(--ink);
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+</style>
+</head>
+<body class="lang-en preset-editorial_light">
+  <div id="stage">
+    <div class="card-shell" id="card-shell">
+      <svg class="frame-svg" id="frame-svg" preserveAspectRatio="none" aria-hidden="true">
+        <rect class="frame-rect" id="frame-rect" x="3" y="3" rx="26" ry="26" width="100" height="100"></rect>
+      </svg>
+
+      <div class="card-top">
+        <span class="citation-badge" id="citation-label">Source</span>
+        <span class="page-pill" id="page-number" style="display:none;">p. 1</span>
+      </div>
+
+      <div class="stat-row">
+        <span id="hero-stat">0</span>
+        <span id="stat-unit"></span>
+      </div>
+
+      <div class="accent-divider" id="accent-divider"></div>
+
+      <div id="claim-short">Verified metric summary.</div>
+
+      <div class="source-footer" id="source-footer">
+        <span class="source-label" id="source-heading">Citation</span>
+        <div id="source-title"></div>
+      </div>
+    </div>
+  </div>
+
+  <script id="template-props" type="application/json">{}</script>
+  <script src="../lib/gsap.min.js"></script>
+  <script>
+    (function () {
+      const PRESETS = new Set([
+        'editorial_light',
+        'poster_color_block',
+        'cinematic_dark',
+        'paper_print',
+      ]);
+
+      function isHexColor(val) {
+        return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+      }
+
+      function readProps() {
+        try {
+          const el = document.getElementById('template-props');
+          const parsed = JSON.parse(el ? el.textContent : '{}');
+          return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_err) {
+          return {};
+        }
+      }
+
+      const props = readProps();
+      const params = new URLSearchParams(window.location.search);
+      const isAlpha = params.get('alpha') === '1' || props.alpha === true;
+      const isLandscape = (
+        props.aspect_ratio === '16:9' ||
+        Number(props.width) > Number(props.height) ||
+        params.get('aspect') === '16:9' ||
+        (isAlpha && props.aspect_ratio !== '9:16')
+      );
+      const dur = Math.max(0.5, Math.min(30.0, Number(props.duration_sec) || 3.5));
+      const langRaw = String(props.language || 'en').toLowerCase().split('-')[0];
+      const isDeva = langRaw === 'hi' || langRaw === 'mr';
+      const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
+
+      const classes = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset];
+      if (isAlpha) {
+        classes.push('alpha-mode');
+        document.documentElement.classList.add('alpha-mode');
+      }
+      if (isLandscape) {
+        classes.push('landscape');
+        document.documentElement.classList.add('landscape');
+      }
+      document.body.className = classes.join(' ');
+      document.documentElement.lang = isDeva ? langRaw : 'en';
+
+      if (isHexColor(props.primary_color)) {
+        document.documentElement.style.setProperty('--primary', props.primary_color.trim());
+      }
+      if (isHexColor(props.accent_color)) {
+        document.documentElement.style.setProperty('--accent', props.accent_color.trim());
+      }
+
+      const rawStat = String(props.hero_stat || '0').trim().slice(0, 48);
+      const statUnit = String(props.stat_unit || '').trim().slice(0, 48);
+      const claimShort = String(props.claim_short || '').trim().slice(0, 180);
+      const citationLabel = String(props.citation_label || 'Source').trim().slice(0, 64);
+      const sourceTitle = String(props.source_title || '').trim().slice(0, 180);
+      const pageNum = String(props.page_number || '').trim().slice(0, 24);
+
+      const heroStatEl = document.getElementById('hero-stat');
+      if (rawStat.length > 9) {
+        heroStatEl.classList.add('is-long');
+      }
+      document.getElementById('stat-unit').textContent = statUnit;
+      document.getElementById('claim-short').textContent = claimShort;
+      document.getElementById('citation-label').textContent = citationLabel;
+
+      const pageEl = document.getElementById('page-number');
+      if (pageNum) {
+        pageEl.textContent = pageNum.startsWith('p') || pageNum.startsWith('P') ? pageNum : 'p. ' + pageNum;
+        pageEl.style.display = 'inline-block';
+      }
+
+      const sourceFooter = document.getElementById('source-footer');
+      if (sourceTitle) {
+        document.getElementById('source-title').textContent = sourceTitle;
+      } else {
+        sourceFooter.style.display = 'none';
+      }
+
+      // Deterministic numeric count-up parser (preserves prefix/suffix, e.g., "₹1,25,000" or "42.5%")
+      const numMatch = rawStat.match(/^([^\d]*)([\d,]+(?:\.\d+)?)(.*)$/);
+      let countConfig = null;
+      if (numMatch) {
+        const prefix = numMatch[1];
+        const numStr = numMatch[2];
+        const suffix = numMatch[3];
+        const target = parseFloat(numStr.replace(/,/g, ''));
+        const decimals = (numStr.split('.')[1] || '').length;
+        const hasCommas = numStr.indexOf(',') !== -1;
+        if (Number.isFinite(target)) {
+          countConfig = { prefix, suffix, target, decimals, hasCommas };
+        }
+      }
+
+      function formatStat(val) {
+        if (!countConfig) return rawStat;
+        const fixed = countConfig.decimals > 0
+          ? val.toFixed(countConfig.decimals)
+          : String(Math.round(val));
+        if (!countConfig.hasCommas) {
+          return countConfig.prefix + fixed + countConfig.suffix;
+        }
+        const parts = fixed.split('.');
+        const intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+        return countConfig.prefix + intPart + (parts[1] ? '.' + parts[1] : '') + countConfig.suffix;
+      }
+
+      // Keep frame 0 legible at >= 0.85 opacity (start counter at 85% or final text if non-numeric)
+      const counter = { val: countConfig ? countConfig.target * 0.25 : 0 };
+      heroStatEl.textContent = countConfig ? formatStat(counter.val) : rawStat;
+
+      let framePerim = 2000;
+      const frameRect = document.getElementById('frame-rect');
+
+      function measureFrame() {
+        const shell = document.getElementById('card-shell');
+        const w = Math.max(20, shell.offsetWidth - 6);
+        const h = Math.max(20, shell.offsetHeight - 6);
+        const svg = document.getElementById('frame-svg');
+        svg.setAttribute('viewBox', '0 0 ' + (w + 6) + ' ' + (h + 6));
+        frameRect.setAttribute('width', String(w));
+        frameRect.setAttribute('height', String(h));
+        framePerim = 2 * (w + h);
+        frameRect.style.strokeDasharray = String(framePerim);
+        frameRect.style.strokeDashoffset = String(framePerim * 0.25);
+      }
+
+      const tl = gsap.timeline({ paused: true });
+
+      function buildTimeline() {
+        tl.clear();
+        tl.fromTo('#card-shell', { opacity: 0.90, y: 18, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: 'power3.out' }, 0);
+        tl.fromTo(
+          frameRect,
+          { strokeDashoffset: framePerim * 0.65 },
+          { strokeDashoffset: 0, duration: Math.min(1.0, dur * 0.45), ease: 'power2.out' },
+          0
+        );
+        tl.fromTo('#accent-divider', { scaleX: 0.2 }, { scaleX: 1, duration: 0.55, ease: 'power3.out' }, 0.05);
+        if (countConfig) {
+          tl.fromTo(
+            counter,
+            { val: countConfig.target * 0.25 },
+            {
+              val: countConfig.target,
+              duration: Math.min(1.1, dur * 0.45),
+              ease: 'power2.out',
+              onUpdate: function () {
+                heroStatEl.textContent = formatStat(counter.val);
+              },
+            },
+            0
+          );
+        }
+        tl.to('#card-shell', { y: -4, duration: Math.max(0.4, dur - 0.5), ease: 'sine.inOut' }, 0.5);
+      }
+
+      window.__DURATION_SEC = dur;
+      window.__READY = false;
+      window.__setTime = function (t) {
+        const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
+        tl.seek(clamped, false);
+        if (countConfig && clamped >= Math.min(1.1, dur * 0.45)) {
+          heroStatEl.textContent = rawStat;
+        }
+        return clamped;
+      };
+
+      (async function init() {
+        await document.fonts.ready;
+        measureFrame();
+        buildTimeline();
+        window.__setTime(0);
+        window.__READY = true;
+      })();
+    })();
+  </script>
+</body>
+</html>

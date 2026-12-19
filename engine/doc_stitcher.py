@@ -127,7 +127,7 @@ def build_normalize_cmd(
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=#090D16,"
-        f"fps=30,format=yuv420p"
+        f"fps=30,format=yuv420p,setsar=1:1"
     )
     cmd = ["ffmpeg", "-y", "-i", in_mp4]
     if not has_audio:
@@ -366,6 +366,7 @@ def stitch_local_chapter_mp4s(
     chapter_mp4s: list[str],
     output_mp4: str,
     *,
+    intro_mp4: str | None = None,
     outro_mp4: str | None = None,
     srt_paths: list[str] | None = None,
     out_srt_path: str | None = None,
@@ -374,11 +375,15 @@ def stitch_local_chapter_mp4s(
     height: int = 1080,
     work_root: str = "/tmp/video-job",
 ) -> dict[str, Any]:
-    """Normalize local chapter MP4s + optional Outro, stitch with xfade + EBU R128, and merge SRTs."""
+    """Normalize local chapter MP4s + optional intro/outro bumpers, stitch with xfade + EBU R128, and merge SRTs."""
     inputs = [p for p in chapter_mp4s if p and os.path.isfile(p)]
     if not inputs:
         raise ValueError("No valid local chapter MP4 files provided.")
-    all_segments = list(inputs)
+    all_segments: list[str] = []
+    if intro_mp4 and os.path.isfile(intro_mp4):
+        all_segments.append(intro_mp4)
+    intro_offset = 1 if (intro_mp4 and os.path.isfile(intro_mp4)) else 0
+    all_segments.extend(inputs)
     if outro_mp4 and os.path.isfile(outro_mp4):
         all_segments.append(outro_mp4)
 
@@ -396,7 +401,7 @@ def stitch_local_chapter_mp4s(
             norm_mp4s.append(norm_p)
             durations.append(_probe_duration(norm_p))
 
-        chapter_durs = durations[: len(inputs)]
+        chapter_durs = durations[intro_offset : intro_offset + len(inputs)]
         if out_srt_path and srt_paths:
             merge_chapter_srts(srt_paths, chapter_durs, out_srt_path, crossfade_sec=crossfade_sec)
 

@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kinetic Hook 9x16</title>
+<style>
+  @font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Noto Sans Devanagari';
+    src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: 'Noto Sans Devanagari';
+    src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+
+  :root {
+    --primary: #0F766E;
+    --accent: #F59E0B;
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --ink: #0F172A;
+    --muted: #475569;
+    --border: rgba(15, 23, 42, 0.14);
+    --kicker-bg: var(--primary);
+    --kicker-ink: #FFFFFF;
+    --cue-bg: rgba(15, 23, 42, 0.06);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #0F172A;
+    --font-stack: 'Inter', 'Noto Sans Devanagari', sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-stack);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body.lang-en {
+    --font-stack: 'Inter', 'Noto Sans Devanagari', sans-serif;
+  }
+  body.lang-deva {
+    --font-stack: 'Noto Sans Devanagari', 'Inter', sans-serif;
+  }
+
+  /* 4 Brand-Kit-parameterized style presets */
+  body.preset-editorial_light {
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --ink: #0F172A;
+    --muted: #475569;
+    --border: rgba(15, 23, 42, 0.12);
+    --kicker-bg: var(--primary);
+    --kicker-ink: #FFFFFF;
+    --cue-bg: rgba(15, 23, 42, 0.06);
+    --cue-active-bg: var(--primary);
+    --cue-active-ink: #FFFFFF;
+  }
+
+  body.preset-poster_color_block {
+    --bg: var(--primary);
+    --surface: rgba(255, 255, 255, 0.12);
+    --ink: #FFFFFF;
+    --muted: rgba(255, 255, 255, 0.85);
+    --border: rgba(255, 255, 255, 0.28);
+    --kicker-bg: var(--accent);
+    --kicker-ink: #0F172A;
+    --cue-bg: rgba(0, 0, 0, 0.22);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #0F172A;
+  }
+
+  body.preset-cinematic_dark {
+    --bg: #090D16;
+    --surface: rgba(255, 255, 255, 0.06);
+    --ink: #F8FAFC;
+    --muted: #CBD5E1;
+    --border: rgba(248, 250, 252, 0.16);
+    --kicker-bg: var(--accent);
+    --kicker-ink: #090D16;
+    --cue-bg: rgba(255, 255, 255, 0.08);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #090D16;
+  }
+
+  body.preset-paper_print {
+    --bg: #F4EFE6;
+    --surface: #FFFDF8;
+    --ink: #1C1917;
+    --muted: #57534E;
+    --border: #1C1917;
+    --kicker-bg: #1C1917;
+    --kicker-ink: #F4EFE6;
+    --cue-bg: rgba(28, 25, 23, 0.08);
+    --cue-active-bg: var(--accent);
+    --cue-active-ink: #1C1917;
+  }
+
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    background: var(--bg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    /* Respect 9:16 platform UI safe zones (top 136px, right 128px, bottom 332px) */
+    padding: 152px 128px 344px 72px;
+  }
+
+  .bg-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.18;
+  }
+  body.preset-poster_color_block .bg-grid { opacity: 0.14; }
+  body.preset-cinematic_dark .bg-grid { opacity: 0.22; }
+  body.preset-paper_print .bg-grid { opacity: 0.10; }
+
+  .accent-bar-top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1080px;
+    height: 18px;
+    background: var(--accent);
+    transform-origin: left center;
+  }
+
+  .accent-block-side {
+    position: absolute;
+    right: 0;
+    top: 260px;
+    width: 24px;
+    height: 620px;
+    background: var(--accent);
+    border-radius: 12px 0 0 12px;
+    transform-origin: center top;
+  }
+
+  .header {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    opacity: 1;
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-width: 0;
+  }
+
+  .logo-badge {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    background: #FFFFFF;
+    border: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .logo-badge img {
+    width: 58px;
+    height: 58px;
+    object-fit: contain;
+    display: none;
+  }
+
+  .logo-monogram {
+    font-size: 32px;
+    font-weight: 700;
+    color: var(--primary);
+    line-height: 1;
+  }
+
+  .brand-name {
+    font-size: 30px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 540px;
+  }
+
+  .scene-pill {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    border: 2px solid var(--border);
+    background: var(--surface);
+    padding: 10px 20px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .hero {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+    margin: auto 0;
+    padding: 24px 0;
+  }
+
+  .kicker-wrap {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .kicker-chip {
+    display: inline-block;
+    padding: 14px 28px;
+    border-radius: 999px;
+    background: var(--kicker-bg);
+    color: var(--kicker-ink);
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.2;
+    max-width: 820px;
+    word-break: break-word;
+  }
+  body.lang-deva .kicker-chip {
+    text-transform: none;
+    letter-spacing: 0.01em;
+    line-height: 1.35;
+  }
+  body.preset-paper_print .kicker-chip {
+    border-radius: 4px;
+    box-shadow: 6px 6px 0 var(--accent);
+  }
+
+  .headline-card {
+    position: relative;
+    background: var(--surface);
+    border: 3px solid var(--border);
+    border-radius: 28px;
+    padding: 52px 48px;
+    opacity: 1;
+  }
+  body.preset-poster_color_block .headline-card {
+    border-color: rgba(255, 255, 255, 0.32);
+    background: rgba(0, 0, 0, 0.14);
+  }
+  body.preset-paper_print .headline-card {
+    border-radius: 8px;
+    box-shadow: 12px 12px 0 #1C1917;
+  }
+
+  #headline-text {
+    font-size: 74px;
+    font-weight: 700;
+    line-height: 1.18;
+    color: var(--ink);
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    opacity: 1;
+  }
+  body.lang-deva #headline-text {
+    line-height: 1.38;
+  }
+  #headline-text.is-long {
+    font-size: 58px;
+  }
+  #headline-text.is-xlong {
+    font-size: 46px;
+  }
+
+  .headline-rule {
+    width: 160px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--accent);
+    margin-top: 32px;
+    transform-origin: left center;
+  }
+
+  .karaoke-zone {
+    position: relative;
+    z-index: 2;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 16px;
+  }
+
+  .karaoke-box {
+    background: var(--cue-bg);
+    border: 2px solid var(--border);
+    border-radius: 22px;
+    padding: 28px 34px;
+    display: none;
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    align-items: center;
+  }
+
+  .karaoke-word {
+    display: inline-block;
+    font-size: 38px;
+    font-weight: 700;
+    line-height: 1.32;
+    color: var(--ink);
+    padding: 4px 12px;
+    border-radius: 10px;
+  }
+  .karaoke-word.is-active {
+    background: var(--cue-active-bg);
+    color: var(--cue-active-ink);
+  }
+
+  .progress-track {
+    position: absolute;
+    left: 72px;
+    right: 128px;
+    bottom: 296px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+    z-index: 3;
+  }
+
+  .progress-fill {
+    width: 100%;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left center;
+    transform: scaleX(0.02);
+  }
+</style>
+</head>
+<body class="lang-en preset-editorial_light">
+  <div id="stage">
+    <svg class="bg-grid" viewBox="0 0 1080 1920" width="1080" height="1920" aria-hidden="true">
+      <defs>
+        <pattern id="gridPat" width="90" height="90" patternUnits="userSpaceOnUse">
+          <path d="M 90 0 L 0 0 0 90" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </pattern>
+      </defs>
+      <rect width="1080" height="1920" fill="url(#gridPat)"/>
+      <circle cx="930" cy="340" r="240" fill="var(--accent)" opacity="0.16"/>
+      <circle cx="140" cy="1480" r="210" fill="var(--primary)" opacity="0.14"/>
+    </svg>
+
+    <div class="accent-bar-top" id="accent-top"></div>
+    <div class="accent-block-side" id="accent-side"></div>
+
+    <div class="header" id="header-bar">
+      <div class="brand-row">
+        <div class="logo-badge" id="logo-badge">
+          <img id="logo-img" alt="Logo" />
+          <span class="logo-monogram" id="logo-monogram">M</span>
+        </div>
+        <div class="brand-name" id="brand-name">Brand</div>
+      </div>
+      <div class="scene-pill" id="scene-pill">01</div>
+    </div>
+
+    <div class="hero">
+      <div class="kicker-wrap" id="kicker-wrap">
+        <span class="kicker-chip" id="kicker-text">KEY UPDATE</span>
+      </div>
+      <div class="headline-card" id="headline-card">
+        <div id="headline-text">Headline</div>
+        <div class="headline-rule" id="headline-rule"></div>
+      </div>
+    </div>
+
+    <div class="karaoke-zone">
+      <div class="karaoke-box" id="karaoke-box"></div>
+    </div>
+
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+  </div>
+
+  <script id="template-props" type="application/json">{}</script>
+  <script src="../lib/gsap.min.js"></script>
+  <script>
+    (function () {
+      const PRESETS = new Set([
+        'editorial_light',
+        'poster_color_block',
+        'cinematic_dark',
+        'paper_print',
+      ]);
+
+      function isSafeUrl(val) {
+        if (typeof val !== 'string') return false;
+        const s = val.trim();
+        return s.startsWith('data:image/') || s.startsWith('https://');
+      }
+
+      function isHexColor(val) {
+        return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+      }
+
+      function readProps() {
+        try {
+          const el = document.getElementById('template-props');
+          const parsed = JSON.parse(el ? el.textContent : '{}');
+          return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_err) {
+          return {};
+        }
+      }
+
+      const props = readProps();
+      const dur = Math.max(0.5, Math.min(30.0, Number(props.duration_sec) || 3.5));
+      const langRaw = String(props.language || 'en').toLowerCase().split('-')[0];
+      const isDeva = langRaw === 'hi' || langRaw === 'mr';
+      const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
+
+      document.body.className = (isDeva ? 'lang-deva' : 'lang-en') + ' preset-' + preset;
+      document.documentElement.lang = isDeva ? langRaw : 'en';
+
+      if (isHexColor(props.primary_color)) {
+        document.documentElement.style.setProperty('--primary', props.primary_color.trim());
+      }
+      if (isHexColor(props.accent_color)) {
+        document.documentElement.style.setProperty('--accent', props.accent_color.trim());
+      }
+
+      const brandName = String(props.brand_name || 'Studio').slice(0, 60);
+      document.getElementById('brand-name').textContent = brandName;
+
+      const scenePill = String(props.scene_label || '01').slice(0, 12);
+      document.getElementById('scene-pill').textContent = scenePill;
+
+      const kickerText = String(props.kicker || '').trim().slice(0, 48);
+      const kickerWrap = document.getElementById('kicker-wrap');
+      if (kickerText) {
+        document.getElementById('kicker-text').textContent = kickerText;
+      } else {
+        kickerWrap.style.display = 'none';
+      }
+
+      const headlineText = String(props.headline || '').trim().slice(0, 180) || brandName;
+      const headlineEl = document.getElementById('headline-text');
+      headlineEl.textContent = headlineText;
+      if (headlineText.length > 95) {
+        headlineEl.classList.add('is-xlong');
+      } else if (headlineText.length > 52) {
+        headlineEl.classList.add('is-long');
+      }
+
+      const logoImg = document.getElementById('logo-img');
+      const logoMono = document.getElementById('logo-monogram');
+      logoMono.textContent = (brandName.trim()[0] || 'B').toUpperCase();
+      let logoPromise = Promise.resolve();
+      if (isSafeUrl(props.logo_data_uri)) {
+        logoPromise = new Promise((resolve) => {
+          logoImg.onload = () => {
+            logoImg.style.display = 'block';
+            logoMono.style.display = 'none';
+            resolve();
+          };
+          logoImg.onerror = () => resolve();
+          logoImg.src = props.logo_data_uri.trim();
+        });
+      }
+
+      // Optional phrases[] karaoke cues
+      const rawPhrases = Array.isArray(props.phrases) ? props.phrases : [];
+      const words = [];
+      for (let i = 0; i < rawPhrases.length; i += 1) {
+        const p = rawPhrases[i];
+        if (p && typeof p === 'object') {
+          if (Array.isArray(p.words) && p.words.length > 0) {
+            for (let j = 0; j < p.words.length; j += 1) {
+              const w = p.words[j];
+              const txt = String(w && (w.text || w.word) || '').trim();
+              if (!txt) continue;
+              words.push({
+                text: txt.slice(0, 32),
+                start: Math.max(0, Number(w.start) || 0),
+                end: Math.max(0, Number(w.end) || 0),
+              });
+            }
+          } else if (p.text) {
+            words.push({
+              text: String(p.text).trim().slice(0, 48),
+              start: Math.max(0, Number(p.start) || 0),
+              end: Math.max(0, Number(p.end) || dur),
+            });
+          }
+        }
+      }
+
+      const karaokeBox = document.getElementById('karaoke-box');
+      const wordEls = [];
+      if (words.length > 0) {
+        karaokeBox.style.display = 'flex';
+        const visibleWords = words.slice(0, 14);
+        for (let i = 0; i < visibleWords.length; i += 1) {
+          const span = document.createElement('span');
+          span.className = 'karaoke-word';
+          span.textContent = visibleWords[i].text;
+          karaokeBox.appendChild(span);
+          wordEls.push({ el: span, start: visibleWords[i].start, end: visibleWords[i].end });
+        }
+      }
+
+      // Deterministic paused GSAP timeline (frame 0 headline & logo opacity >= 0.85)
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo('#accent-top', { scaleX: 0.25 }, { scaleX: 1, duration: Math.min(0.6, dur * 0.25), ease: 'power3.out' }, 0);
+      tl.fromTo('#accent-side', { scaleY: 0.35 }, { scaleY: 1, duration: Math.min(0.7, dur * 0.3), ease: 'power2.out' }, 0);
+      tl.fromTo('#header-bar', { opacity: 0.92, y: -12 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out' }, 0);
+      tl.fromTo('#kicker-wrap', { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.38, ease: 'power3.out' }, 0);
+      tl.fromTo('#headline-card', { opacity: 0.92, y: 20, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.48, ease: 'power3.out' }, 0);
+      tl.fromTo('#headline-rule', { scaleX: 0.25 }, { scaleX: 1, duration: 0.55, ease: 'power3.out' }, 0.05);
+      tl.fromTo('#progress-fill', { scaleX: 0.02 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      // Gentle settle hold to avoid frozen frames
+      tl.to('#headline-card', { y: -6, duration: Math.max(0.4, dur - 0.5), ease: 'sine.inOut' }, 0.5);
+
+      function updateKaraoke(t) {
+        if (wordEls.length === 0) return;
+        let activeIdx = -1;
+        for (let i = 0; i < wordEls.length; i += 1) {
+          const item = wordEls[i];
+          if (t >= item.start && t <= Math.max(item.start + 0.12, item.end)) {
+            activeIdx = i;
+          } else if (t >= item.start && (i === wordEls.length - 1 || t < wordEls[i + 1].start)) {
+            activeIdx = i;
+          }
+        }
+        for (let i = 0; i < wordEls.length; i += 1) {
+          if (i === activeIdx) {
+            wordEls[i].el.classList.add('is-active');
+          } else {
+            wordEls[i].el.classList.remove('is-active');
+          }
+        }
+      }
+
+      window.__DURATION_SEC = dur;
+      window.__READY = false;
+      window.__setTime = function (t) {
+        const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
+        tl.seek(clamped, false);
+        updateKaraoke(clamped);
+        return clamped;
+      };
+
+      (async function init() {
+        await Promise.all([document.fonts.ready, logoPromise]);
+        window.__setTime(0);
+        window.__READY = true;
+      })();
+    })();
+  </script>
+</body>
+</html>

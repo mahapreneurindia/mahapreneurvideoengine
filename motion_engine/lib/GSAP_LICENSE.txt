@@ -1,0 +1,13 @@
+GSAP 3.12.7 — Standard "No Charge" License Notice
+==================================================
+
+File bundled: motion_engine/lib/gsap.min.js
+Package: gsap@3.12.7 (npm registry tarball, sha512 verified by npm pack)
+Source: https://gsap.com/
+License: GreenSock Standard "No Charge" License
+License terms: https://gsap.com/standard-license/
+
+Summary:
+GSAP is copyright GreenSock, Inc. (a Webflow company) and is bundled here
+strictly for offline, deterministic rendering inside mahapreneurvideoengine.
+No CDN requests are made at render time.

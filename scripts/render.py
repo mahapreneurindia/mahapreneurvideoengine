@@ -1973,24 +1973,66 @@ def _run_scene_cached_2d_pipeline(
             json.dump(scene_words, wf, ensure_ascii=False)
 
         shot = planned_shots[i] if i < len(planned_shots) else ch
-        seg_html = build_scene_html(
-            shot={**ch, **shot},
-            theme=theme,
-            width=canvas_w,
-            height=canvas_h,
-            duration=dur,
-            scene_start=0.0,
-            total_video_duration=dur * max(1, len(chapters)),
-            scene_index=i,
-            total_scenes=len(chapters),
-            brand_kit=brand_kit,
-            visual_preset=resolved_preset,
-            platform_target=resolved_platform,
-            caption_phrases=caption_phrases,
-        )
         seg_mp4 = os.path.join(seg_dir, "segment.mp4")
-        with Playwright2DSession(canvas_w, canvas_h) as sess:
-            sess.render_scene_mp4(seg_html, duration=dur, out_mp4=seg_mp4, fps=15, out_fps=30)
+        rendered_seg: str | None = None
+        raw_tpl_id = str(shot.get("template_id") or ch.get("template_id") or "").strip()
+        if raw_tpl_id:
+            from engine.version import CAPABILITIES as _ENGINE_CAPS
+
+            if "motion_graphics_v1" in _ENGINE_CAPS:
+                from engine.gsap_template_renderer import (
+                    ALLOWED_TEMPLATES as _GSAP_TEMPLATES,
+                    render_gsap_template_with_fallback,
+                )
+
+                if raw_tpl_id in _GSAP_TEMPLATES:
+                    tpl_props = dict(ch.get("template_props") or {}) if isinstance(ch.get("template_props"), dict) else {}
+                    tpl_props.setdefault("style_preset", shot.get("style_preset") or ch.get("style_preset") or "editorial_light")
+                    tpl_props.setdefault("language", job_language or "en")
+                    tpl_props.setdefault("duration_sec", dur)
+                    tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
+                    tpl_props.setdefault("kicker", ch.get("kicker") or shot.get("kicker") or "")
+                    tpl_props.setdefault("headline", ch.get("title") or shot.get("scene_title") or "")
+                    tpl_props.setdefault("hero_stat", ch.get("hero_stat") or shot.get("highlight_stat") or "")
+                    tpl_props.setdefault("claim_short", ch.get("title") or "")
+                    tpl_props.setdefault("citation_label", ch.get("citation_label") or "")
+                    tpl_props.setdefault("brand_name", brand_kit.get("brand_name") if isinstance(brand_kit, dict) else "")
+                    tpl_props.setdefault("handle", brand_kit.get("handle") if isinstance(brand_kit, dict) else "")
+                    tpl_props.setdefault("outro_tagline", brand_kit.get("outro_tagline") if isinstance(brand_kit, dict) else "")
+                    tpl_props.setdefault("primary_color", brand_kit.get("primary_color") if isinstance(brand_kit, dict) else "")
+                    tpl_props.setdefault("accent_color", brand_kit.get("accent_color") if isinstance(brand_kit, dict) else "")
+                    tpl_props.setdefault("logo_data_uri", brand_kit.get("logo_url") if isinstance(brand_kit, dict) else "")
+                    tpl_props.setdefault("scene_label", f"{i + 1:02d}")
+                    if caption_phrases and "phrases" not in tpl_props:
+                        tpl_props["phrases"] = caption_phrases
+                    rendered_seg = render_gsap_template_with_fallback(
+                        template_id=raw_tpl_id,
+                        props=tpl_props,
+                        out_mp4=seg_mp4,
+                        audio_wav=wav_path,
+                        width=canvas_w,
+                        height=canvas_h,
+                        fps=30,
+                    )
+
+        if not rendered_seg:
+            seg_html = build_scene_html(
+                shot={**ch, **shot},
+                theme=theme,
+                width=canvas_w,
+                height=canvas_h,
+                duration=dur,
+                scene_start=0.0,
+                total_video_duration=dur * max(1, len(chapters)),
+                scene_index=i,
+                total_scenes=len(chapters),
+                brand_kit=brand_kit,
+                visual_preset=resolved_preset,
+                platform_target=resolved_platform,
+                caption_phrases=caption_phrases,
+            )
+            with Playwright2DSession(canvas_w, canvas_h) as sess:
+                sess.render_scene_mp4(seg_html, duration=dur, out_mp4=seg_mp4, fps=15, out_fps=30)
 
         segment_mp4s.append(seg_mp4)
         audio_wavs.append(wav_path)

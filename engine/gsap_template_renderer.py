@@ -1,0 +1,490 @@
+"""Locked, JSON-hydrated HTML/CSS/SVG + GSAP deterministic template renderer.
+
+Uses Playwright Chromium with ``window.__setTime(t)`` stepping at native 30 fps
+and pipes PNG frames directly into FFmpeg (``image2pipe``) for H.264 MP4 or
+VP9 alpha WebM (``yuva420p``). Zero CDN dependencies and zero raw HTML injection.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+TEMPLATE_VERSION = "1.0.0"
+
+ALLOWED_TEMPLATES: tuple[str, ...] = (
+    "kinetic_hook_9x16",
+    "citation_stat_card",
+    "brand_bumper_3s",
+)
+
+ALLOWED_STYLE_PRESETS: tuple[str, ...] = (
+    "editorial_light",
+    "poster_color_block",
+    "cinematic_dark",
+    "paper_print",
+)
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_PROPS_SCRIPT_RE = re.compile(
+    r'(<script\s+id="template-props"\s+type="application/json">)(.*?)(</script>)',
+    re.DOTALL,
+)
+
+_STRING_CAPS: dict[str, int] = {
+    "brand_name": 64,
+    "handle": 48,
+    "outro_tagline": 140,
+    "scene_label": 12,
+    "kicker": 48,
+    "headline": 180,
+    "hero_stat": 48,
+    "stat_unit": 48,
+    "claim_short": 180,
+    "citation_label": 64,
+    "source_title": 180,
+    "page_number": 24,
+    "language": 16,
+    "aspect_ratio": 8,
+}
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_TEMPLATES_DIR = _REPO_ROOT / "motion_engine" / "templates"
+_FONTS_DIR = _REPO_ROOT / "assets" / "fonts"
+_GSAP_JS_PATH = _REPO_ROOT / "motion_engine" / "lib" / "gsap.min.js"
+
+
+def serialize_props_safe(props: dict[str, Any]) -> str:
+    """Serialize props dict to JSON escaping ``</`` to prevent ``</script>`` breakouts."""
+    raw = json.dumps(props, ensure_ascii=False, separators=(",", ":"))
+    return raw.replace("</", "<\\/")
+
+
+def is_allowed_logo_uri(uri: Any) -> bool:
+    """Allow only ``data:image/`` data URIs or ``https://`` URLs for logos."""
+    if not isinstance(uri, str):
+        return False
+    s = uri.strip()
+    if not s:
+        return False
+    return s.startswith("data:image/") or s.startswith("https://")
+
+
+def validate_template_props(template_id: str, props: dict[str, Any] | None) -> dict[str, Any]:
+    """Validate and normalize template props against strict allowlists and caps."""
+    tid = str(template_id or "").strip()
+    if tid not in ALLOWED_TEMPLATES:
+        raise ValueError(f"Unsupported template_id: {tid!r}")
+
+    if not isinstance(props, dict):
+        raise ValueError("Template props must be a dict.")
+
+    out: dict[str, Any] = {}
+
+    default_preset = "cinematic_dark" if tid == "brand_bumper_3s" else "editorial_light"
+    raw_preset = str(props.get("style_preset") or default_preset).strip()
+    if raw_preset not in ALLOWED_STYLE_PRESETS:
+        raise ValueError(f"Unsupported style_preset: {raw_preset!r}")
+    out["style_preset"] = raw_preset
+
+    for key, max_len in _STRING_CAPS.items():
+        if key in props and props[key] is not None:
+            out[key] = str(props[key]).strip()[:max_len]
+
+    for ckey in ("primary_color", "accent_color"):
+        val = props.get(ckey)
+        if val is not None and str(val).strip():
+            sval = str(val).strip()
+            if not _HEX_COLOR_RE.match(sval):
+                raise ValueError(f"Invalid hex color for {ckey}: {sval!r}")
+            out[ckey] = sval
+
+    raw_logo = props.get("logo_data_uri") or props.get("logo_url")
+    if raw_logo is not None and str(raw_logo).strip():
+        slogo = str(raw_logo).strip()
+        if not is_allowed_logo_uri(slogo):
+            raise ValueError("logo_data_uri must start with 'data:image/' or 'https://'")
+        if len(slogo) > 2_000_000:
+            raise ValueError("logo_data_uri exceeds 2 MB cap")
+        out["logo_data_uri"] = slogo
+
+    default_dur = 3.0 if tid == "brand_bumper_3s" else 3.5
+    max_dur = 15.0 if tid == "brand_bumper_3s" else 30.0
+    try:
+        dur = float(props.get("duration_sec", default_dur))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid duration_sec: {props.get('duration_sec')!r}") from exc
+    out["duration_sec"] = round(max(0.5, min(max_dur, dur)), 3)
+
+    if "alpha" in props:
+        out["alpha"] = bool(props["alpha"])
+
+    for dkey in ("width", "height"):
+        if dkey in props and props[dkey] is not None:
+            try:
+                ival = int(props[dkey])
+                out[dkey] = max(128, min(3840, ival))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid {dkey}: {props[dkey]!r}") from exc
+
+    # Optional phrases[] karaoke cues (strictly sanitized strings + numeric times)
+    raw_phrases = props.get("phrases")
+    if isinstance(raw_phrases, list):
+        clean_phrases: list[dict[str, Any]] = []
+        for ph in raw_phrases[:24]:
+            if not isinstance(ph, dict):
+                continue
+            words = ph.get("words")
+            if isinstance(words, list):
+                clean_words: list[dict[str, Any]] = []
+                for w in words[:32]:
+                    if not isinstance(w, dict):
+                        continue
+                    txt = str(w.get("text") or w.get("word") or "").strip()[:32]
+                    if not txt:
+                        continue
+                    clean_words.append(
+                        {
+                            "text": txt,
+                            "start": max(0.0, float(w.get("start") or 0.0)),
+                            "end": max(0.0, float(w.get("end") or 0.0)),
+                        }
+                    )
+                if clean_words:
+                    clean_phrases.append({"words": clean_words})
+            elif ph.get("text"):
+                clean_phrases.append(
+                    {
+                        "text": str(ph["text"]).strip()[:48],
+                        "start": max(0.0, float(ph.get("start") or 0.0)),
+                        "end": max(0.0, float(ph.get("end") or out["duration_sec"])),
+                    }
+                )
+        if clean_phrases:
+            out["phrases"] = clean_phrases
+
+    return out
+
+
+def get_template_cache_fields(
+    scene_or_shot: dict[str, Any] | None,
+) -> tuple[str, str, str]:
+    """Return ``(template_id, template_version, style_preset)`` for cache key hashing."""
+    if not isinstance(scene_or_shot, dict):
+        return ("", "", "")
+    tid = str(scene_or_shot.get("template_id") or "").strip()
+    if tid not in ALLOWED_TEMPLATES:
+        return ("", "", "")
+    preset = str(scene_or_shot.get("style_preset") or "").strip()
+    if preset not in ALLOWED_STYLE_PRESETS:
+        preset = "cinematic_dark" if tid == "brand_bumper_3s" else "editorial_light"
+    return (tid, TEMPLATE_VERSION, preset)
+
+
+def hydrate_template_html(template_id: str, validated_props: dict[str, Any]) -> str:
+    """Load locked template HTML, inline local file:// asset URIs, and inject safe JSON props."""
+    if template_id not in ALLOWED_TEMPLATES:
+        raise ValueError(f"Unsupported template_id: {template_id!r}")
+    tpl_path = _TEMPLATES_DIR / f"{template_id}.html"
+    if not tpl_path.is_file():
+        raise FileNotFoundError(f"Template not found: {tpl_path}")
+
+    html = tpl_path.read_text(encoding="utf-8")
+
+    # Point relative font/GSAP paths to absolute file:// URIs so temp HTML works offline
+    fonts_uri = _FONTS_DIR.as_uri().rstrip("/") + "/"
+    gsap_uri = _GSAP_JS_PATH.as_uri()
+    html = html.replace("../../assets/fonts/", fonts_uri)
+    html = html.replace("../lib/gsap.min.js", gsap_uri)
+
+    safe_json = serialize_props_safe(validated_props)
+    if not _PROPS_SCRIPT_RE.search(html):
+        raise RuntimeError(f"Template {template_id!r} missing #template-props script tag.")
+    html = _PROPS_SCRIPT_RE.sub(
+        lambda m: f"{m.group(1)}{safe_json}{m.group(3)}",
+        html,
+        count=1,
+    )
+    return html
+
+
+def _resolve_dimensions(
+    template_id: str,
+    validated_props: dict[str, Any],
+    width: int | None,
+    height: int | None,
+) -> tuple[int, int]:
+    if width and height:
+        return int(width), int(height)
+    if validated_props.get("width") and validated_props.get("height"):
+        return int(validated_props["width"]), int(validated_props["height"])
+    aspect = str(validated_props.get("aspect_ratio") or "").strip()
+    if aspect == "16:9":
+        return 1920, 1080
+    if template_id == "citation_stat_card" and validated_props.get("alpha") and aspect != "9:16":
+        return 1920, 1080
+    return 1080, 1920
+
+
+def launch_chromium_browser(playwright_instance: Any) -> Any:
+    """Launch bundled Playwright Chromium, falling back to system Chrome/Edge if missing."""
+    args = [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+        "--allow-file-access-from-files",
+    ]
+    try:
+        return playwright_instance.chromium.launch(args=args)
+    except Exception:
+        for ch in ("chrome", "msedge"):
+            try:
+                return playwright_instance.chromium.launch(channel=ch, args=args)
+            except Exception:
+                continue
+        raise
+
+
+def _capture_frames_pipe(
+    *,
+    template_id: str,
+    validated_props: dict[str, Any],
+    width: int,
+    height: int,
+    fps: int,
+    ffmpeg_cmd: list[str],
+    alpha: bool = False,
+    query: str = "",
+) -> None:
+    """Launch headless Chromium, step window.__setTime(t) at native fps, pipe PNGs to FFmpeg."""
+    from playwright.sync_api import sync_playwright
+
+    dur = float(validated_props["duration_sec"])
+    total_frames = max(1, int(round(dur * fps)))
+
+    html = hydrate_template_html(template_id, validated_props)
+    tmp_html_fd, tmp_html_path = tempfile.mkstemp(prefix=f"gsap_{template_id}_", suffix=".html")
+    tmp_log_fd, tmp_log_path = tempfile.mkstemp(prefix=f"gsap_ffmpeg_{template_id}_", suffix=".log")
+    os.close(tmp_log_fd)
+
+    try:
+        with os.fdopen(tmp_html_fd, "w", encoding="utf-8") as hf:
+            hf.write(html)
+
+        file_url = Path(tmp_html_path).as_uri()
+        if query:
+            file_url = f"{file_url}?{query.lstrip('?')}"
+
+        with open(tmp_log_path, "wb") as log_fh:
+            proc = subprocess.Popen(
+                ffmpeg_cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=log_fh,
+            )
+            try:
+                with sync_playwright() as p:
+                    browser = launch_chromium_browser(p)
+                    try:
+                        context = browser.new_context(
+                            viewport={"width": width, "height": height},
+                            device_scale_factor=1,
+                        )
+                        page = context.new_page()
+                        page.goto(file_url, wait_until="load", timeout=15000)
+                        page.wait_for_function("window.__READY === true", timeout=15000)
+                        for idx in range(total_frames):
+                            t_sec = min(dur, idx / float(fps))
+                            page.evaluate(f"window.__setTime({t_sec:.5f})")
+                            png_bytes = page.screenshot(
+                                type="png",
+                                omit_background=alpha,
+                            )
+                            if proc.stdin is None:
+                                raise RuntimeError("FFmpeg stdin pipe closed unexpectedly.")
+                            try:
+                                proc.stdin.write(png_bytes)
+                            except BrokenPipeError:
+                                break
+                    finally:
+                        browser.close()
+            finally:
+                if proc.stdin is not None:
+                    try:
+                        proc.stdin.close()
+                    except Exception:
+                        pass
+            rc = proc.wait(timeout=180)
+            if rc != 0:
+                log_tail = ""
+                try:
+                    log_tail = Path(tmp_log_path).read_text(encoding="utf-8", errors="ignore")[-800:]
+                except Exception:
+                    pass
+                raise RuntimeError(f"FFmpeg exited with code {rc}: {log_tail}")
+    finally:
+        for pth in (tmp_html_path, tmp_log_path):
+            try:
+                if os.path.isfile(pth):
+                    os.unlink(pth)
+            except OSError:
+                pass
+
+
+def render_gsap_segment_mp4(
+    template_id: str,
+    props: dict[str, Any],
+    out_mp4: str,
+    *,
+    audio_wav: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    fps: int = 30,
+) -> str:
+    """Render a locked GSAP template to H.264 MP4 (yuv420p, SAR 1:1, 48kHz stereo AAC)."""
+    validated = validate_template_props(template_id, props)
+    w, h = _resolve_dimensions(template_id, validated, width, height)
+    dur = float(validated["duration_sec"])
+    os.makedirs(os.path.dirname(os.path.abspath(out_mp4)), exist_ok=True)
+
+    has_wav = bool(audio_wav and os.path.isfile(audio_wav) and os.path.getsize(audio_wav) > 0)
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "image2pipe",
+        "-vcodec", "png",
+        "-r", str(int(fps)),
+        "-i", "-",
+    ]
+    if has_wav:
+        cmd.extend(["-i", str(audio_wav)])
+    else:
+        cmd.extend(["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={dur:.3f}"])
+
+    cmd.extend(
+        [
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1:1",
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:v", "libx264",
+            "-preset", "fast",
+            "-crf", "22",
+            "-pix_fmt", "yuv420p",
+            "-r", str(int(fps)),
+            "-ar", "48000",
+            "-ac", "2",
+            "-c:a", "aac",
+            "-b:a", "128k",
+            "-shortest",
+            "-movflags", "+faststart",
+            out_mp4,
+        ]
+    )
+
+    t0 = time.monotonic()
+    _capture_frames_pipe(
+        template_id=template_id,
+        validated_props=validated,
+        width=w,
+        height=h,
+        fps=int(fps),
+        ffmpeg_cmd=cmd,
+        alpha=False,
+        query=f"aspect={'16:9' if w > h else '9:16'}",
+    )
+    elapsed = time.monotonic() - t0
+    print(
+        f"[GSAP-Render] {template_id} {w}x{h} {dur:.2f}s @ {fps}fps -> {out_mp4} ({elapsed:.2f}s)",
+        flush=True,
+    )
+    return out_mp4
+
+
+def render_gsap_alpha_webm(
+    template_id: str,
+    props: dict[str, Any],
+    out_webm: str,
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    fps: int = 30,
+) -> str:
+    """Render a transparent GSAP overlay to VP9 WebM (yuva420p, auto-alt-ref 0)."""
+    alpha_props = dict(props or {})
+    alpha_props["alpha"] = True
+    validated = validate_template_props(template_id, alpha_props)
+    w, h = _resolve_dimensions(template_id, validated, width, height)
+    dur = float(validated["duration_sec"])
+    os.makedirs(os.path.dirname(os.path.abspath(out_webm)), exist_ok=True)
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "image2pipe",
+        "-vcodec", "png",
+        "-r", str(int(fps)),
+        "-i", "-",
+        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1:1",
+        "-c:v", "libvpx-vp9",
+        "-pix_fmt", "yuva420p",
+        "-auto-alt-ref", "0",
+        "-crf", "28",
+        "-b:v", "0",
+        "-r", str(int(fps)),
+        "-an",
+        out_webm,
+    ]
+
+    t0 = time.monotonic()
+    _capture_frames_pipe(
+        template_id=template_id,
+        validated_props=validated,
+        width=w,
+        height=h,
+        fps=int(fps),
+        ffmpeg_cmd=cmd,
+        alpha=True,
+        query=f"alpha=1&aspect={'16:9' if w > h else '9:16'}",
+    )
+    elapsed = time.monotonic() - t0
+    print(
+        f"[GSAP-Alpha] {template_id} {w}x{h} {dur:.2f}s @ {fps}fps -> {out_webm} ({elapsed:.2f}s)",
+        flush=True,
+    )
+    return out_webm
+
+
+def render_gsap_template_with_fallback(
+    template_id: str,
+    props: dict[str, Any],
+    out_mp4: str,
+    *,
+    audio_wav: str | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    fps: int = 30,
+    render_report: dict[str, Any] | None = None,
+) -> str | None:
+    """Attempt GSAP template render; return None on error after logging fallback reason."""
+    try:
+        return render_gsap_segment_mp4(
+            template_id=template_id,
+            props=props,
+            out_mp4=out_mp4,
+            audio_wav=audio_wav,
+            width=width,
+            height=height,
+            fps=fps,
+        )
+    except Exception as exc:
+        reason = f"gsap_template_fallback:{template_id}:{type(exc).__name__}:{exc}"
+        print(f"[GSAP-Fallback] {reason}", flush=True)
+        if isinstance(render_report, dict):
+            fbs = render_report.setdefault("fallbacks_fired", [])
+            if isinstance(fbs, list):
+                fbs.append(reason[:240])
+        return None
