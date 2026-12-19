@@ -176,6 +176,7 @@ def load_manifest(
                 "source_visual_assets",
                 "locked_terms",
                 "parent_job_id",
+                "motion_template",
             ):
                 if opt_key in sanitized_manifest and opt_key not in script_section:
                     script_section[opt_key] = sanitized_manifest[opt_key]

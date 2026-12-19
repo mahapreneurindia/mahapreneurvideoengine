@@ -564,7 +564,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         candidates: list[str] = []
         for item_t in list(raw_tags):
             for part in re.split(r"[,/|]+", str(item_t)):
-                w_p = _truncate_words_safely(part.strip(), max_chars=38, max_words=5)
+                w_p = _truncate_words_safely(part.strip(), max_chars=96, max_words=14)
                 if w_p:
                     candidates.append(w_p)
         # Deduplicate case-insensitively and drop prefix/token overlaps (e.g. 'Indus Food 2027' vs 'Indus Food 2027 stall')
@@ -1080,6 +1080,7 @@ def build_scene_html(
         base_visual_markup = _hero_svg_markup(svg_type, accent, stat_txt, shot=shot, lang_short=lang_short)
 
     # Suppress redundant lower bullet list when documents_checklist or pill_grid already displays the same items
+    deduped_lower_bullets = False
     if svg_type in ("documents_checklist", "pill_grid") and bullets:
         raw_hero_items = (
             (shot.get("checklist") or shot.get("bullets") or shot.get("points") or [])
@@ -1099,6 +1100,8 @@ def build_scene_html(
                     matches += 1
             if (matches / len(bullets)) >= 0.70:
                 bullets = []
+                deduped_lower_bullets = True
+    stage_balanced_cls = " stage-balanced" if (deduped_lower_bullets and is_portrait and svg_type in ("documents_checklist", "pill_grid")) else ""
 
     active_framing = resolve_character_framing(character_framing, scene_index, total_scenes) if characters_enabled else "chart_cutaway"
     # Omit floating corner_pip when a website mockup is rendered; retire stick avatar unless explicitly requested
@@ -1371,15 +1374,22 @@ html, body {{
 }}
 .chk-txt {{ font-size: 22px; font-weight: 700; color: #FFFFFF; line-height: 1.3; }}
 .chk-latin {{ font-family: 'Inter', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; }}
-.pill-grid-card {{ flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 26px 22px; }}
+.pill-grid-card {{ flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 16px; padding: 30px 26px; }}
 .tag-pill {{
-  display: inline-flex; align-items: center; gap: 10px;
-  max-width: 100%; padding: 12px 20px; border-radius: 16px;
+  display: inline-flex; align-items: center; gap: 12px;
+  max-width: 100%; padding: 14px 22px; border-radius: 18px;
   background: rgba(255,255,255,0.08); border: 1.5px solid var(--brand-accent);
-  color: #FFFFFF; font-size: 21px; font-weight: 800; line-height: 1.28;
-  white-space: normal; text-align: left;
+  color: #FFFFFF; font-size: 22px; font-weight: 800; line-height: 1.32;
+  white-space: normal; word-break: normal; overflow-wrap: break-word; text-align: left;
   box-shadow: 0 8px 20px rgba(0,0,0,0.28);
 }}
+.stage.stage-balanced {{ justify-content: center; gap: 36px; }}
+.stage.stage-balanced .hero-box {{ height: auto; min-height: 460px; max-height: 54%; }}
+.stage.stage-balanced .card-box {{ height: auto; min-height: 0; justify-content: center; align-items: center; text-align: center; }}
+.stage.stage-balanced .headline {{ font-size: 46px; line-height: 1.24; }}
+.stage.stage-balanced .pill-grid-card,
+.stage.stage-balanced .checklist-card {{ padding: 36px 32px; gap: 18px; }}
+.stage.stage-balanced .tag-pill {{ font-size: 24px; padding: 16px 26px; }}
 .tag-dot {{ width: 10px; height: 10px; border-radius: 99px; background: var(--brand-accent); flex-shrink: 0; }}
 .cta-share-card {{ align-items: center; text-align: center; gap: 22px; padding: 30px 26px; }}
 .cta-share-title {{ font-size: 28px; font-weight: 800; color: #FFFFFF; line-height: 1.28; }}
@@ -1520,7 +1530,7 @@ html, body {{
   <div class="top-pill" id="top-pill">{pill_logo_html}{html.escape(header_txt)}</div>
   {speaker_badge_html}
   {watermark_html}
-  <div class="stage">
+  <div class="stage{stage_balanced_cls}">
     <div class="hero-box" id="hero-box">{hero_inner_markup}</div>
     <div class="card-box{' chk-latin' if lang_short == 'en' else ''}" id="card-box">
       {stat_html}

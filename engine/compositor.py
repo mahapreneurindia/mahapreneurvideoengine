@@ -1225,6 +1225,7 @@ def render_2d_animation_video(
     include_outro: bool = True,
     enable_sfx: bool = True,
     mode: str = "",
+    motion_template: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Orchestrate full 2D Explainer Animation render from timeline items to final MP4."""
     os.makedirs(work_dir, exist_ok=True)
@@ -1294,7 +1295,12 @@ def render_2d_animation_video(
     base_audio_dur = probed_audio_dur if probed_audio_dur > 0.5 else sum(raw_durs)
 
     if has_branded_outro:
-        outro_text, bname = resolve_outro_text(bk, language=language or "mr-IN", prefer_cta=True)
+        outro_text, bname = resolve_outro_text(
+            bk,
+            language=language or "mr-IN",
+            outro_narration=outro_narration or None,
+            prefer_cta=True,
+        )
         outro_wav = os.path.join(work_dir, "audio_outro.wav")
         synthesize_marathi_tts(
             text=outro_text,
@@ -1517,48 +1523,55 @@ def render_2d_animation_video(
             print(f"[2D-Playwright] Scene {idx + 1} caption preview: {first_5_words}", flush=True)
 
             # Capability-gated Phase-1A locked HTML/GSAP template render (falls back cleanly to build_scene_html)
-            raw_tpl_id = str(shot.get("template_id") or sc_data.get("template_id") or "").strip()
-            if raw_tpl_id and not is_long_form:
-                from engine.version import CAPABILITIES as _ENGINE_CAPS
+            from engine.gsap_template_renderer import (
+                render_gsap_template_with_fallback,
+                resolve_scene_motion_template,
+            )
 
-                if "motion_graphics_v1" in _ENGINE_CAPS:
-                    from engine.gsap_template_renderer import (
-                        ALLOWED_TEMPLATES as _GSAP_TEMPLATES,
-                        render_gsap_template_with_fallback,
-                    )
-
-                    if raw_tpl_id in _GSAP_TEMPLATES:
-                        tpl_props = dict(sc_data.get("template_props") or {}) if isinstance(sc_data.get("template_props"), dict) else {}
-                        tpl_props.setdefault("style_preset", shot.get("style_preset") or sc_data.get("style_preset") or "editorial_light")
-                        tpl_props.setdefault("language", language or "en")
-                        tpl_props.setdefault("duration_sec", dur)
-                        tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
-                        tpl_props.setdefault("kicker", shot.get("kicker") or sc_data.get("kicker") or "")
-                        tpl_props.setdefault("headline", shot.get("scene_title") or sc_data.get("title") or "")
-                        tpl_props.setdefault("hero_stat", shot.get("highlight_stat") or sc_data.get("hero_stat") or "")
-                        tpl_props.setdefault("claim_short", shot.get("scene_title") or sc_data.get("title") or "")
-                        tpl_props.setdefault("citation_label", sc_data.get("citation_label") or "")
-                        tpl_props.setdefault("brand_name", (brand_kit or {}).get("brand_name") if isinstance(brand_kit, dict) else "")
-                        tpl_props.setdefault("handle", (brand_kit or {}).get("handle") if isinstance(brand_kit, dict) else "")
-                        tpl_props.setdefault("outro_tagline", (brand_kit or {}).get("outro_tagline") if isinstance(brand_kit, dict) else "")
-                        tpl_props.setdefault("primary_color", (brand_kit or {}).get("primary_color") if isinstance(brand_kit, dict) else "")
-                        tpl_props.setdefault("accent_color", (brand_kit or {}).get("accent_color") if isinstance(brand_kit, dict) else "")
-                        tpl_props.setdefault("logo_data_uri", (brand_kit or {}).get("logo_url") if isinstance(brand_kit, dict) else "")
-                        tpl_props.setdefault("scene_label", f"{idx + 1:02d}")
-                        if isolated_phrases and "phrases" not in tpl_props:
-                            tpl_props["phrases"] = isolated_phrases
-                        rendered_tpl = render_gsap_template_with_fallback(
-                            template_id=raw_tpl_id,
-                            props=tpl_props,
-                            out_mp4=scene_mp4,
-                            audio_wav=None,
-                            width=canvas_w,
-                            height=canvas_h,
-                            fps=30,
-                        )
-                        if rendered_tpl and os.path.isfile(rendered_tpl):
-                            scene_mp4s[idx] = rendered_tpl
-                            continue
+            eff_tpl_id, eff_tpl_meta, eff_tpl_reason = resolve_scene_motion_template(
+                shot_or_scene={**sc_data, **shot},
+                scene_index=idx,
+                is_outro=False,
+                has_website_snapshot=bool(site_snap),
+                motion_template=motion_template,
+                aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+            )
+            print(
+                f"[MotionGraphics] scene={idx + 1} template_id={eff_tpl_id or 'none'} reason={eff_tpl_reason}",
+                flush=True,
+            )
+            if eff_tpl_id and not is_long_form:
+                tpl_props = dict(sc_data.get("template_props") or {}) if isinstance(sc_data.get("template_props"), dict) else {}
+                tpl_props.setdefault("style_preset", eff_tpl_meta.get("style_preset") or shot.get("style_preset") or sc_data.get("style_preset") or "editorial_light")
+                tpl_props.setdefault("language", language or "en")
+                tpl_props.setdefault("duration_sec", dur)
+                tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
+                tpl_props.setdefault("kicker", shot.get("kicker") or sc_data.get("kicker") or "")
+                tpl_props.setdefault("headline", shot.get("scene_title") or sc_data.get("title") or "")
+                tpl_props.setdefault("hero_stat", shot.get("highlight_stat") or sc_data.get("hero_stat") or "")
+                tpl_props.setdefault("claim_short", shot.get("scene_title") or sc_data.get("title") or "")
+                tpl_props.setdefault("citation_label", sc_data.get("citation_label") or "")
+                tpl_props.setdefault("brand_name", (brand_kit or {}).get("brand_name") if isinstance(brand_kit, dict) else "")
+                tpl_props.setdefault("handle", (brand_kit or {}).get("handle") if isinstance(brand_kit, dict) else "")
+                tpl_props.setdefault("outro_tagline", (brand_kit or {}).get("outro_tagline") if isinstance(brand_kit, dict) else "")
+                tpl_props.setdefault("primary_color", (brand_kit or {}).get("primary_color") if isinstance(brand_kit, dict) else "")
+                tpl_props.setdefault("accent_color", (brand_kit or {}).get("accent_color") if isinstance(brand_kit, dict) else "")
+                tpl_props.setdefault("logo_data_uri", (brand_kit or {}).get("logo_url") if isinstance(brand_kit, dict) else "")
+                tpl_props.setdefault("scene_label", f"{idx + 1:02d}")
+                if isolated_phrases and "phrases" not in tpl_props:
+                    tpl_props["phrases"] = isolated_phrases
+                rendered_tpl = render_gsap_template_with_fallback(
+                    template_id=eff_tpl_id,
+                    props=tpl_props,
+                    out_mp4=scene_mp4,
+                    audio_wav=None,
+                    width=canvas_w,
+                    height=canvas_h,
+                    fps=30,
+                )
+                if rendered_tpl and os.path.isfile(rendered_tpl):
+                    scene_mp4s[idx] = rendered_tpl
+                    continue
 
             html_doc = build_scene_html(
                 shot=shot,
@@ -1626,22 +1639,67 @@ def render_2d_animation_video(
 
     if has_branded_outro and render_style == "2d_animation":
         outro_mp4 = os.path.join(work_dir, "scene_outro_2d.mp4")
-        outro_html = build_outro_html(
-            theme=theme,
-            width=canvas_w,
-            height=canvas_h,
-            duration=outro_dur,
-            brand_kit=brand_kit,
-            language=language or "mr-IN",
+        from engine.gsap_template_renderer import (
+            render_gsap_template_with_fallback,
+            resolve_scene_motion_template,
         )
-        pw_tasks.append({
-            "idx": len(timeline_items),
-            "html": outro_html,
-            "dur": outro_dur,
-            "out_mp4": outro_mp4,
-            "is_outro": True,
-            "kf_times": [0.05, max(0.4, round(outro_dur * 0.6, 2))],
-        })
+
+        outro_tpl_id, outro_tpl_meta, outro_tpl_reason = resolve_scene_motion_template(
+            shot_or_scene={},
+            scene_index=len(timeline_items),
+            is_outro=True,
+            motion_template=motion_template,
+            aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+        )
+        print(
+            f"[MotionGraphics] scene=outro template_id={outro_tpl_id or 'none'} reason={outro_tpl_reason}",
+            flush=True,
+        )
+        outro_rendered_gsap: str | None = None
+        if outro_tpl_id and not is_long_form:
+            outro_tagline_vis, _ = resolve_outro_text(
+                bk,
+                language=language or "mr-IN",
+                outro_narration=outro_narration or None,
+                prefer_cta=True,
+            )
+            outro_rendered_gsap = render_gsap_template_with_fallback(
+                template_id=outro_tpl_id,
+                props={
+                    "style_preset": outro_tpl_meta.get("style_preset") or "cinematic_dark",
+                    "language": language or "mr-IN",
+                    "aspect_ratio": "9:16" if canvas_h > canvas_w else "16:9",
+                    "duration_sec": outro_dur,
+                    "brand_name": str(bk.get("brand_name") or "").strip(),
+                    "handle": str(bk.get("handle") or "").strip(),
+                    "outro_tagline": outro_tagline_vis,
+                    "primary_color": str(bk.get("primary_color") or "").strip(),
+                    "accent_color": str(bk.get("accent_color") or "").strip(),
+                    "logo_data_uri": str(bk.get("logo_url") or "").strip(),
+                },
+                out_mp4=outro_mp4,
+                audio_wav=None,
+                width=canvas_w,
+                height=canvas_h,
+                fps=30,
+            )
+        if not outro_rendered_gsap:
+            outro_html = build_outro_html(
+                theme=theme,
+                width=canvas_w,
+                height=canvas_h,
+                duration=outro_dur,
+                brand_kit=brand_kit,
+                language=language or "mr-IN",
+            )
+            pw_tasks.append({
+                "idx": len(timeline_items),
+                "html": outro_html,
+                "dur": outro_dur,
+                "out_mp4": outro_mp4,
+                "is_outro": True,
+                "kf_times": [0.05, max(0.4, round(outro_dur * 0.6, 2))],
+            })
 
     if pw_tasks:
         from concurrent.futures import ThreadPoolExecutor

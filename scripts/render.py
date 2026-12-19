@@ -1857,9 +1857,10 @@ def _run_scene_cached_2d_pipeline(
     outro_narration: str,
     chapter_index_arg: int | None,
     api_key: str,
+    motion_template: dict | None = None,
 ) -> dict:
     """Render/reuse independent per-scene segments and stitch with post-concat audio mastering."""
-    from engine.compositor import _probe_audio_duration, build_outro_html
+    from engine.compositor import _probe_audio_duration, build_outro_html, resolve_outro_text
     from engine.playwright_2d_renderer import Playwright2DSession, build_scene_html, resolve_platform_target, resolve_visual_preset
     from engine.scene_cache import (
         compute_audio_hash,
@@ -1975,45 +1976,53 @@ def _run_scene_cached_2d_pipeline(
         shot = planned_shots[i] if i < len(planned_shots) else ch
         seg_mp4 = os.path.join(seg_dir, "segment.mp4")
         rendered_seg: str | None = None
-        raw_tpl_id = str(shot.get("template_id") or ch.get("template_id") or "").strip()
-        if raw_tpl_id:
-            from engine.version import CAPABILITIES as _ENGINE_CAPS
+        from engine.gsap_template_renderer import (
+            render_gsap_template_with_fallback,
+            resolve_scene_motion_template,
+        )
 
-            if "motion_graphics_v1" in _ENGINE_CAPS:
-                from engine.gsap_template_renderer import (
-                    ALLOWED_TEMPLATES as _GSAP_TEMPLATES,
-                    render_gsap_template_with_fallback,
-                )
-
-                if raw_tpl_id in _GSAP_TEMPLATES:
-                    tpl_props = dict(ch.get("template_props") or {}) if isinstance(ch.get("template_props"), dict) else {}
-                    tpl_props.setdefault("style_preset", shot.get("style_preset") or ch.get("style_preset") or "editorial_light")
-                    tpl_props.setdefault("language", job_language or "en")
-                    tpl_props.setdefault("duration_sec", dur)
-                    tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
-                    tpl_props.setdefault("kicker", ch.get("kicker") or shot.get("kicker") or "")
-                    tpl_props.setdefault("headline", ch.get("title") or shot.get("scene_title") or "")
-                    tpl_props.setdefault("hero_stat", ch.get("hero_stat") or shot.get("highlight_stat") or "")
-                    tpl_props.setdefault("claim_short", ch.get("title") or "")
-                    tpl_props.setdefault("citation_label", ch.get("citation_label") or "")
-                    tpl_props.setdefault("brand_name", brand_kit.get("brand_name") if isinstance(brand_kit, dict) else "")
-                    tpl_props.setdefault("handle", brand_kit.get("handle") if isinstance(brand_kit, dict) else "")
-                    tpl_props.setdefault("outro_tagline", brand_kit.get("outro_tagline") if isinstance(brand_kit, dict) else "")
-                    tpl_props.setdefault("primary_color", brand_kit.get("primary_color") if isinstance(brand_kit, dict) else "")
-                    tpl_props.setdefault("accent_color", brand_kit.get("accent_color") if isinstance(brand_kit, dict) else "")
-                    tpl_props.setdefault("logo_data_uri", brand_kit.get("logo_url") if isinstance(brand_kit, dict) else "")
-                    tpl_props.setdefault("scene_label", f"{i + 1:02d}")
-                    if caption_phrases and "phrases" not in tpl_props:
-                        tpl_props["phrases"] = caption_phrases
-                    rendered_seg = render_gsap_template_with_fallback(
-                        template_id=raw_tpl_id,
-                        props=tpl_props,
-                        out_mp4=seg_mp4,
-                        audio_wav=wav_path,
-                        width=canvas_w,
-                        height=canvas_h,
-                        fps=30,
-                    )
+        has_site_url = bool(str(ch.get("website_url") or ch.get("snapshot_url") or shot.get("website_url") or "").strip())
+        eff_tpl_id, eff_tpl_meta, eff_tpl_reason = resolve_scene_motion_template(
+            shot_or_scene={**ch, **shot},
+            scene_index=i,
+            is_outro=False,
+            has_website_snapshot=has_site_url,
+            motion_template=motion_template,
+            aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+        )
+        print(
+            f"[MotionGraphics] scene={i + 1} template_id={eff_tpl_id or 'none'} reason={eff_tpl_reason}",
+            flush=True,
+        )
+        if eff_tpl_id:
+            tpl_props = dict(ch.get("template_props") or {}) if isinstance(ch.get("template_props"), dict) else {}
+            tpl_props.setdefault("style_preset", eff_tpl_meta.get("style_preset") or shot.get("style_preset") or ch.get("style_preset") or "editorial_light")
+            tpl_props.setdefault("language", job_language or "en")
+            tpl_props.setdefault("duration_sec", dur)
+            tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
+            tpl_props.setdefault("kicker", ch.get("kicker") or shot.get("kicker") or "")
+            tpl_props.setdefault("headline", ch.get("title") or shot.get("scene_title") or "")
+            tpl_props.setdefault("hero_stat", ch.get("hero_stat") or shot.get("highlight_stat") or "")
+            tpl_props.setdefault("claim_short", ch.get("title") or "")
+            tpl_props.setdefault("citation_label", ch.get("citation_label") or "")
+            tpl_props.setdefault("brand_name", brand_kit.get("brand_name") if isinstance(brand_kit, dict) else "")
+            tpl_props.setdefault("handle", brand_kit.get("handle") if isinstance(brand_kit, dict) else "")
+            tpl_props.setdefault("outro_tagline", brand_kit.get("outro_tagline") if isinstance(brand_kit, dict) else "")
+            tpl_props.setdefault("primary_color", brand_kit.get("primary_color") if isinstance(brand_kit, dict) else "")
+            tpl_props.setdefault("accent_color", brand_kit.get("accent_color") if isinstance(brand_kit, dict) else "")
+            tpl_props.setdefault("logo_data_uri", brand_kit.get("logo_url") if isinstance(brand_kit, dict) else "")
+            tpl_props.setdefault("scene_label", f"{i + 1:02d}")
+            if caption_phrases and "phrases" not in tpl_props:
+                tpl_props["phrases"] = caption_phrases
+            rendered_seg = render_gsap_template_with_fallback(
+                template_id=eff_tpl_id,
+                props=tpl_props,
+                out_mp4=seg_mp4,
+                audio_wav=wav_path,
+                width=canvas_w,
+                height=canvas_h,
+                fps=30,
+            )
 
         if not rendered_seg:
             seg_html = build_scene_html(
@@ -2058,16 +2067,12 @@ def _run_scene_cached_2d_pipeline(
     outro_wav: str | None = None
     if include_outro:
         outro_wav = os.path.join(work_dir, "outro_cache.wav")
-        bname_outro = str(brand_kit.get("brand_name") or "").strip() if isinstance(brand_kit, dict) else ""
-        default_outro_cache = f"Follow {bname_outro} for more!" if bname_outro else "Follow for more!"
-        outro_text = str(
-            outro_narration
-            or ((brand_kit or {}).get("outro_tagline") if isinstance(brand_kit, dict) else "")
-            or ((brand_kit or {}).get("outro_cta") if isinstance(brand_kit, dict) else "")
-            or default_outro_cache
-        ).strip()
-        if bname_outro and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
-            outro_text = re.sub(r"^\s*follow\s+for\b", f"Follow {bname_outro} for", outro_text, count=1, flags=re.IGNORECASE)
+        outro_text, bname_outro = resolve_outro_text(
+            brand_kit if isinstance(brand_kit, dict) else None,
+            language=job_language,
+            outro_narration=outro_narration or None,
+            prefer_cta=False,
+        )
         outro_speaker = tts_speaker or (speaker_resolved_list[0] if speaker_resolved_list else None)
         synthesize_marathi_tts(
             outro_text,
@@ -2080,14 +2085,54 @@ def _run_scene_cached_2d_pipeline(
             pronunciation_overrides=pronunciation_overrides,
             tts_provider=tts_provider,
             voice_gender=voice_gender,
-            brand_name=str(brand_kit.get("brand_name") or "") if isinstance(brand_kit, dict) else "",
+            brand_name=bname_outro,
             brand_pronunciation=brand_pronunciation,
         )
         o_dur = max(3.2, _probe_audio_duration(outro_wav) + 1.20)
-        outro_html = build_outro_html(theme=theme, width=canvas_w, height=canvas_h, duration=o_dur, brand_kit=brand_kit, language=job_language)
         outro_mp4 = os.path.join(work_dir, "outro_cache.mp4")
-        with Playwright2DSession(canvas_w, canvas_h) as sess:
-            sess.render_scene_mp4(outro_html, duration=o_dur, out_mp4=outro_mp4, fps=15, out_fps=30)
+        from engine.gsap_template_renderer import (
+            render_gsap_template_with_fallback,
+            resolve_scene_motion_template,
+        )
+
+        outro_tpl_id, outro_tpl_meta, outro_tpl_reason = resolve_scene_motion_template(
+            shot_or_scene={},
+            scene_index=len(chapters),
+            is_outro=True,
+            motion_template=motion_template,
+            aspect_ratio="9:16" if canvas_h > canvas_w else "16:9",
+        )
+        print(
+            f"[MotionGraphics] scene=outro template_id={outro_tpl_id or 'none'} reason={outro_tpl_reason}",
+            flush=True,
+        )
+        outro_rendered: str | None = None
+        if outro_tpl_id:
+            bk_dict = brand_kit if isinstance(brand_kit, dict) else {}
+            outro_rendered = render_gsap_template_with_fallback(
+                template_id=outro_tpl_id,
+                props={
+                    "style_preset": outro_tpl_meta.get("style_preset") or "cinematic_dark",
+                    "language": job_language or "en",
+                    "aspect_ratio": "9:16" if canvas_h > canvas_w else "16:9",
+                    "duration_sec": o_dur,
+                    "brand_name": str(bk_dict.get("brand_name") or "").strip(),
+                    "handle": str(bk_dict.get("handle") or "").strip(),
+                    "outro_tagline": outro_text,
+                    "primary_color": str(bk_dict.get("primary_color") or "").strip(),
+                    "accent_color": str(bk_dict.get("accent_color") or "").strip(),
+                    "logo_data_uri": str(bk_dict.get("logo_url") or "").strip(),
+                },
+                out_mp4=outro_mp4,
+                audio_wav=outro_wav,
+                width=canvas_w,
+                height=canvas_h,
+                fps=30,
+            )
+        if not outro_rendered:
+            outro_html = build_outro_html(theme=theme, width=canvas_w, height=canvas_h, duration=o_dur, brand_kit=brand_kit, language=job_language)
+            with Playwright2DSession(canvas_w, canvas_h) as sess:
+                sess.render_scene_mp4(outro_html, duration=o_dur, out_mp4=outro_mp4, fps=15, out_fps=30)
 
     from engine.doc_stitcher import stitch_scene_segments_with_post_audio
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
@@ -2522,6 +2567,11 @@ def main() -> None:
         outro_narration = str(script_data.get("outro_narration") or data.get("outro_narration") or payload.get("outro_narration") or "").strip()
         visual_preset = str(script_data.get("visual_preset") or data.get("visual_preset") or payload.get("visual_preset") or "auto").strip()
         bgm_enabled = bool(script_data.get("bgm_enabled", data.get("bgm_enabled", payload.get("bgm_enabled", True))))
+        top_motion_template = (
+            script_data.get("motion_template")
+            or data.get("motion_template")
+            or payload.get("motion_template")
+        )
         cached_res = _run_scene_cached_2d_pipeline(
             chapters=chapters,
             theme_name=theme_name,
@@ -2553,6 +2603,7 @@ def main() -> None:
             outro_narration=outro_narration,
             chapter_index_arg=args.chapter_index,
             api_key=api_key,
+            motion_template=top_motion_template if isinstance(top_motion_template, dict) else None,
         )
         srt_out = str(cached_res.get("srt_path") or "").strip()
         if srt_out and os.path.isfile(srt_out):
@@ -2915,6 +2966,18 @@ def main() -> None:
                 include_outro=include_outro,
                 enable_sfx=(script_data.get("enable_sfx", data.get("enable_sfx", True)) is not False),
                 mode=str(script_data.get("mode") or data.get("mode") or payload.get("mode") or "").strip(),
+                motion_template=(
+                    script_data.get("motion_template")
+                    or data.get("motion_template")
+                    or payload.get("motion_template")
+                    if isinstance(
+                        script_data.get("motion_template")
+                        or data.get("motion_template")
+                        or payload.get("motion_template"),
+                        dict,
+                    )
+                    else None
+                ),
             )
         _finalize_with_course_slates(args.output)
         srt_out = str(result_2d.get("srt_path") or "").strip()

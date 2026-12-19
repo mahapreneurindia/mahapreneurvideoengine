@@ -187,6 +187,89 @@ def get_template_cache_fields(
     return (tid, TEMPLATE_VERSION, preset)
 
 
+def _has_verified_show_in_video_citation(scene_or_shot: dict[str, Any] | None) -> bool:
+    """Return True if a scene includes a citation dict with ``show_in_video`` truthy."""
+    if not isinstance(scene_or_shot, dict):
+        return False
+    cites = scene_or_shot.get("citations")
+    if not isinstance(cites, list):
+        return False
+    return any(isinstance(c, dict) and bool(c.get("show_in_video")) for c in cites)
+
+
+def resolve_scene_motion_template(
+    *,
+    shot_or_scene: dict[str, Any] | None,
+    scene_index: int,
+    is_outro: bool = False,
+    has_website_snapshot: bool = False,
+    motion_template: dict[str, Any] | None = None,
+    aspect_ratio: str = "9:16",
+    capabilities: list[str] | tuple[str, ...] | None = None,
+) -> tuple[str | None, dict[str, Any], str]:
+    """Resolve effective GSAP template_id, metadata, and reason for logging.
+
+    Rules:
+    - Honors explicit per-scene ``template_id`` when valid.
+    - When top-level ``motion_template`` is present and valid:
+      - Outro card uses ``brand_bumper_3s``.
+      - Scenes with verified ``show_in_video`` citations (and no live website snapshot)
+        use ``citation_stat_card``.
+      - Scene 1 (``scene_index == 0``) on 9:16 Reels uses ``kinetic_hook_9x16`` when
+        no verified ``website_url`` snapshot is present (otherwise keeps portal scroll).
+    """
+    if capabilities is None:
+        from engine.version import CAPABILITIES as _CAPS
+
+        capabilities = _CAPS
+    if "motion_graphics_v1" not in capabilities:
+        return (None, {}, "capability_disabled")
+
+    src = shot_or_scene if isinstance(shot_or_scene, dict) else {}
+    mt = motion_template if isinstance(motion_template, dict) else {}
+    mt_id = str(mt.get("template_id") or "").strip()
+    mt_preset = str(mt.get("style_preset") or "").strip()
+    if mt_preset not in ALLOWED_STYLE_PRESETS:
+        mt_preset = ""
+
+    explicit_id = str(src.get("template_id") or "").strip()
+    if explicit_id and explicit_id in ALLOWED_TEMPLATES and not is_outro:
+        preset = str(src.get("style_preset") or mt_preset or ("cinematic_dark" if explicit_id == "brand_bumper_3s" else "editorial_light")).strip()
+        if preset not in ALLOWED_STYLE_PRESETS:
+            preset = "editorial_light"
+        return (
+            explicit_id,
+            {"style_preset": preset, "template_version": TEMPLATE_VERSION},
+            "explicit_scene_template",
+        )
+
+    if mt_id not in ALLOWED_TEMPLATES:
+        return (None, {}, "no_valid_motion_template")
+
+    base_meta: dict[str, Any] = {
+        "style_preset": mt_preset or ("cinematic_dark" if is_outro else "editorial_light"),
+        "template_version": str(mt.get("template_version") or TEMPLATE_VERSION),
+    }
+    if mt.get("duration_sec") is not None:
+        try:
+            base_meta["duration_sec"] = float(mt["duration_sec"])
+        except (TypeError, ValueError):
+            pass
+
+    if is_outro:
+        return ("brand_bumper_3s", {**base_meta, "style_preset": mt_preset or "cinematic_dark"}, "top_level_outro_bumper")
+
+    if _has_verified_show_in_video_citation(src) and not has_website_snapshot:
+        return ("citation_stat_card", base_meta, "verified_citation_stat_card")
+
+    if scene_index == 0 and mt_id == "kinetic_hook_9x16" and str(aspect_ratio or "9:16").strip() == "9:16":
+        if has_website_snapshot:
+            return (None, {}, "scene1_has_website_snapshot")
+        return ("kinetic_hook_9x16", base_meta, "top_level_kinetic_hook")
+
+    return (None, {}, "scene_uses_build_scene_html")
+
+
 def hydrate_template_html(template_id: str, validated_props: dict[str, Any]) -> str:
     """Load locked template HTML, inline local file:// asset URIs, and inject safe JSON props."""
     if template_id not in ALLOWED_TEMPLATES:
