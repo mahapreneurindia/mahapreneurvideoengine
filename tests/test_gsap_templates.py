@@ -18,6 +18,7 @@ from engine.gsap_template_renderer import (
     COMPATIBLE_TEMPLATE_VERSIONS,
     STYLE_PRESETS,
     TEMPLATE_VERSION,
+    apply_render_budget_guard,
     get_preset_crf_override,
     get_template_cache_fields,
     hydrate_template_html,
@@ -69,6 +70,41 @@ class TestGsapTemplates(unittest.TestCase):
         self.assertEqual(get_preset_crf_override("editorial_light"), 22)
         self.assertEqual(get_preset_crf_override("brutalist_mono"), 22)
 
+    def test_render_budget_guard_rules(self) -> None:
+        self.assertEqual(apply_render_budget_guard("grainy_gradient", 5.0), ("grainy_gradient", None))
+        self.assertEqual(get_preset_crf_override("grainy_gradient"), 18)
+
+        eff_g, reason_g = apply_render_budget_guard("grainy_gradient", 12.0)
+        self.assertEqual((eff_g, reason_g), ("cinematic_dark", "duration_exceeds_8s_budget"))
+        self.assertEqual(get_preset_crf_override(eff_g), 22)
+
+        self.assertEqual(
+            apply_render_budget_guard("retro_analog", 16.0),
+            ("cinematic_dark", "duration_exceeds_15s_budget"),
+        )
+        self.assertEqual(
+            apply_render_budget_guard("paper_print", 20.0),
+            ("editorial_light", "duration_exceeds_15s_budget"),
+        )
+        for pid in (
+            "editorial_light",
+            "poster_color_block",
+            "cinematic_dark",
+            "brutalist_mono",
+            "pastel_playful",
+            "luxury_dark",
+            "flat_pop_photos",
+        ):
+            self.assertEqual(apply_render_budget_guard(pid, 60.0), (pid, None))
+
+        # Cache key reflects budget-guard downgraded preset when duration exceeds cap
+        self.assertEqual(
+            get_template_cache_fields(
+                {"template_id": "kinetic_hook_9x16", "style_preset": "grainy_gradient", "duration_sec": 12.0}
+            ),
+            ("kinetic_hook_9x16", TEMPLATE_VERSION, "cinematic_dark"),
+        )
+
     def test_templates_support_all_presets_zero_cdn_and_devanagari_rule(self) -> None:
         tpl_dir = _REPO_ROOT / "motion_engine" / "templates"
         for tid in ALLOWED_TEMPLATES:
@@ -86,6 +122,8 @@ class TestGsapTemplates(unittest.TestCase):
             self.assertIn("letter-spacing: 0 !important", html)
             self.assertIn('[data-lang="hi"]', html)
             self.assertIn('[data-lang="mr"]', html)
+            self.assertNotIn("<feTurbulence", html)
+            self.assertIn("0x5F3759DF", html)
             for pid in EXPECTED_PRESETS:
                 self.assertIn(pid, html)
 
