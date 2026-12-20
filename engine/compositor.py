@@ -1141,7 +1141,7 @@ def resolve_outro_text(
 ) -> tuple[str, str]:
     """Resolve outro spoken text and inject brand_name into generic 'Follow for ...' CTAs."""
     bk = brand_kit if isinstance(brand_kit, dict) else {}
-    bname = str(bk.get("brand_name") or "").strip()
+    bname = str(bk.get("brand_name") or bk.get("brandName") or bk.get("enterprise_name") or "").strip()
     lang_short = str(language or "mr-IN").split("-")[0].strip().lower()
     if prefer_cta:
         if lang_short == "en":
@@ -1161,9 +1161,9 @@ def resolve_outro_text(
         raw = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or "").strip()
 
     outro_text = raw or default_line
-    if bname and re.match(r"^\s*follow\s+for\b", outro_text, re.IGNORECASE):
+    if bname and re.match(r"^\s*follow\s+(?:us\s+)?for\b", outro_text, re.IGNORECASE):
         outro_text = re.sub(
-            r"^\s*follow\s+for\b",
+            r"^\s*follow\s+(?:us\s+)?for\b",
             f"Follow {bname} for",
             outro_text,
             count=1,
@@ -1294,6 +1294,7 @@ def render_2d_animation_video(
     raw_durs = [max(1.5, float(item.get("duration") or 4.0)) for item in timeline_items]
     base_audio_dur = probed_audio_dur if probed_audio_dur > 0.5 else sum(raw_durs)
 
+    outro_text_resolved = ""
     if has_branded_outro:
         outro_text, bname = resolve_outro_text(
             bk,
@@ -1301,6 +1302,7 @@ def render_2d_animation_video(
             outro_narration=outro_narration or None,
             prefer_cta=True,
         )
+        outro_text_resolved = outro_text
         outro_wav = os.path.join(work_dir, "audio_outro.wav")
         synthesize_marathi_tts(
             text=outro_text,
@@ -1316,7 +1318,7 @@ def render_2d_animation_video(
             brand_pronunciation=brand_pronunciation,
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
-        outro_dur = max(2.8, round(outro_audio_dur + 0.90, 3))
+        outro_dur = max(3.0, round(outro_audio_dur + 0.90, 3))
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
             subprocess.run(
@@ -1670,12 +1672,12 @@ def render_2d_animation_video(
         )
         outro_rendered_gsap: str | None = None
         if outro_tpl_id and not is_long_form:
-            outro_tagline_vis, _ = resolve_outro_text(
+            outro_tagline_vis = outro_text_resolved or resolve_outro_text(
                 bk,
                 language=language or "mr-IN",
                 outro_narration=outro_narration or None,
                 prefer_cta=True,
-            )
+            )[0]
             outro_rendered_gsap = render_gsap_template_with_fallback(
                 template_id=outro_tpl_id,
                 props={
@@ -1683,7 +1685,7 @@ def render_2d_animation_video(
                     "language": language or "mr-IN",
                     "aspect_ratio": "9:16" if canvas_h > canvas_w else "16:9",
                     "duration_sec": outro_dur,
-                    "brand_name": str(bk.get("brand_name") or "").strip(),
+                    "brand_name": str(bk.get("brand_name") or bk.get("brandName") or "").strip(),
                     "handle": str(bk.get("handle") or "").strip(),
                     "outro_tagline": outro_tagline_vis,
                     "primary_color": str(bk.get("primary_color") or "").strip(),

@@ -336,10 +336,11 @@
       };
       const easeName = easeMap[preset] || 'power3.out';
 
+      const stripeEl = document.getElementById('geo-stripe');
       const tl = gsap.timeline({ paused: true });
       tl.fromTo('#geo-a', { scaleX: 0.65, scaleY: 0.65 }, { scaleX: 1, scaleY: 1, duration: Math.min(0.9, dur * 0.35), ease: easeName }, 0);
       tl.fromTo('#geo-b', { scaleX: 0.65, scaleY: 0.65 }, { scaleX: 1, scaleY: 1, duration: Math.min(0.9, dur * 0.35), ease: easeName }, 0.05);
-      tl.fromTo('#geo-stripe', { scaleX: 0.15 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#geo-stripe', { scaleX: 0 }, { scaleX: 1, duration: dur, ease: 'none', immediateRender: true, lazy: false }, 0);
       tl.fromTo('#logo-frame', { opacity: 0.92, scale: 0.88 }, { opacity: 1, scale: 1, duration: 0.55, ease: easeName }, 0);
       tl.fromTo('#brand-name', { opacity: 0.90, y: 18 }, { opacity: 1, y: 0, duration: 0.5, ease: easeName }, 0);
       tl.fromTo('#handle-pill', { opacity: 0.85, y: 14 }, { opacity: 1, y: 0, duration: 0.45, ease: easeName }, 0.12);
@@ -353,6 +354,10 @@
       window.__setTime = function (t) {
         const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
         tl.seek(clamped, false);
+        if (stripeEl) {
+          const p = dur > 0 ? Math.max(0, Math.min(1, clamped / dur)) : 1;
+          stripeEl.style.transform = 'scaleX(' + p.toFixed(4) + ')';
+        }
         return clamped;
       };
 

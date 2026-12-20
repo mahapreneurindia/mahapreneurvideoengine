@@ -112,13 +112,31 @@ def _wrap_svg_lines(text: str, max_chars_per_line: int = 14, max_lines: int = 2)
     return lines[:max_lines]
 
 
+def _is_date_like_stat(stat_txt: str) -> bool:
+    """Return True for numeric dates, compact dates ('20DEC', '5JAN', 'Dec 20'), or years ('2026')."""
+    s = str(stat_txt or "").strip()
+    if not s:
+        return False
+    if re.fullmatch(r"\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|\d{1,4}\.\d{1,2}\.\d{1,4}", s):
+        return True
+    if re.match(r"^\d{1,2}\s*[-/]?\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\b", s, re.IGNORECASE):
+        return True
+    if re.match(r"^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)\s*[-/]?\s*\d{1,2}\b", s, re.IGNORECASE):
+        return True
+    if re.fullmatch(r"20\d{2}", s):
+        return True
+    if not any(sym in s for sym in ("%", "₹", "$", "€", "£")) and re.search(r"\b20\d{2}\b", s):
+        return True
+    return False
+
+
 def _is_grounded_stat(stat_txt: str, shot: dict[str, Any]) -> bool:
     """Reject dates/date-fragments and unitless bare integer stats unless grounded in scene copy or paired with a unit/symbol."""
     s = str(stat_txt or "").strip()
     if not s:
         return False
-    # Never render dates or truncated date fragments (e.g. "07-10", "07-10-2026", "2026-10-07", "10/07", "07.10.2026") inside stat gauges/donuts
-    if re.fullmatch(r"\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?|\d{1,4}\.\d{1,2}\.\d{1,4}", s):
+    # Never render dates, compact dates ("20DEC"), or years ("2026") inside stat gauges/donuts
+    if _is_date_like_stat(s):
         return False
     if re.fullmatch(r"\d+(?:\.\d+)?", s):
         if any(sym in s for sym in ("%", "₹", "$", "€", "£", "+")):
