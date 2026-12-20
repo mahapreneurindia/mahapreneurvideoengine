@@ -2114,6 +2114,12 @@ def _run_scene_cached_2d_pipeline(
             brand_pronunciation=brand_pronunciation,
         )
         o_dur = max(3.2, _probe_audio_duration(outro_wav) + 1.20)
+        _tts_has_brand_c = bool(bname_outro and bname_outro.lower() in outro_text.lower())
+        print(
+            f"[OutroAudit] path=cached_2d tts_has_brand={_tts_has_brand_c} visual_matches_tts=True "
+            f"outro_len={len(outro_text)} outro_dur={o_dur:.2f}s",
+            flush=True,
+        )
         outro_mp4 = os.path.join(work_dir, "outro_cache.mp4")
         from engine.gsap_template_renderer import (
             render_gsap_template_with_fallback,

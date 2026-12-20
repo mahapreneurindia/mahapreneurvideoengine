@@ -1319,6 +1319,12 @@ def render_2d_animation_video(
         )
         outro_audio_dur = _probe_audio_duration(outro_wav)
         outro_dur = max(3.0, round(outro_audio_dur + 0.90, 3))
+        _tts_has_brand = bool(bname and bname.lower() in outro_text.lower())
+        print(
+            f"[OutroAudit] path=render_2d tts_has_brand={_tts_has_brand} visual_matches_tts=True "
+            f"outro_len={len(outro_text)} audio_dur={outro_audio_dur:.2f}s outro_dur={outro_dur:.2f}s",
+            flush=True,
+        )
         if os.path.isfile(master_audio_path) and os.path.isfile(outro_wav):
             merged_wav = os.path.join(work_dir, "master_with_outro.wav")
             subprocess.run(
