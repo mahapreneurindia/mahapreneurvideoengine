@@ -1460,13 +1460,13 @@ html, body {{
 }}
 .chk-txt {{ font-size: 22px; font-weight: 700; color: #FFFFFF; line-height: 1.3; }}
 .chk-latin {{ font-family: 'Inter', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif; }}
-.pill-grid-card {{ flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 16px; padding: 30px 26px; }}
+.pill-grid-card {{ flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 16px; padding: 30px 26px; }}
 .tag-pill {{
   display: inline-flex; align-items: center; gap: 12px;
   max-width: 100%; padding: 14px 22px; border-radius: 18px;
   background: rgba(255,255,255,0.08); border: 1.5px solid var(--brand-accent);
   color: #FFFFFF; font-size: 22px; font-weight: 800; line-height: 1.32;
-  white-space: normal; word-break: normal; overflow-wrap: break-word; text-align: left;
+  white-space: normal; word-break: normal; overflow-wrap: break-word; hyphens: none; text-align: left;
   box-shadow: 0 8px 20px rgba(0,0,0,0.28);
 }}
 .stage.stage-balanced {{ justify-content: center; gap: 36px; }}

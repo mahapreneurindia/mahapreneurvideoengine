@@ -41,6 +41,11 @@
   body.preset-luxury_dark { --bg: #0C0B0A; --surface: #151311; --ink: #F8F1E1; --muted: #C9B58C; --border: rgba(216,185,120,0.44); --cue-bg: #151311; --cue-active-bg: #D8B978; --cue-active-ink: #0C0B0A; }
   body.preset-flat_pop_photos { --bg: #F4EFE6; --surface: #FFFFFF; --ink: #1C1917; --muted: #57534E; --border: #1C1917; --cue-bg: #FFFFFF; --cue-active-bg: var(--accent); --cue-active-ink: #1C1917; }
   body.preset-grainy_gradient { --bg: #14100C; --surface: rgba(30,24,18,0.68); --ink: #F5ECD9; --muted: #C9BFA9; --border: rgba(245,236,217,0.24); --cue-bg: rgba(255,255,255,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #14100C; }
+  body.preset-poster_color_block .sketch-stage svg [stroke="var(--primary)"],
+  body.preset-cinematic_dark .sketch-stage svg [stroke="var(--primary)"],
+  body.preset-luxury_dark .sketch-stage svg [stroke="var(--primary)"],
+  body.preset-grainy_gradient .sketch-stage svg [stroke="var(--primary)"] { stroke: #FFFBF2; }
+  body.preset-poster_color_block .sketch-stage svg [fill="var(--primary)"] { fill: rgba(255,251,242,0.88); }
 
   #stage {
     position: relative; width: 100%; height: 100%; background: var(--bg); overflow: hidden;

@@ -69,6 +69,129 @@ class TestExplainerTemplatesParity(unittest.TestCase):
             for leaked in ("thirteenth", "twenty"):
                 self.assertNotIn(leaked, [t.lower() for t in all_tokens], msg=f"TTS word leaked: {all_tokens}")
 
+    def test_16x9_poster_color_block_contrast_funnel_nonoverlap_and_rotating_kickers(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory(prefix="vj_16x9_pcb_") as td:
+            with sync_playwright() as pw:
+                browser = launch_chromium_browser(pw)
+                try:
+                    # 1. funnel_filter non-overlap + bright SVG stroke contrast on poster_color_block
+                    props = validate_template_props(
+                        "visual_journalism",
+                        {
+                            "style_preset": "poster_color_block",
+                            "language": "en",
+                            "aspect_ratio": "16:9",
+                            "duration_sec": 3.0,
+                            "scene_index": 4,
+                            "scene_total": 5,
+                            "visual_seed": 2026,
+                            "vector_motif": "funnel_filter",
+                            "brand_name": "Your Brand",
+                            "headline": "Structured Screening Workflow",
+                            "bullets": ["Filter inputs", "Review quality", "Confirm output"],
+                            "primary_color": "#0F766E",
+                            "accent_color": "#F59E0B",
+                        },
+                    )
+                    fp = Path(td) / "ff_16x9.html"
+                    fp.write_text(hydrate_template_html("visual_journalism", props), encoding="utf-8")
+                    pg = browser.new_page(viewport={"width": 1920, "height": 1080})
+                    pg.goto(fp.as_uri() + "?aspect=16:9", wait_until="load", timeout=15000)
+                    pg.wait_for_function("window.__READY === true", timeout=15000)
+
+                    # Bounding boxes: funnel polygons left of side leader pills
+                    t1_r = float(pg.evaluate("document.getElementById('ff-t1').getBoundingClientRect().right"))
+                    p1_l = float(pg.evaluate("document.getElementById('ff-pill-1').getBoundingClientRect().left"))
+                    t2_r = float(pg.evaluate("document.getElementById('ff-t2').getBoundingClientRect().right"))
+                    p2_l = float(pg.evaluate("document.getElementById('ff-pill-2').getBoundingClientRect().left"))
+                    t3_r = float(pg.evaluate("document.getElementById('ff-t3').getBoundingClientRect().right"))
+                    p3_l = float(pg.evaluate("document.getElementById('ff-pill-3').getBoundingClientRect().left"))
+                    self.assertLess(t1_r, p1_l, msg=f"ff-t1 overlaps ff-pill-1: {t1_r} >= {p1_l}")
+                    self.assertLess(t2_r, p2_l, msg=f"ff-t2 overlaps ff-pill-2: {t2_r} >= {p2_l}")
+                    self.assertLess(t3_r, p3_l, msg=f"ff-t3 overlaps ff-pill-3: {t3_r} >= {p3_l}")
+
+                    # High-contrast white stroke on poster_color_block dark preset
+                    stroke_col = str(pg.evaluate("getComputedStyle(document.querySelector('#ff-pill-1 rect')).stroke"))
+                    self.assertEqual(stroke_col, "rgb(255, 255, 255)", msg=f"Low contrast stroke: {stroke_col}")
+                    pg.close()
+
+                    # 2. Default omitted kickers rotate across scene_index=1..4 (never repeating BRIEFING)
+                    kickers: list[str] = []
+                    for s_i in range(1, 5):
+                        pk = validate_template_props(
+                            "visual_journalism",
+                            {
+                                "style_preset": "editorial_light",
+                                "language": "en",
+                                "aspect_ratio": "16:9",
+                                "duration_sec": 2.0,
+                                "scene_index": s_i,
+                                "scene_total": 4,
+                                "headline": f"Section {s_i}",
+                            },
+                        )
+                        fk = Path(td) / f"k_{s_i}.html"
+                        fk.write_text(hydrate_template_html("visual_journalism", pk), encoding="utf-8")
+                        pk_pg = browser.new_page(viewport={"width": 1920, "height": 1080})
+                        pk_pg.goto(fk.as_uri() + "?aspect=16:9", wait_until="load", timeout=15000)
+                        pk_pg.wait_for_function("window.__READY === true", timeout=15000)
+                        k_txt = str(pk_pg.evaluate("document.getElementById('kicker-text').textContent")).strip()
+                        self.assertNotEqual(k_txt.upper(), "BRIEFING")
+                        kickers.append(k_txt)
+                        pk_pg.close()
+                    self.assertEqual(len(set(kickers)), 4, msg=f"Kickers repeated: {kickers}")
+                finally:
+                    browser.close()
+
+    def test_smoke_render_16x9_poster_color_block_funnel_mp4(self) -> None:
+        fd, out_mp4 = tempfile.mkstemp(prefix="vj_16x9_pcb_", suffix=".mp4")
+        os.close(fd)
+        try:
+            t0 = time.perf_counter()
+            render_gsap_segment_mp4(
+                "visual_journalism",
+                {
+                    "style_preset": "poster_color_block",
+                    "language": "en",
+                    "aspect_ratio": "16:9",
+                    "duration_sec": 2.0,
+                    "scene_index": 4,
+                    "scene_total": 5,
+                    "visual_seed": 2026,
+                    "vector_motif": "funnel_filter",
+                    "brand_name": "Your Brand",
+                    "headline": "Structured Screening Workflow",
+                    "bullets": ["Filter inputs", "Review quality", "Confirm output"],
+                    "primary_color": "#0F766E",
+                    "accent_color": "#F59E0B",
+                },
+                out_mp4,
+                width=1920,
+                height=1080,
+                fps=30,
+            )
+            elapsed = time.perf_counter() - t0
+            print(f"\n[SmokeRender] visual_journalism 16x9 poster_color_block 2.0s 30fps: {elapsed:.2f}s", flush=True)
+            info = json.loads(
+                subprocess.check_output(
+                    ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", out_mp4],
+                    text=True,
+                    timeout=20,
+                )
+            )
+            vs = next(s for s in info["streams"] if s["codec_type"] == "video")
+            self.assertEqual(vs.get("codec_name"), "h264")
+            self.assertEqual(vs.get("width"), 1920)
+            self.assertEqual(vs.get("height"), 1080)
+            self.assertEqual(vs.get("pix_fmt"), "yuv420p")
+            self.assertEqual(vs.get("r_frame_rate"), "30/1")
+            self.assertEqual(vs.get("sample_aspect_ratio"), "1:1")
+        finally:
+            if os.path.isfile(out_mp4):
+                os.unlink(out_mp4)
+
     def test_word_boundary_dedup_badges_and_stage_overflow_hidden(self) -> None:
         from playwright.sync_api import sync_playwright
 
