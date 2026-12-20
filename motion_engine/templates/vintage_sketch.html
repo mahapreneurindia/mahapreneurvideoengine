@@ -258,7 +258,24 @@
       function isSafeUrl(v) { return typeof v === 'string' && (v.trim().startsWith('data:image/') || v.trim().startsWith('https://')); }
       function isNumericStat(v) { return /\d/.test(String(v || '')); }
       function readProps() { try { return JSON.parse(document.getElementById('template-props').textContent || '{}') || {}; } catch (_e) { return {}; } }
-      function shortLbl(raw, fb, isDeva) { const s = String(raw || '').trim().slice(0, 14) || fb; return isDeva ? s : s.toUpperCase(); }
+      function formatBadgeLabel(raw, fb, isDeva, maxLen) {
+        const cap = maxLen || 14;
+        const cl = String(raw || '').replace(/[^\p{L}\p{N}\p{M}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if (!cl) return isDeva ? fb : fb.toUpperCase();
+        const ws = cl.split(' ').filter(Boolean); let acc = '';
+        for (const w of ws) { const c = acc ? acc + ' ' + w : w; if (c.length <= cap) acc = c; else if (!acc) { acc = w.slice(0, cap - 1) + '…'; break; } else break; }
+        return isDeva ? (acc || fb) : (acc || fb).toUpperCase();
+      }
+      function pickUniqueBadges(cands, fbs, isDeva, maxLen) {
+        const used = new Set(); const usedF = new Set(); const out = [];
+        for (let s = 0; s < fbs.length; s += 1) {
+          let ch = '';
+          for (const raw of cands) { if (!raw) continue; const l = formatBadgeLabel(raw, '', isDeva, maxLen); if (!l) continue; const k = l.toLowerCase(); const f = k.split(' ')[0]; if (!used.has(k) && !usedF.has(f)) { ch = l; used.add(k); usedF.add(f); break; } }
+          if (!ch) { ch = isDeva ? fbs[s] : fbs[s].toUpperCase(); used.add(ch.toLowerCase()); usedF.add(ch.toLowerCase().split(' ')[0]); }
+          out.push(ch);
+        }
+        return out;
+      }
       function bakeGrain(seed) { const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d'); if (!ctx) return ''; const im = ctx.createImageData(128,128); const r = mulberry32(seed); for (let i=0;i<im.data.length;i+=4){ const v=(r()*255)|0; im.data[i]=v; im.data[i+1]=v; im.data[i+2]=v; im.data[i+3]=255; } ctx.putImageData(im,0,0); return c.toDataURL('image/png'); }
 
       const props = readProps();
@@ -293,8 +310,9 @@
       if (headlineText.length > 105) hlEl.classList.add('is-xlong'); else if (headlineText.length > 64) hlEl.classList.add('is-long');
 
       const tags = Array.isArray(props.tags) ? props.tags.filter((x) => String(x || '').trim()) : [];
-      document.getElementById('lbl-ic-1').textContent = shortLbl(tags[1], 'NOTE', isDeva);
-      document.getElementById('lbl-ic-2').textContent = shortLbl(tags[0] || kicker, 'KEY', isDeva);
+      const [vs0, vs1] = pickUniqueBadges(tags.concat([kicker]), ['PHASE 01', 'STEP 02'], isDeva, 14);
+      document.getElementById('lbl-ic-1').textContent = vs1;
+      document.getElementById('lbl-ic-2').textContent = vs0;
 
       let logoPromise = Promise.resolve();
       if (isSafeUrl(props.logo_data_uri)) {

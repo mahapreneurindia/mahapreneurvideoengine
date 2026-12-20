@@ -259,6 +259,17 @@ def _map_timings_to_display_words(
     return mapped
 
 
+def select_display_caption_text(item: dict[str, Any] | None, fallback: str = "") -> str:
+    """Prefer concise display copy (with digits/acronyms) over TTS-expanded narration_script."""
+    if not isinstance(item, dict):
+        return str(fallback or "").strip()
+    for key in ("caption_text", "display_text", "narration", "marathi_narration", "narration_script", "text"):
+        val = str(item.get(key) or "").strip()
+        if val:
+            return val
+    return str(fallback or "").strip()
+
+
 def align_scene_words(
     audio_path: str,
     script_text: str,
@@ -266,9 +277,11 @@ def align_scene_words(
     duration_hint: float | None = None,
     caption_style: str = "lower_third",
     language: str = "mr",
+    display_text: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return timed 3-5 word caption phrases via Sarvam saaras:v4 (or proportional fallback)."""
+    """Return timed 3-5 word caption phrases preserving display tokens (digits/acronyms)."""
     dur = float(duration_hint) if duration_hint and duration_hint > 0 else _get_audio_duration(audio_path)
+    shown_text = str(display_text or script_text or "").strip()
 
     # Free, instant WordBoundary timestamps from edge-tts when available (paid Sarvam saaras:v4 STT disabled)
     if audio_path:
@@ -288,13 +301,13 @@ def align_scene_words(
                             }
                             for w in wb_words
                         ]
-                    wb_words = _map_timings_to_display_words(wb_words, script_text)
+                    wb_words = _map_timings_to_display_words(wb_words, shown_text)
                     return _group_words_into_phrases(wb_words, words_per_phrase=3, caption_style=caption_style)
             except Exception:
                 pass
 
     if audio_path and os.path.isfile(audio_path):
-        aligned = align_words_to_audio(audio_path, script_text, language=language)
+        aligned = align_words_to_audio(audio_path, shown_text, language=language)
         if aligned:
             sec_words = [
                 {"text": w["word"], "start": round(w["start_ms"] / 1000.0, 3), "end": round(w["end_ms"] / 1000.0, 3)}
@@ -302,7 +315,7 @@ def align_scene_words(
             ]
             return _group_words_into_phrases(sec_words, words_per_phrase=3, caption_style=caption_style)
 
-    return _proportional_fallback(script_text, dur, caption_style=caption_style)
+    return _proportional_fallback(shown_text, dur, caption_style=caption_style)
 
 
 def _format_srt_timestamp(ms: int) -> str:

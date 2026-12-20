@@ -43,7 +43,7 @@ from engine.ugc_clone import (
     stage_audio_to_supabase,
 )
 from engine.tts_sarvam import synthesize_marathi_tts
-from engine.word_aligner import align_scene_words, extract_keyterms, export_words_to_srt
+from engine.word_aligner import align_scene_words, extract_keyterms, export_words_to_srt, select_display_caption_text
 
 
 def _draw_theme_gradient(width: int, height: int, bg_top: tuple, bg_bottom: tuple) -> Image.Image:
@@ -1397,14 +1397,13 @@ def render_2d_animation_video(
 
         audio_path = audio_files[idx] if idx < len(audio_files) else ""
         mouth_cues = extract_mouth_cues(audio_path, fps=15) if audio_path and os.path.exists(audio_path) else [0]
-        narration_txt = str(
-            item.get("narration_script") or item.get("narration") or item.get("text") or ""
-        )
+        narration_txt = select_display_caption_text(item)
         captions = [{"start": 0.0, "end": round(dur, 2), "text": narration_txt}]
         extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
         caption_phrases = align_scene_words(
             audio_path=audio_path,
             script_text=narration_txt,
+            display_text=narration_txt,
             keyterms=extract_keyterms(narration_txt, extra_terms=extra_terms),
             duration_hint=dur,
             caption_style=caption_style,

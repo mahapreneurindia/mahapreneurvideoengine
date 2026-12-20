@@ -1877,7 +1877,7 @@ def _run_scene_cached_2d_pipeline(
         upload_segments_index,
     )
     from engine.shot_planner import plan_2d_shots
-    from engine.word_aligner import align_scene_words, extract_keyterms
+    from engine.word_aligner import align_scene_words, extract_keyterms, select_display_caption_text
     from tts_sarvam import resolve_edge_voice
 
     os.makedirs(work_dir, exist_ok=True)
@@ -1963,10 +1963,12 @@ def _run_scene_cached_2d_pipeline(
         dur = max(1.8, _probe_audio_duration(wav_path))
 
         extra_terms = [brand_kit.get("brand_name", "")] if isinstance(brand_kit, dict) and brand_kit.get("brand_name") else []
+        display_narration = select_display_caption_text(ch, fallback=narration)
         caption_phrases = align_scene_words(
             audio_path=wav_path,
             script_text=narration,
-            keyterms=extract_keyterms(narration, extra_terms=extra_terms),
+            display_text=display_narration,
+            keyterms=extract_keyterms(display_narration, extra_terms=extra_terms),
             duration_hint=dur,
             caption_style="center_pop" if pacing_preset == "zack_explainer" else "lower_third",
             language=job_language,

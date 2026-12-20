@@ -37,6 +37,91 @@ def _cues(words: list[str], dur: float) -> list[dict]:
 
 
 class TestExplainerTemplatesParity(unittest.TestCase):
+    def test_display_text_karaoke_preserves_digits_over_tts_expansion(self) -> None:
+        from engine.word_aligner import align_scene_words, select_display_caption_text
+
+        item = {
+            "narration": "Runs from 4th to 13th January 2027 with 95% accuracy.",
+            "narration_script": "Runs from fourth to thirteenth January twenty twenty seven with ninety five percent accuracy.",
+        }
+        chosen = select_display_caption_text(item)
+        self.assertEqual(chosen, item["narration"])
+
+        with tempfile.TemporaryDirectory(prefix="karaoke_disp_") as td:
+            wav_p = os.path.join(td, "s.wav")
+            Path(wav_p).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+            spoken_words = item["narration_script"].split()
+            wb = [
+                {"text": w, "start": round(i * 0.25, 3), "end": round((i + 1) * 0.25, 3)}
+                for i, w in enumerate(spoken_words)
+            ]
+            Path(f"{wav_p}.words.json").write_text(json.dumps(wb), encoding="utf-8")
+            phrases = align_scene_words(
+                audio_path=wav_p,
+                script_text=item["narration_script"],
+                display_text=chosen,
+                duration_hint=4.0,
+                language="en",
+            )
+            all_tokens = [w["text"] for ph in phrases for w in (ph.get("words") or [])]
+            for expected in ("4th", "13th", "2027", "95%"):
+                self.assertIn(expected, all_tokens, msg=f"Missing {expected} in {all_tokens}")
+            for leaked in ("thirteenth", "twenty"):
+                self.assertNotIn(leaked, [t.lower() for t in all_tokens], msg=f"TTS word leaked: {all_tokens}")
+
+    def test_word_boundary_dedup_badges_and_stage_overflow_hidden(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        cases = [
+            ("visual_journalism", "timeline_clock", ["lbl-tc-1", "lbl-tc-2", "lbl-tc-3"]),
+            ("cartoon_collage", "flip_compare", ["lbl-fc-1", "lbl-fc-2"]),
+            ("white_catalog", "precision_dial", ["lbl-pd-1", "lbl-pd-2"]),
+            ("vintage_sketch", "ink_compass", ["lbl-ic-1", "lbl-ic-2"]),
+        ]
+        bad_tags = [
+            "Advanced Diagnostics Methods",
+            "Analytical Techniques Overview",
+            "Analytical Techniques Protocol",
+        ]
+        with tempfile.TemporaryDirectory(prefix="badge_qa_") as td:
+            with sync_playwright() as pw:
+                browser = launch_chromium_browser(pw)
+                try:
+                    for tpl_id, motif_id, ids in cases:
+                        props = validate_template_props(
+                            tpl_id,
+                            {
+                                "style_preset": "editorial_light",
+                                "language": "en",
+                                "aspect_ratio": "9:16",
+                                "duration_sec": 4.0,
+                                "scene_index": 3,
+                                "scene_total": 4,
+                                "visual_seed": 123,
+                                "vector_motif": motif_id,
+                                "kicker": "ADVANCED DIAGNOSTICS",
+                                "headline": "Analytical Techniques Summary",
+                                "tags": bad_tags,
+                                "bullets": ["First item", "Second item", "Third item"],
+                            },
+                        )
+                        fp = Path(td) / f"{tpl_id}.html"
+                        fp.write_text(hydrate_template_html(tpl_id, props), encoding="utf-8")
+                        pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                        pg.goto(fp.as_uri(), wait_until="load", timeout=15000)
+                        pg.wait_for_function("window.__READY === true", timeout=15000)
+                        ov = str(pg.evaluate("getComputedStyle(document.getElementById('vector-hero-stage')).overflow"))
+                        self.assertEqual(ov, "hidden", msg=f"{tpl_id} overflow={ov}")
+                        texts = [str(pg.evaluate(f"document.getElementById('{eid}').textContent")).strip() for eid in ids]
+                        for t in texts:
+                            self.assertNotIn("DIAGNOS", t.replace("DIAGNOSTICS", ""), msg=f"{tpl_id} mid-word slice: {texts}")
+                            self.assertNotIn("TECHN", t.replace("TECHNIQUES", ""), msg=f"{tpl_id} mid-word slice: {texts}")
+                            self.assertLessEqual(len(t), 14, msg=f"{tpl_id} label >14 chars: {texts}")
+                        self.assertEqual(len({t.lower() for t in texts}), len(texts), msg=f"{tpl_id} duplicate badges: {texts}")
+                        pg.close()
+                finally:
+                    browser.close()
+
     def test_snapshot_scene1_light_theme_continuity(self) -> None:
         self.assertEqual(
             align_snapshot_visual_preset("obsidian_mesh", style_preset="editorial_light", has_website_snapshot=True),

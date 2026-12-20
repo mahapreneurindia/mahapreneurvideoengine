@@ -756,10 +756,49 @@
         }
       }
 
-      function shortLabel(raw, fallback, isDeva) {
-        const clean = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 16);
-        const val = clean || fallback;
-        return isDeva ? val : val.toUpperCase();
+      function formatBadgeLabel(raw, fallback, isDeva, maxLen) {
+        const cap = maxLen || 14;
+        const cleaned = String(raw || '').replace(/[^\p{L}\p{N}\p{M}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if (!cleaned) return isDeva ? fallback : fallback.toUpperCase();
+        const words = cleaned.split(' ').filter(Boolean);
+        let acc = '';
+        for (let i = 0; i < words.length; i += 1) {
+          const cand = acc ? acc + ' ' + words[i] : words[i];
+          if (cand.length <= cap) acc = cand;
+          else if (!acc) { acc = words[i].slice(0, cap - 1) + '…'; break; }
+          else break;
+        }
+        const out = acc || fallback;
+        return isDeva ? out : out.toUpperCase();
+      }
+
+      function pickUniqueBadges(candidates, fallbacks, isDeva, maxLen) {
+        const used = new Set();
+        const usedFirst = new Set();
+        const res = [];
+        for (let slot = 0; slot < fallbacks.length; slot += 1) {
+          let chosen = '';
+          for (let i = 0; i < candidates.length; i += 1) {
+            if (!candidates[i]) continue;
+            const lbl = formatBadgeLabel(candidates[i], '', isDeva, maxLen);
+            if (!lbl) continue;
+            const key = lbl.toLowerCase();
+            const first = key.split(' ')[0];
+            if (!used.has(key) && !usedFirst.has(first)) {
+              chosen = lbl;
+              used.add(key);
+              usedFirst.add(first);
+              break;
+            }
+          }
+          if (!chosen) {
+            chosen = isDeva ? fallbacks[slot] : fallbacks[slot].toUpperCase();
+            used.add(chosen.toLowerCase());
+            usedFirst.add(chosen.toLowerCase().split(' ')[0]);
+          }
+          res.push(chosen);
+        }
+        return res;
       }
 
       function bakeDeterministicGrainTile(seed) {
@@ -867,12 +906,12 @@
       if (headlineText.length > 110) headlineEl.classList.add('is-xlong');
       else if (headlineText.length > 68) headlineEl.classList.add('is-long');
 
-      // Live scene-derived SVG badge micro-labels (zero hardcoded clone strings)
+      // Live word-boundary deduplicated SVG badge micro-labels (zero mid-word slicing or repeats)
       const tags = Array.isArray(props.tags) ? props.tags.filter((x) => String(x || '').trim()) : [];
       const heroLabelProp = String(props.hero_label || '').trim();
-      const t0 = shortLabel(tags[0] || kicker, 'KEY INSIGHT', isDeva);
-      const t1 = shortLabel(tags[1] || heroLabelProp, 'PHASE 01', isDeva);
-      const t2 = shortLabel(tags[2] || (tags[0] || 'ACTION'), 'ACTION', isDeva);
+      const bulletFirsts = Array.isArray(props.bullets) ? props.bullets.slice(0, 3) : [];
+      const badgePool = tags.concat([kicker, heroLabelProp]).concat(bulletFirsts);
+      const [t0, t1, t2] = pickUniqueBadges(badgePool, ['PHASE 01', 'STEP 02', 'RESULT'], isDeva, 14);
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
       setTxt('status-pill-text', t0);
       setTxt('lbl-sc-tag', t0);
