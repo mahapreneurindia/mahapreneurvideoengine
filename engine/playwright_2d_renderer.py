@@ -370,13 +370,41 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
               {''.join(bars_svg)}
             </svg>"""
 
+    def _normalize_step_text(val: Any) -> str:
+        """Defensively extract display text from a string or dict step/checklist entry."""
+        if val is None:
+            return ""
+        if isinstance(val, str):
+            return val.strip()
+        if isinstance(val, dict):
+            for pair in (("title", "description"), ("step", "detail"), ("label", "text"), ("heading", "body")):
+                a = str(val.get(pair[0]) or "").strip()
+                b = str(val.get(pair[1]) or "").strip()
+                if a and b:
+                    return f"{a}: {b}"
+                if a:
+                    return a
+                if b:
+                    return b
+            for k in ("text", "label", "title", "step", "name", "description", "detail", "body", "value"):
+                s = str(val.get(k) or "").strip()
+                if s:
+                    return s
+            return ""
+        return str(val).strip()
+
     if svg_type == "timeline_steps":
         raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or []
         steps = []
         for s in list(raw_steps):
-            lbl = _truncate_words_safely(transliterate_marathi_text(str(s).strip()), max_chars=26, max_words=4)
+            lbl = _truncate_words_safely(transliterate_marathi_text(_normalize_step_text(s)), max_chars=26, max_words=4)
             if lbl:
                 steps.append(lbl)
+        if not steps and shot_d.get("bullets"):
+            for s in list(shot_d.get("bullets") or []):
+                lbl = _truncate_words_safely(transliterate_marathi_text(_normalize_step_text(s)), max_chars=26, max_words=4)
+                if lbl:
+                    steps.append(lbl)
         steps = steps[:4]
         if len(steps) < 2:
             svg_type = "stat_pulse"
@@ -431,12 +459,19 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         return transliterate_marathi_text(val) if lang == "mr" else val
 
     if svg_type == "documents_checklist":
-        raw_chk = shot_d.get("checklist") or shot_d.get("checklist_items") or shot_d.get("bullets") or []
+        raw_chk = shot_d.get("checklist") or shot_d.get("checklist_items") or shot_d.get("steps") or shot_d.get("bullets") or []
         chk_items: list[str] = []
         for c in list(raw_chk):
-            txt_c = _truncate_words_safely(_loc_svg(str(c).strip()), max_chars=96, max_words=14)
+            norm_c = _normalize_step_text(c)
+            txt_c = _truncate_words_safely(_loc_svg(norm_c), max_chars=96, max_words=14) if norm_c else ""
             if txt_c:
                 chk_items.append(txt_c)
+        if not chk_items:
+            for fb in list(shot_d.get("bullets") or shot_d.get("points") or []):
+                norm_fb = _normalize_step_text(fb)
+                txt_fb = _truncate_words_safely(_loc_svg(norm_fb), max_chars=96, max_words=14) if norm_fb else ""
+                if txt_fb:
+                    chk_items.append(txt_fb)
         chk_items = chk_items[:3]
         if chk_items:
             font_cls = " chk-latin" if lang == "en" else ""
@@ -860,6 +895,9 @@ def _preset_css_block(
         .hook-headline, .cta-share-title {{ color: #0F172A; }}
         .hook-live-row {{ background: rgba(15,23,42,0.06); }}
         .tag-pill {{ background: rgba(15,23,42,0.05); color: #0F172A; }}
+        .chk-row {{ background: rgba(15,23,42,0.04); border-color: rgba(15,23,42,0.14); }}
+        .chk-txt {{ color: #0F172A; }}
+        .stat-sub {{ color: #334155; }}
         .top-pill {{ background: var(--brand-primary); color: #FFFFFF; }}
         .caption-pill {{ color: #0F172A !important; text-shadow: 0 2px 12px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.98) !important; }}
         """

@@ -63,8 +63,8 @@
     const VARS = window.__HYPERFRAMES_VARIABLES__ || window.VARS || {};
     const dur = Math.max(2, Number(VARS.duration || 5));
     if (window.MahapreneurCaptions) window.MahapreneurCaptions.applyBrandKit(document.documentElement, VARS);
-    document.getElementById("header-pill").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "मुख्य माहिती";
-    document.getElementById("stat-val").textContent = VARS.highlight_stat || "35% अनुदान";
+    document.getElementById("header-pill").textContent = (VARS.brand_kit && VARS.brand_kit.brand_name) || VARS.header_pill || "";
+    document.getElementById("stat-val").textContent = VARS.highlight_stat || "";
     document.getElementById("headline").textContent = VARS.title || VARS.scene || "";
 
     const slot = document.getElementById("lottie-slot");

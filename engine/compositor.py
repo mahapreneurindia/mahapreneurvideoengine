@@ -1696,7 +1696,11 @@ def render_2d_animation_video(
                 height=canvas_h,
                 fps=30,
             )
-        if not outro_rendered_gsap:
+        if outro_rendered_gsap and os.path.isfile(outro_rendered_gsap):
+            scene_mp4s.append(outro_rendered_gsap)
+            durations.append(outro_dur)
+            print(f"[2D-Outro] Appended GSAP brand_bumper_3s outro ({outro_dur:.2f}s) -> {outro_rendered_gsap}", flush=True)
+        else:
             outro_html = build_outro_html(
                 theme=theme,
                 width=canvas_w,

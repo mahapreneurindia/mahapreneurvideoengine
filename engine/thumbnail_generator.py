@@ -35,15 +35,15 @@ def build_cover_variables(
         "width": w,
         "height": h,
         "duration": 1.0,
-        "title": (title or "उद्योग व अनुदान मार्गदर्शन").strip()[:80],
-        "highlight_stat": (highlight_stat or "35% अनुदान").strip()[:32],
+        "title": (title or brand_kit.get("brand_name") or "Key Update").strip()[:80],
+        "highlight_stat": (highlight_stat or "").strip()[:32],
         "lesson_badge": lesson_badge,
         "character": character,
         "header_pill": brand_kit.get("brand_name") or theme.get("header_pill") or "Key Insights",
         "brand_kit": brand_kit,
-        "theme_name": str(theme.get("name") or "govt_scheme"),
-        "bg_top": brand_kit.get("primary_hex") or "#0B1F3A",
-        "accent": brand_kit.get("accent_hex") or "#F59E0B",
+        "theme_name": str(theme.get("name") or "editorial"),
+        "bg_top": brand_kit.get("primary_color") or brand_kit.get("primary_hex") or "#0B1F3A",
+        "accent": brand_kit.get("accent_color") or brand_kit.get("accent_hex") or "#F59E0B",
     }
 
 
@@ -77,17 +77,18 @@ def _render_cover_pillow_fallback(
     )
 
     if variables.get("cover_mode") == "reel_cover":
-        # Centered 1080x1080 safe zone card
-        pad = 50
-        top = (h - (w - pad * 2)) // 2
+        # Balanced vertical 9:16 cover frame (no dead bottom half)
+        pad_x = 56
+        top = 180
+        bot = h - 180
         draw.rounded_rectangle(
-            [pad, top, w - pad, top + (w - pad * 2)],
-            radius=36,
-            fill=(15, 39, 72, 220),
+            [pad_x, top, w - pad_x, bot],
+            radius=40,
+            fill=(15, 39, 72, 224),
             outline=(*accent, 210),
             width=5,
         )
-        badge_box = [pad + 80, top + 90, pad + 440, top + 165]
+        badge_box = [pad_x + 72, top + 96, pad_x + 440, top + 172]
     else:
         draw.rounded_rectangle(
             [48, 48, w - 48, h - 48],
@@ -147,14 +148,14 @@ def _render_cover_pillow_fallback(
         draw.rounded_rectangle(lb_box, radius=16, fill=(11, 31, 58, 235), outline=(*accent, 230), width=3)
         draw.text((lb_box[0] + 22, lb_box[1] + 14), lesson_badge, fill=(255, 255, 255, 255), font=sub_font)
 
-    # Composite tenant logo if available
+    # Only composite logo in top-right if header_pill does not already show the brand (avoid duplicate tiny branding)
     logo_path = (variables.get("brand_kit") or {}).get("logo_path") or ""
-    if logo_path and os.path.isfile(logo_path):
+    if logo_path and os.path.isfile(logo_path) and not is_reel_cover:
         try:
             logo = Image.open(logo_path).convert("RGBA")
             logo.thumbnail((140, 80), Image.Resampling.LANCZOS)
             lx = w - logo.width - 80
-            ly = 80 if variables.get("cover_mode") != "reel_cover" else (h - w) // 2 + 80
+            ly = 80
             img.alpha_composite(logo, (lx, ly))
         except Exception as exc:
             print(f"Cover logo composite warning: {exc}")
