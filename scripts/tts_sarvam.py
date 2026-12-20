@@ -265,6 +265,8 @@ def normalize_text_for_tts(
         out = re.sub(r"\bpH\b", "P H", out)
         out = re.sub(r"\bSOP\b", "S O P", out)
         out = re.sub(r"\bFSSAI\b", "F S S A I", out)
+        # Pronounce letter "A" as "Ay" in Vit/Grade/Class/Type contexts (leaves normal article "a" untouched)
+        out = re.sub(r"\b(Vitamins?|Grade|Class|Type)\s+A\b", r"\1 Ay", out)
 
     # 2. Per-tenant custom overrides take highest precedence over default dictionary
     if custom_overrides:

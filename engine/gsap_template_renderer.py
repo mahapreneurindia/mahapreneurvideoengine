@@ -123,6 +123,32 @@ _STRING_CAPS: dict[str, int] = {
     "aspect_ratio": 8,
 }
 
+_TRIVIAL_HEADLINE_RE = re.compile(r"^\s*(?:scene\s*)?#?\d{1,2}\s*$", re.IGNORECASE)
+
+
+def sanitize_scene_headline(
+    headline: str | None,
+    fallback_narration: str = "",
+    fallback_title: str = "",
+) -> str:
+    """Replace pure-digit/trivial headlines ('1', 'Scene 2') with a real 4-8 word phrase."""
+    raw = str(headline or "").strip()
+    if raw and not _TRIVIAL_HEADLINE_RE.match(raw):
+        return raw
+
+    ft = str(fallback_title or "").strip()
+    if ft and not _TRIVIAL_HEADLINE_RE.match(ft):
+        return ft
+
+    fn = str(fallback_narration or "").strip()
+    if fn:
+        clause = re.split(r"[.!?\n।]+", fn, maxsplit=1)[0].strip()
+        words = [w for w in clause.split() if w]
+        if words:
+            return " ".join(words[:8])
+    return raw
+
+
 def serialize_props_safe(props: dict[str, Any]) -> str:
     """Serialize props dict to JSON escaping ``</`` to prevent ``</script>`` breakouts."""
     raw = json.dumps(props, ensure_ascii=False, separators=(",", ":"))

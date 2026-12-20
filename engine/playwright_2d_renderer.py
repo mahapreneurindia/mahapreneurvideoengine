@@ -428,25 +428,25 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
             svg_type = "stat_pulse"
         else:
             n_s = len(steps)
-            xs = [84 + i * ((436 - 84) / max(1, n_s - 1)) for i in range(n_s)]
+            xs = [96 + i * ((464 - 96) / max(1, n_s - 1)) for i in range(n_s)]
             nodes_svg = []
             for si, (sx, st_lbl) in enumerate(zip(xs, steps)):
-                lines = _wrap_svg_lines(st_lbl, max_chars_per_line=14, max_lines=2)
+                lines = _wrap_svg_lines(st_lbl, max_chars_per_line=12, max_lines=2)
                 tspans = "".join(
-                    f'<tspan x="0" dy="{0 if li == 0 else 18}">{html.escape(ln)}</tspan>'
+                    f'<tspan x="0" dy="{0 if li == 0 else 28}">{html.escape(ln)}</tspan>'
                     for li, ln in enumerate(lines)
                 )
                 nodes_svg.append(
-                    f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 118)">'
-                    f'<circle r="28" fill="#0F172A" stroke="{accent}" stroke-width="3.5" id="tl-circle-{si}"/>'
-                    f'<text y="7" text-anchor="middle" fill="#FFFFFF" font-size="20" font-weight="800">{si + 1}</text>'
-                    f'<text y="52" text-anchor="middle" fill="#E2E8F0" font-size="14" font-weight="600">{tspans}</text>'
+                    f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 96)">'
+                    f'<circle r="32" fill="#0F172A" stroke="{accent}" stroke-width="4" id="tl-circle-{si}"/>'
+                    f'<text y="9" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800">{si + 1}</text>'
+                    f'<text class="tl-label" y="64" text-anchor="middle" fill="#F8FAFC" font-size="24" font-weight="700">{tspans}</text>'
                     f'</g>'
                 )
             return f"""
-            <svg viewBox="0 0 520 280" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
-              <line x1="{xs[0]:.1f}" y1="118" x2="{xs[-1]:.1f}" y2="118" stroke="rgba(255,255,255,0.18)" stroke-width="6" stroke-linecap="round"/>
-              <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="118" x2="{xs[-1]:.1f}" y2="118" stroke="{accent}" stroke-width="6"
+            <svg viewBox="0 0 560 260" class="hero-svg" data-kind="timeline_steps" data-steps="{n_s}">
+              <line class="tl-track" x1="{xs[0]:.1f}" y1="96" x2="{xs[-1]:.1f}" y2="96" stroke="rgba(255,255,255,0.22)" stroke-width="7" stroke-linecap="round"/>
+              <line id="tl-progress-line" x1="{xs[0]:.1f}" y1="96" x2="{xs[-1]:.1f}" y2="96" stroke="{accent}" stroke-width="7"
                     stroke-dasharray="{xs[-1] - xs[0]:.1f}" stroke-dashoffset="{xs[-1] - xs[0]:.1f}" data-len="{xs[-1] - xs[0]:.1f}" stroke-linecap="round"/>
               {''.join(nodes_svg)}
             </svg>"""
@@ -915,6 +915,8 @@ def _preset_css_block(
         .tag-pill {{ background: rgba(15,23,42,0.05); color: #0F172A; }}
         .chk-row {{ background: rgba(15,23,42,0.04); border-color: rgba(15,23,42,0.14); }}
         .chk-txt {{ color: #0F172A; }}
+        .tl-label {{ fill: #1E293B; }}
+        .tl-track {{ stroke: rgba(15,23,42,0.18); }}
         .stat-sub {{ color: #334155; }}
         .top-pill {{ background: var(--brand-primary); color: #FFFFFF; }}
         .caption-pill {{ color: #0F172A !important; text-shadow: 0 2px 12px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.98) !important; }}
@@ -1043,8 +1045,16 @@ def build_scene_html(
 
     lang_short = (language or "mr").split("-")[0].strip().lower() or "mr"
     _loc = transliterate_marathi_text if lang_short == "mr" else (lambda s: s)
+    from engine.gsap_template_renderer import sanitize_scene_headline
+
+    raw_title = str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or "").strip()
     title_txt = _loc(
-        str(shot.get("title") or shot.get("scene_title") or shot.get("scene") or f"Section {scene_index + 1}").strip()
+        sanitize_scene_headline(
+            raw_title,
+            fallback_narration=str(shot.get("narration") or shot.get("marathi_narration") or ""),
+            fallback_title=str(shot.get("kicker") or shot.get("hero_label") or f"Section {scene_index + 1}"),
+        )
+        or f"Section {scene_index + 1}"
     )
     raw_stat_txt = str(shot.get("highlight_stat") or shot.get("stat") or "").strip()
     stat_txt = _loc(raw_stat_txt) if _is_grounded_stat(raw_stat_txt, shot) else ""

@@ -1161,10 +1161,10 @@ def resolve_outro_text(
         raw = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or "").strip()
 
     outro_text = raw or default_line
-    if bname and re.match(r"^\s*follow\s+(?:us\s+)?for\b", outro_text, re.IGNORECASE):
+    if bname and re.match(r"^\s*follow\s+(?:us\s+)?(for|to)\b", outro_text, re.IGNORECASE):
         outro_text = re.sub(
-            r"^\s*follow\s+(?:us\s+)?for\b",
-            f"Follow {bname} for",
+            r"^\s*follow\s+(?:us\s+)?(for|to)\b",
+            lambda m: f"Follow {bname} {m.group(1)}",
             outro_text,
             count=1,
             flags=re.IGNORECASE,
@@ -1528,6 +1528,7 @@ def render_2d_animation_video(
             from engine.gsap_template_renderer import (
                 render_gsap_template_with_fallback,
                 resolve_scene_motion_template,
+                sanitize_scene_headline,
             )
 
             eff_tpl_id, eff_tpl_meta, eff_tpl_reason = resolve_scene_motion_template(
@@ -1549,7 +1550,14 @@ def render_2d_animation_video(
                 tpl_props.setdefault("duration_sec", dur)
                 tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
                 tpl_props.setdefault("kicker", shot.get("kicker") or sc_data.get("kicker") or "")
-                tpl_props.setdefault("headline", shot.get("scene_title") or sc_data.get("title") or "")
+                tpl_props.setdefault(
+                    "headline",
+                    sanitize_scene_headline(
+                        shot.get("scene_title") or sc_data.get("title") or "",
+                        fallback_narration=str(sc_data.get("narration") or sc_data.get("marathi_narration") or ""),
+                        fallback_title=str(shot.get("kicker") or sc_data.get("kicker") or ""),
+                    ),
+                )
                 tpl_props.setdefault("hero_stat", shot.get("highlight_stat") or sc_data.get("hero_stat") or "")
                 tpl_props.setdefault("claim_short", shot.get("scene_title") or sc_data.get("title") or "")
                 tpl_props.setdefault("citation_label", sc_data.get("citation_label") or "")

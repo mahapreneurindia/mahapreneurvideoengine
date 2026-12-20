@@ -1979,6 +1979,7 @@ def _run_scene_cached_2d_pipeline(
         from engine.gsap_template_renderer import (
             render_gsap_template_with_fallback,
             resolve_scene_motion_template,
+            sanitize_scene_headline,
         )
 
         has_site_url = bool(str(ch.get("website_url") or ch.get("snapshot_url") or shot.get("website_url") or "").strip())
@@ -2001,7 +2002,14 @@ def _run_scene_cached_2d_pipeline(
             tpl_props.setdefault("duration_sec", dur)
             tpl_props.setdefault("aspect_ratio", "9:16" if canvas_h > canvas_w else "16:9")
             tpl_props.setdefault("kicker", ch.get("kicker") or shot.get("kicker") or "")
-            tpl_props.setdefault("headline", ch.get("title") or shot.get("scene_title") or "")
+            tpl_props.setdefault(
+                "headline",
+                sanitize_scene_headline(
+                    ch.get("title") or shot.get("scene_title") or "",
+                    fallback_narration=str(ch.get("narration") or ch.get("marathi_narration") or ""),
+                    fallback_title=str(ch.get("kicker") or shot.get("kicker") or ""),
+                ),
+            )
             tpl_props.setdefault("hero_stat", ch.get("hero_stat") or shot.get("highlight_stat") or "")
             tpl_props.setdefault("claim_short", ch.get("title") or "")
             tpl_props.setdefault("citation_label", ch.get("citation_label") or "")
