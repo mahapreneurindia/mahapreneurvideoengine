@@ -109,7 +109,7 @@ _STRING_CAPS: dict[str, int] = {
     "outro_tagline": 140,
     "scene_label": 12,
     "kicker": 48,
-    "headline": 180,
+    "headline": 280,
     "hero_stat": 48,
     "stat_unit": 48,
     "claim_short": 180,
@@ -269,7 +269,7 @@ def validate_template_props(template_id: str, props: dict[str, Any] | None) -> d
             words = ph.get("words")
             if isinstance(words, list):
                 clean_words: list[dict[str, Any]] = []
-                for w in words[:32]:
+                for w in words[:48]:
                     if not isinstance(w, dict):
                         continue
                     txt = str(w.get("text") or w.get("word") or "").strip()[:32]
