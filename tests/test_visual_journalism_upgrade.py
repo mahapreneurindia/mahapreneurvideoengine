@@ -241,6 +241,135 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                 finally:
                     browser.close()
 
+    def test_edge_tts_communicate_preserves_brand_name(self) -> None:
+        import types
+        from scripts.tts_sarvam import synthesize_marathi_tts
+
+        captured: list[str] = []
+
+        class _FakeCommunicate:
+            def __init__(self, text: str, voice: str):
+                captured.append(text)
+                self.voice = voice
+
+            async def stream(self):
+                yield {"type": "audio", "data": b"\xff\xfb\x90\x00" * 8}
+
+        fake_edge_tts = types.SimpleNamespace(Communicate=_FakeCommunicate)
+
+        cases = [
+            ("normal", "", None),
+            ("empty_bpron", "", None),
+            ("ws_bpron", "   ", None),
+            ("empty_override_dict", "", {"AcmeFoods": ""}),
+            ("ws_override_list", "", [{"match": "AcmeFoods", "say": "   "}]),
+            ("null_bpron", "null", None),
+        ]
+
+        with tempfile.TemporaryDirectory(prefix="edge_brand_") as td:
+            def _fake_subproc_run(cmd, **_kwargs):
+                out_p = cmd[-1]
+                Path(out_p).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+                return types.SimpleNamespace(returncode=0)
+
+            with patch.dict(sys.modules, {"edge_tts": fake_edge_tts}), patch(
+                "scripts.tts_sarvam.subprocess.run", side_effect=_fake_subproc_run
+            ):
+                for name, b_pron, overrides in cases:
+                    captured.clear()
+                    out_wav = os.path.join(td, f"{name}.wav")
+                    synthesize_marathi_tts(
+                        text="Follow AcmeFoods for more food science insights.",
+                        output_path=out_wav,
+                        lang_code="en-IN",
+                        label="outro",
+                        tts_provider="edge-tts",
+                        pronunciation_overrides=overrides,
+                        brand_name="AcmeFoods",
+                        brand_pronunciation=b_pron,
+                    )
+                    self.assertEqual(len(captured), 1, msg=name)
+                    spoken = captured[0].lower()
+                    self.assertTrue(
+                        "acmefoods" in spoken or "acme foods" in spoken,
+                        msg=f"Brand dropped in case {name}: {captured[0]!r}",
+                    )
+
+    def test_visual_journalism_four_distinct_motifs_layouts_and_continuous_motion(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        dur = 6.0
+        colliding_meta = [
+            (1, "SAFETY ALERT", "Safety Protocol One"),
+            (2, "SAFETY CHECK", "Safety Protocol Two"),
+            (3, "CHECKLIST GUIDE", "Action Plan Checklist"),
+            (4, "PLAN OVERVIEW", "Action Plan Roadmap"),
+        ]
+        with tempfile.TemporaryDirectory(prefix="vj_bm_") as td:
+            with sync_playwright() as pw:
+                browser = launch_chromium_browser(pw)
+                try:
+                    motifs: list[str] = []
+                    layouts: list[str] = []
+                    for s_idx, kicker, headline in colliding_meta:
+                        props = validate_template_props(
+                            "visual_journalism",
+                            {
+                                "style_preset": "editorial_light",
+                                "language": "en",
+                                "aspect_ratio": "9:16",
+                                "duration_sec": dur,
+                                "scene_index": s_idx,
+                                "scene_total": 4,
+                                "brand_name": "Your Brand",
+                                "kicker": kicker,
+                                "headline": headline,
+                                "bullets": ["Point one", "Point two", "Point three"],
+                            },
+                        )
+                        p = Path(td) / f"s{s_idx}.html"
+                        p.write_text(hydrate_template_html("visual_journalism", props), encoding="utf-8")
+                        pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                        pg.goto(p.as_uri(), wait_until="load", timeout=15000)
+                        pg.wait_for_function("window.__READY === true", timeout=15000)
+                        motifs.append(str(pg.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-motif')")))
+                        layouts.append(str(pg.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-layout')")))
+
+                        # Verify continuous 3-beat motion: t=1.5s -> t=3.5s -> t=5.5s (zero freeze after 1s)
+                        def _snap_state(t_sec: float, page=pg, motif=motifs[-1]) -> tuple:
+                            page.evaluate(f"window.__setTime({t_sec})")
+                            if motif == "scanner_audit":
+                                return (
+                                    float(page.evaluate("parseFloat(document.getElementById('sc-beam').getAttribute('y'))")),
+                                    str(page.evaluate("getComputedStyle(document.getElementById('sc-lens')).transform")),
+                                )
+                            if motif == "curve_lab":
+                                return (
+                                    float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('cl-curve')).strokeDashoffset)")),
+                                    float(page.evaluate("parseFloat(document.getElementById('cl-dot').getAttribute('cx'))")),
+                                )
+                            if motif == "bar_analytics":
+                                return (
+                                    float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('ba-trend')).strokeDashoffset)")),
+                                    str(page.evaluate("getComputedStyle(document.getElementById('ba-ring')).transform")),
+                                )
+                            return (
+                                float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('sp-seg1')).strokeDashoffset)")),
+                                float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('sp-seg2')).strokeDashoffset)")),
+                            )
+
+                        st_15 = _snap_state(1.5)
+                        st_35 = _snap_state(3.5)
+                        st_55 = _snap_state(5.5)
+                        self.assertNotEqual(st_15, st_35, msg=f"Scene {s_idx} ({motifs[-1]}) froze between 1.5s and 3.5s")
+                        self.assertNotEqual(st_35, st_55, msg=f"Scene {s_idx} ({motifs[-1]}) froze between 3.5s and 5.5s")
+                        pg.close()
+
+                    self.assertEqual(len(set(motifs)), 4, msg=f"Expected 4 distinct motifs, got {motifs}")
+                    self.assertEqual(layouts, ["1", "2", "3", "4"], msg=f"Expected layouts 1-4, got {layouts}")
+                finally:
+                    browser.close()
+
     def test_smoke_render_visual_journalism_9x16_mp4(self) -> None:
         fd, out_mp4 = tempfile.mkstemp(prefix="vj_9x16_smoke_", suffix=".mp4")
         os.close(fd)
@@ -252,16 +381,14 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                     "style_preset": "editorial_light",
                     "language": "en",
                     "aspect_ratio": "9:16",
-                    "duration_sec": 2.0,
+                    "duration_sec": 3.0,
                     "scene_index": 2,
-                    "scene_total": 6,
+                    "scene_total": 4,
                     "brand_name": "Your Brand",
                     "kicker": "FIELD REPORT",
                     "headline": "Digital Intake Cuts Turnaround Time",
-                    "hero_stat": "100%",
-                    "stat_unit": "verified",
                     "bullets": ["Automated validation", "Real-time alerts", "Audit logs"],
-                    "phrases": _cues(["Digital", "intake", "cuts", "review", "time", "sharply."], 2.0),
+                    "phrases": _cues(["Digital", "intake", "cuts", "review", "time", "sharply."], 3.0),
                 },
                 out_mp4,
                 width=1080,
@@ -269,7 +396,7 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                 fps=30,
             )
             elapsed = time.perf_counter() - t0
-            print(f"\n[SmokeRender] visual_journalism 2.0s 30fps 1080x1920: {elapsed:.2f}s", flush=True)
+            print(f"\n[SmokeRender] visual_journalism 3.0s 30fps 1080x1920: {elapsed:.2f}s", flush=True)
             info = json.loads(
                 subprocess.check_output(
                     ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", out_mp4],

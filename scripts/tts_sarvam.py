@@ -210,8 +210,11 @@ def _apply_word_map(text: str, mapping: dict[str, str]) -> str:
         return text
     out = text
     for src in sorted(mapping.keys(), key=len, reverse=True):
-        dst = str(mapping[src])
-        if not src:
+        raw_dst = mapping[src]
+        if raw_dst is None:
+            continue
+        dst = str(raw_dst)
+        if not src or not dst.strip():
             continue
         if re.fullmatch(r"[A-Za-z0-9_.-]+", src):
             out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
@@ -277,15 +280,22 @@ def normalize_text_for_tts(
             if isinstance(custom_overrides, dict):
                 out = _apply_word_map(out, custom_overrides)
 
-    # 2b. Optional brand_pronunciation or automatic CamelCase spacing (e.g. FoodAgriSathi -> Food Agri Sathi)
+    # 2b. Optional brand_pronunciation or automatic CamelCase spacing (e.g. AcmeAgriNews -> Acme Agri News)
     b_name = str(brand_name or "").strip()
     b_pron = str(brand_pronunciation or "").strip()
+    if b_pron.lower() in ("none", "null"):
+        b_pron = ""
     if b_name:
         has_custom = (
-            isinstance(custom_overrides, dict) and any(k.strip().lower() == b_name.lower() for k in custom_overrides)
+            isinstance(custom_overrides, dict) and any(str(k or "").strip().lower() == b_name.lower() and str(v or "").strip() for k, v in custom_overrides.items())
         ) or (
             isinstance(custom_overrides, list)
-            and any(isinstance(r, dict) and str(r.get("match") or "").strip().lower() == b_name.lower() for r in custom_overrides)
+            and any(
+                isinstance(r, dict)
+                and str(r.get("match") or "").strip().lower() == b_name.lower()
+                and str(r.get("say") or r.get("spoken") or r.get("to") or "").strip()
+                for r in custom_overrides
+            )
         )
         if b_pron:
             out = re.sub(rf"\b{re.escape(b_name)}\b", b_pron, out, flags=re.IGNORECASE)
@@ -395,8 +405,15 @@ def _create_silence_wav(output_path: str, seconds: int = 3) -> str:
     return output_path
 
 
-def _synthesize_edge_tts(text: str, output_path: str, voice: str = DEFAULT_EDGE_VOICE) -> bool:
-    """Synthesize Marathi speech via edge-tts and convert to WAV."""
+def _synthesize_edge_tts(
+    text: str,
+    output_path: str,
+    voice: str = DEFAULT_EDGE_VOICE,
+    *,
+    label: str = "audio",
+    brand_name: str = "",
+) -> bool:
+    """Synthesize speech via edge-tts and convert to WAV."""
     try:
         import edge_tts
     except ImportError:
@@ -406,9 +423,23 @@ def _synthesize_edge_tts(text: str, output_path: str, voice: str = DEFAULT_EDGE_
     mp3_path = f"{output_path}.edge.mp3"
     words_json_path = f"{output_path}.words.json"
     word_events: list[dict[str, Any]] = []
+    final_text = str(text or "").strip()
+    b_clean = str(brand_name or "").strip()
+    if b_clean:
+        b_spaced = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", b_clean)
+        has_brand = (
+            b_clean.lower() in final_text.lower()
+            or b_spaced.lower() in final_text.lower()
+        )
+    else:
+        has_brand = False
+    print(
+        f"[TTS-Final] target={label} provider=edge-tts final_len={len(final_text)} has_brand={has_brand}",
+        flush=True,
+    )
     try:
         async def _run() -> None:
-            communicate = edge_tts.Communicate(text, voice)
+            communicate = edge_tts.Communicate(final_text, voice)
             with open(mp3_path, "wb") as mp3_fh:
                 async for chunk in communicate.stream():
                     ctype = chunk.get("type")
@@ -706,7 +737,13 @@ def synthesize_marathi_tts(
         from contextlib import nullcontext
         _tts_ctx = nullcontext()
     with _tts_ctx:
-        if _synthesize_edge_tts(text.strip(), output_path, voice=edge_fallback_voice):
+        if _synthesize_edge_tts(
+            text.strip(),
+            output_path,
+            voice=edge_fallback_voice,
+            label=label,
+            brand_name=brand_name,
+        ):
             try:
                 from engine.telemetry import set_tts_provider
                 set_tts_provider("edge-tts")

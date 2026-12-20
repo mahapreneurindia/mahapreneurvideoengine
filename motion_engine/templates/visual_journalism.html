@@ -99,6 +99,15 @@
   }
   body.landscape #stage { padding: 54px 92px 60px 92px; gap: 20px; }
 
+  /* Subtle deterministic parallax grid */
+  .bg-grid {
+    position: absolute; inset: -48px; pointer-events: none; z-index: 0; opacity: 0.22;
+    background-image:
+      linear-gradient(to right, var(--border) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+
   .orbs-layer { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 0; }
   body.preset-grainy_gradient .orbs-layer,
   body.preset-cinematic_dark .orbs-layer,
@@ -129,6 +138,63 @@
     background: var(--accent); transform-origin: left center; z-index: 3;
   }
   body.preset-luxury_dark .top-rule { height: 5px; background: #D8B978; }
+
+  /* 4 Alternating Editorial Layout Variants (9:16 non-snapshot) */
+  body.layout-var-1 .vector-hero-stage {
+    background: linear-gradient(135deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 14%, var(--surface)) 100%);
+    border-color: var(--accent);
+  }
+  body.layout-var-2 .vector-hero-stage {
+    background: var(--primary);
+    border-color: var(--primary);
+    box-shadow: 0 22px 54px rgba(15, 23, 42, 0.26);
+  }
+  body.layout-var-2 .vector-hero-stage .hero-stroke-ink { stroke: #FFFFFF; }
+  body.layout-var-2 .vector-hero-stage .hero-fill-surface { fill: rgba(255, 255, 255, 0.14); stroke: rgba(255, 255, 255, 0.35); }
+  body.layout-var-2 .vector-hero-stage .hero-text-ink { fill: #FFFFFF; }
+  body.layout-var-2 .vector-hero-stage .hero-text-muted { fill: rgba(255, 255, 255, 0.84); }
+  body.layout-var-2 .vector-hero-stage .hero-ring-bg { stroke: rgba(255, 255, 255, 0.22); }
+  body.layout-var-2 .vector-hero-stage .hero-bar-primary { fill: rgba(255, 255, 255, 0.78); }
+  body.layout-var-2 .vector-hero-stage .hero-accent-fill { fill: var(--accent); }
+
+  body.layout-var-3 .bg-grid { opacity: 0.42; }
+  body.layout-var-3 .blueprint-wm { display: block; }
+  body.layout-var-3 .corner-brackets { display: block; }
+  body.layout-var-3 .status-dot-pill { display: inline-flex; }
+
+  body.layout-var-4 .action-ribbon { display: block; }
+  body.layout-var-4 .vector-hero-stage {
+    border-width: 3px;
+    border-color: var(--primary);
+  }
+
+  /* Variant 3 Blueprint Watermark & Brackets */
+  .blueprint-wm {
+    display: none; position: absolute; right: 64px; top: 205px; z-index: 1;
+    font-size: 210px; font-weight: 700; line-height: 1; color: var(--primary);
+    opacity: 0.08; font-variant-numeric: tabular-nums; pointer-events: none;
+  }
+  .corner-brackets { display: none; position: absolute; inset: 12px; pointer-events: none; z-index: 4; }
+  .cb { position: absolute; width: 28px; height: 28px; border-color: var(--accent); border-style: solid; border-width: 0; }
+  .cb-tl { top: 0; left: 0; border-top-width: 5px; border-left-width: 5px; }
+  .cb-tr { top: 0; right: 0; border-top-width: 5px; border-right-width: 5px; }
+  .cb-bl { bottom: 0; left: 0; border-bottom-width: 5px; border-left-width: 5px; }
+  .cb-br { bottom: 0; right: 0; border-bottom-width: 5px; border-right-width: 5px; }
+  .status-dot-pill {
+    display: none; align-items: center; gap: 8px;
+    padding: 5px 14px; border-radius: 999px;
+    background: var(--surface); border: 2px solid var(--border);
+    font-size: 18px; font-weight: 700; color: var(--primary);
+    position: absolute; top: 16px; right: 18px; z-index: 5;
+  }
+  .live-dot { width: 10px; height: 10px; border-radius: 999px; background: var(--accent); }
+
+  /* Variant 4 Action Ribbon */
+  .action-ribbon {
+    display: none; position: absolute; top: 0; left: 0; right: 0; height: 22px;
+    background: linear-gradient(90deg, var(--primary) 0%, var(--accent) 100%);
+    z-index: 4;
+  }
 
   /* Dateline bar */
   .dateline {
@@ -164,7 +230,7 @@
   /* Animated SVG Vector Hero Stage (non-snapshot mode) */
   .vector-hero-stage {
     position: relative; z-index: 2;
-    width: 100%; height: 290px;
+    width: 100%; height: 296px;
     border-radius: 24px;
     background: var(--surface);
     border: 2.5px solid var(--border);
@@ -236,26 +302,33 @@
 
   .bullets-list { display: flex; flex-direction: column; gap: 16px; }
   .bullet-row {
+    position: relative; overflow: hidden;
     display: flex; align-items: center; gap: 18px;
     background: var(--surface); border: 2px solid var(--border);
-    border-left: 7px solid var(--border);
+    border-left: 8px solid var(--border);
     border-radius: 18px; padding: 22px 28px;
-    opacity: 0.90;
+    opacity: 0.68; transform-origin: left center;
   }
   .bullet-row.is-spotlight {
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    border-color: var(--primary);
     border-left-color: var(--accent);
-    border-color: var(--accent);
-    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14);
     opacity: 1;
-    transform: translateX(6px);
+    transform: translateX(8px) scale(1.025);
   }
+  .bullet-sweep {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 6px;
+    background: var(--accent); transform-origin: top center; transform: scaleY(0);
+  }
+  .bullet-row.is-spotlight .bullet-sweep { transform: scaleY(1); }
   .bullet-icon {
-    width: 40px; height: 40px; border-radius: 999px; flex-shrink: 0;
-    background: var(--primary); color: #FFFFFF;
+    width: 42px; height: 42px; border-radius: 999px; flex-shrink: 0;
+    background: var(--border); color: var(--ink);
     font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums;
     display: flex; align-items: center; justify-content: center;
   }
-  .bullet-row.is-spotlight .bullet-icon { background: var(--accent); color: #0F172A; }
+  .bullet-row.is-spotlight .bullet-icon { background: var(--primary); color: #FFFFFF; }
   .bullet-txt {
     font-size: 33px; font-weight: 700; line-height: 1.28; color: var(--ink);
     white-space: normal; word-break: normal; overflow-wrap: break-word;
@@ -317,6 +390,7 @@
 </head>
 <body class="lang-en preset-editorial_light" data-lang="en">
   <div id="stage">
+    <div class="bg-grid" id="bg-grid" aria-hidden="true"></div>
     <div class="orbs-layer" aria-hidden="true">
       <div class="orb orb-a"></div>
       <div class="orb orb-b"></div>
@@ -324,6 +398,8 @@
     <div class="grain-overlay" id="grain-overlay" aria-hidden="true"></div>
     <div class="scanlines" aria-hidden="true"></div>
     <div class="top-rule" id="top-rule"></div>
+    <div class="action-ribbon" aria-hidden="true"></div>
+    <div class="blueprint-wm" id="blueprint-wm" aria-hidden="true">03</div>
 
     <div class="dateline" id="dateline">
       <div class="dateline-left">
@@ -340,83 +416,133 @@
       </div>
     </div>
 
-    <div class="editorial-main">
+    <div class="editorial-main" id="editorial-main">
       <div class="headline-col" id="headline-col">
-        <!-- 5 Deterministic GSAP-animated inline SVG Vector Hero Scenes -->
-        <div class="vector-hero-stage" id="vector-hero-stage" data-motif="none">
-          <!-- 1. radial_gauge -->
-          <div class="hero-scene" id="scene-radial_gauge">
+        <!-- 6 Deterministic Continuous 3-Beat GSAP inline SVG Vector Hero Scenes -->
+        <div class="vector-hero-stage" id="vector-hero-stage" data-motif="none" data-layout="1">
+          <div class="corner-brackets" aria-hidden="true">
+            <span class="cb cb-tl"></span><span class="cb cb-tr"></span>
+            <span class="cb cb-bl"></span><span class="cb cb-br"></span>
+          </div>
+          <div class="status-dot-pill" aria-hidden="true">
+            <span class="live-dot" id="live-dot"></span>
+            <span>LIVE ANALYSIS</span>
+          </div>
+
+          <!-- 1. scanner_audit -->
+          <div class="hero-scene" id="scene-scanner_audit">
             <svg viewBox="0 0 720 260" aria-hidden="true">
-              <circle cx="190" cy="130" r="108" fill="none" stroke="var(--accent)" stroke-width="2" opacity="0.22" id="rg-pulse"/>
-              <circle cx="190" cy="130" r="88" fill="none" stroke="var(--border)" stroke-width="18"/>
-              <circle id="rg-arc" cx="190" cy="130" r="88" fill="none" stroke="var(--primary)" stroke-width="18"
-                      stroke-linecap="round" stroke-dasharray="552.9" stroke-dashoffset="420" transform="rotate(-90 190 130)"/>
-              <text id="rg-value" x="190" y="148" text-anchor="middle" fill="var(--ink)" font-size="48" font-weight="700">100%</text>
-              <rect x="330" y="70" width="330" height="120" rx="20" fill="var(--bg)" stroke="var(--border)" stroke-width="2.5"/>
-              <text id="rg-label" x="358" y="122" fill="var(--ink)" font-size="30" font-weight="700">Key Metric</text>
-              <text id="rg-sub" x="358" y="160" fill="var(--muted)" font-size="22" font-weight="700">Verified Data Point</text>
+              <rect class="hero-fill-surface" x="150" y="34" width="290" height="192" rx="18" fill="var(--bg)" stroke="var(--primary)" stroke-width="4"/>
+              <line id="sc-l1" class="hero-stroke-ink" x1="188" y1="84" x2="402" y2="84" stroke="var(--primary)" stroke-width="9" stroke-linecap="round" stroke-dasharray="214" stroke-dashoffset="160"/>
+              <line id="sc-l2" x1="188" y1="128" x2="368" y2="128" stroke="var(--muted)" stroke-width="8" stroke-linecap="round" opacity="0.55" stroke-dasharray="180" stroke-dashoffset="140"/>
+              <line id="sc-l3" x1="188" y1="172" x2="332" y2="172" stroke="var(--muted)" stroke-width="8" stroke-linecap="round" opacity="0.45" stroke-dasharray="144" stroke-dashoffset="120"/>
+              <!-- Continuous laser scan beam sweeping across entire duration -->
+              <rect id="sc-beam" class="hero-accent-fill" x="156" y="42" width="278" height="12" rx="6" fill="var(--accent)" opacity="0.72"/>
+              <g id="sc-lens" transform="translate(210, 128)">
+                <circle r="34" fill="var(--accent)" fill-opacity="0.18" stroke="var(--accent)" stroke-width="6"/>
+                <line x1="24" y1="24" x2="48" y2="48" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"/>
+              </g>
+              <!-- Beat 2/3 Verified Tag & Burst -->
+              <g id="sc-tag" transform="translate(534, 96)">
+                <rect x="-78" y="-26" width="156" height="52" rx="26" fill="var(--accent)"/>
+                <text y="8" text-anchor="middle" fill="#0F172A" font-size="22" font-weight="700">VERIFIED</text>
+              </g>
+              <g id="sc-burst" transform="translate(534, 178)">
+                <circle id="sc-burst-ring" r="34" fill="none" stroke="var(--accent)" stroke-width="4" opacity="0.3"/>
+                <circle r="26" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
+                <path id="sc-check" d="M -11 1 L -3 10 L 12 -9" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="40" stroke-dashoffset="36"/>
+              </g>
             </svg>
           </div>
-          <!-- 2. shield_alert -->
-          <div class="hero-scene" id="scene-shield_alert">
+
+          <!-- 2. curve_lab -->
+          <div class="hero-scene" id="scene-curve_lab">
             <svg viewBox="0 0 720 260" aria-hidden="true">
-              <circle id="sa-r1" cx="360" cy="130" r="76" fill="none" stroke="var(--accent)" stroke-width="3" opacity="0.45"/>
-              <circle id="sa-r2" cx="360" cy="130" r="104" fill="none" stroke="var(--primary)" stroke-width="2" opacity="0.28"/>
-              <path id="sa-shield" d="M360 32 L442 66 V134 C442 184 406 218 360 236 C314 218 278 184 278 134 V66 Z"
-                    fill="var(--primary)" stroke="var(--accent)" stroke-width="5" stroke-linejoin="round"/>
-              <path id="sa-mark" d="M360 88 V146 M360 172 V176" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
-              <rect x="74" y="96" width="160" height="46" rx="23" fill="var(--accent)"/>
-              <text x="154" y="126" text-anchor="middle" fill="#0F172A" font-size="21" font-weight="700">KEY ALERT</text>
-              <rect x="486" y="118" width="160" height="46" rx="23" fill="var(--bg)" stroke="var(--border)" stroke-width="2.5"/>
-              <text x="566" y="148" text-anchor="middle" fill="var(--ink)" font-size="20" font-weight="700">CHECK NOW</text>
+              <rect id="cl-zone" x="420" y="38" width="210" height="168" rx="14" fill="var(--accent)" opacity="0.12"/>
+              <line class="hero-ring-bg" x1="100" y1="206" x2="630" y2="206" stroke="var(--border)" stroke-width="4" stroke-linecap="round"/>
+              <line class="hero-ring-bg" x1="100" y1="38" x2="100" y2="206" stroke="var(--border)" stroke-width="4" stroke-linecap="round"/>
+              <line x1="100" y1="98" x2="630" y2="98" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="10 10" opacity="0.7"/>
+              <path id="cl-curve" class="hero-stroke-ink" d="M 110 186 C 210 180, 260 144, 340 120 S 490 74, 616 54"
+                    fill="none" stroke="var(--primary)" stroke-width="8" stroke-linecap="round" stroke-dasharray="560" stroke-dashoffset="480"/>
+              <circle id="cl-dot" cx="110" cy="186" r="13" fill="var(--accent)" stroke="#FFFFFF" stroke-width="4"/>
+              <g id="cl-pill1" transform="translate(245, 76)">
+                <rect x="-66" y="-22" width="132" height="44" rx="22" class="hero-fill-surface" fill="var(--bg)" stroke="var(--border)" stroke-width="2.5"/>
+                <text class="hero-text-ink" y="7" text-anchor="middle" fill="var(--ink)" font-size="18" font-weight="700">BASELINE</text>
+              </g>
+              <g id="cl-pill2" transform="translate(526, 152)">
+                <rect x="-74" y="-22" width="148" height="44" rx="22" fill="var(--accent)"/>
+                <text y="7" text-anchor="middle" fill="#0F172A" font-size="18" font-weight="700">TARGET ZONE</text>
+              </g>
             </svg>
           </div>
-          <!-- 3. verified_seal -->
+
+          <!-- 3. bar_analytics -->
+          <div class="hero-scene" id="scene-bar_analytics">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <g id="ba-ring" transform="translate(588, 92)">
+                <circle r="48" fill="none" stroke="var(--accent)" stroke-width="4" stroke-dasharray="14 10" opacity="0.72"/>
+                <circle r="30" fill="var(--primary)" opacity="0.20"/>
+              </g>
+              <line class="hero-ring-bg" x1="100" y1="212" x2="548" y2="212" stroke="var(--border)" stroke-width="4" stroke-linecap="round"/>
+              <rect id="ba-b1" class="hero-bar-primary" x="132" y="150" width="68" height="62" rx="10" fill="var(--primary)" opacity="0.60"/>
+              <rect id="ba-b2" class="hero-bar-primary" x="234" y="116" width="68" height="96" rx="10" fill="var(--primary)" opacity="0.75"/>
+              <rect id="ba-b3" class="hero-bar-primary" x="336" y="82" width="68" height="130" rx="10" fill="var(--primary)" opacity="0.90"/>
+              <rect id="ba-b4" class="hero-accent-fill" x="438" y="48" width="68" height="164" rx="10" fill="var(--accent)"/>
+              <polyline id="ba-trend" class="hero-stroke-ink" points="166,140 268,104 370,70 472,36" fill="none" stroke="var(--ink)" stroke-width="6"
+                        stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="360" stroke-dashoffset="300"/>
+              <circle id="ba-dot" cx="472" cy="36" r="11" fill="var(--accent)" stroke="#FFFFFF" stroke-width="3.5"/>
+            </svg>
+          </div>
+
+          <!-- 4. step_pathway -->
+          <div class="hero-scene" id="scene-step_pathway">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <path class="hero-ring-bg" d="M 136 164 Q 248 76 360 138 T 584 102" fill="none" stroke="var(--border)" stroke-width="9" stroke-linecap="round"/>
+              <path id="sp-seg1" d="M 136 164 Q 248 76 360 138" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="280" stroke-dashoffset="260"/>
+              <path id="sp-seg2" d="M 360 138 Q 472 190 584 102" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="280" stroke-dashoffset="280"/>
+              <g id="sp-n1" transform="translate(136, 164)">
+                <circle r="34" fill="var(--primary)" stroke="#FFFFFF" stroke-width="5"/>
+                <text y="9" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="700">1</text>
+              </g>
+              <g id="sp-n2" transform="translate(360, 138)">
+                <circle r="34" fill="var(--primary)" stroke="#FFFFFF" stroke-width="5"/>
+                <text y="9" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="700">2</text>
+              </g>
+              <g id="sp-n3" transform="translate(584, 102)">
+                <circle id="sp-halo" r="46" fill="none" stroke="var(--accent)" stroke-width="4" opacity="0.25"/>
+                <circle r="36" fill="var(--accent)" stroke="#FFFFFF" stroke-width="5"/>
+                <path id="sp-check" d="M -13 2 L -4 11 L 14 -10" fill="none" stroke="#0F172A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="45" stroke-dashoffset="40"/>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 5. verified_seal -->
           <div class="hero-scene" id="scene-verified_seal">
             <svg viewBox="0 0 720 260" aria-hidden="true">
-              <rect x="170" y="34" width="260" height="192" rx="18" fill="var(--bg)" stroke="var(--primary)" stroke-width="4"/>
-              <line id="vs-l1" x1="206" y1="84" x2="394" y2="84" stroke="var(--primary)" stroke-width="8" stroke-linecap="round" stroke-dasharray="188" stroke-dashoffset="120"/>
-              <line id="vs-l2" x1="206" y1="126" x2="364" y2="126" stroke="var(--muted)" stroke-width="7" stroke-linecap="round" opacity="0.55" stroke-dasharray="158" stroke-dashoffset="100"/>
-              <line id="vs-l3" x1="206" y1="168" x2="328" y2="168" stroke="var(--muted)" stroke-width="7" stroke-linecap="round" opacity="0.45" stroke-dasharray="122" stroke-dashoffset="80"/>
-              <g id="vs-rosette" transform="translate(476, 130)">
-                <circle r="68" fill="var(--accent)" opacity="0.22"/>
-                <circle r="52" fill="var(--primary)" stroke="var(--accent)" stroke-width="5"/>
-                <path id="vs-check" d="M -22 2 L -6 18 L 24 -16" fill="none" stroke="#FFFFFF" stroke-width="9"
-                      stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="70" stroke-dashoffset="48"/>
+              <rect class="hero-fill-surface" x="150" y="34" width="268" height="192" rx="18" fill="var(--bg)" stroke="var(--primary)" stroke-width="4"/>
+              <line id="vs-l1" class="hero-stroke-ink" x1="186" y1="84" x2="380" y2="84" stroke="var(--primary)" stroke-width="9" stroke-linecap="round" stroke-dasharray="194" stroke-dashoffset="150"/>
+              <line id="vs-l2" x1="186" y1="128" x2="352" y2="128" stroke="var(--muted)" stroke-width="8" stroke-linecap="round" opacity="0.58" stroke-dasharray="166" stroke-dashoffset="130"/>
+              <line id="vs-l3" x1="186" y1="172" x2="316" y2="172" stroke="var(--muted)" stroke-width="8" stroke-linecap="round" opacity="0.48" stroke-dasharray="130" stroke-dashoffset="110"/>
+              <g id="vs-rosette" transform="translate(500, 130)">
+                <circle id="vs-orbit" r="78" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-dasharray="14 10" opacity="0.65"/>
+                <circle r="58" fill="var(--primary)" stroke="var(--accent)" stroke-width="6"/>
+                <path id="vs-check" d="M -24 2 L -6 20 L 26 -18" fill="none" stroke="#FFFFFF" stroke-width="10"
+                      stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="76" stroke-dashoffset="68"/>
               </g>
             </svg>
           </div>
-          <!-- 4. process_chart -->
-          <div class="hero-scene" id="scene-process_chart">
+
+          <!-- 6. radial_gauge (priority whenever hero_stat is non-empty) -->
+          <div class="hero-scene" id="scene-radial_gauge">
             <svg viewBox="0 0 720 260" aria-hidden="true">
-              <line x1="120" y1="210" x2="600" y2="210" stroke="var(--border)" stroke-width="4" stroke-linecap="round"/>
-              <rect id="pc-b1" x="160" y="150" width="66" height="60" rx="10" fill="var(--primary)" opacity="0.55"/>
-              <rect id="pc-b2" x="268" y="118" width="66" height="92" rx="10" fill="var(--primary)" opacity="0.72"/>
-              <rect id="pc-b3" x="376" y="88" width="66" height="122" rx="10" fill="var(--primary)" opacity="0.88"/>
-              <rect id="pc-b4" x="484" y="54" width="66" height="156" rx="10" fill="var(--accent)"/>
-              <polyline id="pc-line" points="193,142 301,108 409,78 517,44" fill="none" stroke="var(--ink)" stroke-width="5"
-                        stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="360" stroke-dashoffset="240"/>
-              <circle id="pc-dot" cx="517" cy="44" r="10" fill="var(--accent)" stroke="var(--ink)" stroke-width="3"/>
-            </svg>
-          </div>
-          <!-- 5. roadmap_steps -->
-          <div class="hero-scene" id="scene-roadmap_steps">
-            <svg viewBox="0 0 720 260" aria-hidden="true">
-              <path d="M 140 165 Q 250 70 360 140 T 580 105" fill="none" stroke="var(--border)" stroke-width="8" stroke-linecap="round"/>
-              <path id="rm-path" d="M 140 165 Q 250 70 360 140 T 580 105" fill="none" stroke="var(--accent)" stroke-width="8"
-                    stroke-linecap="round" stroke-dasharray="520" stroke-dashoffset="360"/>
-              <g id="rm-n1" transform="translate(140, 165)">
-                <circle r="30" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
-                <text y="9" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="700">1</text>
-              </g>
-              <g id="rm-n2" transform="translate(360, 140)">
-                <circle r="30" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
-                <text y="9" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="700">2</text>
-              </g>
-              <g id="rm-n3" transform="translate(580, 105)">
-                <circle r="34" fill="var(--accent)" stroke="var(--ink)" stroke-width="4"/>
-                <text y="9" text-anchor="middle" fill="#0F172A" font-size="26" font-weight="700">3</text>
-              </g>
+              <circle id="rg-orbit" cx="190" cy="130" r="108" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-dasharray="18 14" opacity="0.55"/>
+              <circle class="hero-ring-bg" cx="190" cy="130" r="88" fill="none" stroke="var(--border)" stroke-width="18"/>
+              <circle id="rg-arc" cx="190" cy="130" r="88" fill="none" stroke="var(--primary)" stroke-width="18"
+                      stroke-linecap="round" stroke-dasharray="552.9" stroke-dashoffset="480" transform="rotate(-90 190 130)"/>
+              <text id="rg-value" class="hero-text-ink" x="190" y="148" text-anchor="middle" fill="var(--ink)" font-size="46" font-weight="700">100%</text>
+              <rect class="hero-fill-surface" x="330" y="70" width="330" height="120" rx="20" fill="var(--bg)" stroke="var(--border)" stroke-width="2.5"/>
+              <text id="rg-label" class="hero-text-ink" x="358" y="122" fill="var(--ink)" font-size="30" font-weight="700">Key Metric</text>
+              <text id="rg-sub" class="hero-text-muted" x="358" y="160" fill="var(--muted)" font-size="22" font-weight="700">Verified Data Point</text>
             </svg>
           </div>
         </div>
@@ -471,7 +597,8 @@
         'retro_analog', 'brutalist_mono', 'pastel_playful', 'luxury_dark',
         'flat_pop_photos', 'grainy_gradient',
       ]);
-      const MOTIF_CYCLE = ['radial_gauge', 'shield_alert', 'verified_seal', 'process_chart', 'roadmap_steps'];
+      // Strict deterministic 5-motif cycle so adjacent scenes NEVER repeat
+      const MOTIF_CYCLE = ['scanner_audit', 'curve_lab', 'bar_analytics', 'step_pathway', 'verified_seal'];
 
       function isSafeUrl(val) {
         if (typeof val !== 'string') return false;
@@ -504,13 +631,8 @@
         }
       }
 
-      function pickHeroMotif(heroStat, textBlob, sceneIdx) {
+      function pickHeroMotif(heroStat, sceneIdx) {
         if (heroStat) return 'radial_gauge';
-        const low = String(textBlob || '').toLowerCase();
-        if (/\b(warn|alert|myth|stop|safety|risk|suspend|ban|danger|caution)\b/.test(low)) return 'shield_alert';
-        if (/\b(certif|audit|compli|guide|protocol|standard|verif|portal|check|approve)\b/.test(low)) return 'verified_seal';
-        if (/\b(system|efficien|metric|growth|trend|output|data|yield|chart|process)\b/.test(low)) return 'process_chart';
-        if (/\b(action|plan|roadmap|step|apply|follow|next|start|checklist)\b/.test(low)) return 'roadmap_steps';
         const safeIdx = Math.max(0, (Number(sceneIdx) || 1) - 1);
         return MOTIF_CYCLE[safeIdx % MOTIF_CYCLE.length];
       }
@@ -551,7 +673,11 @@
       const isDeva = langNorm === 'hi' || langNorm === 'mr';
       const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
 
-      const classes = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset];
+      const sIdx = Number(props.scene_index) || 1;
+      const sTot = Number(props.scene_total) || 0;
+      const layoutVar = ((Math.max(1, sIdx) - 1) % 4) + 1;
+
+      const classes = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset, 'layout-var-' + layoutVar];
       if (isLandscape) { classes.push('landscape'); document.documentElement.classList.add('landscape'); }
       document.body.className = classes.join(' ');
       document.documentElement.lang = langNorm;
@@ -574,10 +700,9 @@
 
       const kicker = String(props.kicker || 'BRIEFING').trim().slice(0, 48);
       document.getElementById('kicker-text').textContent = kicker;
+      document.getElementById('blueprint-wm').textContent = String(sIdx).padStart(2, '0');
 
-      const sIdx = Number(props.scene_index) || 0;
-      const sTot = Number(props.scene_total) || 0;
-      if (sIdx > 0 && sTot > 0) {
+      if (Number(props.scene_index) > 0 && sTot > 0) {
         const ctr = document.getElementById('scene-counter');
         ctr.textContent = String(sIdx).padStart(2, '0') + ' / ' + String(sTot).padStart(2, '0');
         ctr.style.display = 'inline-block';
@@ -630,11 +755,11 @@
           snapImg.src = imgUri;
         });
       } else {
-        // Activate GSAP SVG Vector Hero Stage
-        activeMotif = pickHeroMotif(heroStat, kicker + ' ' + headlineText, sIdx);
+        activeMotif = pickHeroMotif(heroStat, sIdx);
         const stageEl = document.getElementById('vector-hero-stage');
         stageEl.classList.add('is-active');
         stageEl.setAttribute('data-motif', activeMotif);
+        stageEl.setAttribute('data-layout', String(layoutVar));
         const sceneEl = document.getElementById('scene-' + activeMotif);
         if (sceneEl) sceneEl.classList.add('is-active');
 
@@ -656,12 +781,15 @@
           if (!bt) continue;
           const row = document.createElement('div');
           row.className = 'bullet-row' + (i === 0 ? ' is-spotlight' : '');
+          const sweep = document.createElement('span');
+          sweep.className = 'bullet-sweep';
           const icon = document.createElement('span');
           icon.className = 'bullet-icon';
           icon.textContent = String(i + 1);
           const txt = document.createElement('span');
           txt.className = 'bullet-txt';
           txt.textContent = bt;
+          row.appendChild(sweep);
           row.appendChild(icon);
           row.appendChild(txt);
           bList.appendChild(row);
@@ -746,6 +874,8 @@
         grainy_gradient: 'power3.out',
       };
       const easeName = easeMap[preset] || 'power3.out';
+      const beat2 = dur * 0.33;
+      const beat3 = dur * 0.66;
 
       const linePath = document.getElementById('underline-path');
       linePath.style.strokeDasharray = '312';
@@ -753,41 +883,74 @@
       const progressFillEl = document.getElementById('progress-fill');
 
       const tl = gsap.timeline({ paused: true });
-      tl.fromTo('#top-rule', { scaleX: 0.2 }, { scaleX: 1, duration: 0.55, ease: easeName }, 0);
-      tl.fromTo('#dateline', { opacity: 0.92, y: -10 }, { opacity: 1, y: 0, duration: 0.35, ease: easeName }, 0);
-      tl.fromTo('#headline-col', { opacity: 0.94, y: 14 }, { opacity: 1, y: 0, duration: 0.45, ease: easeName }, 0);
-      tl.fromTo(linePath, { strokeDashoffset: 220 }, { strokeDashoffset: 0, duration: Math.min(0.85, dur * 0.35), ease: easeName }, 0.08);
-      tl.fromTo('#evidence-col', { opacity: 0.92, y: 16 }, { opacity: 1, y: 0, duration: 0.48, ease: easeName }, 0.05);
+      // Continuous deterministic background parallax & top rule
+      tl.fromTo('#bg-grid', { y: 0 }, { y: -36, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#blueprint-wm', { y: 0 }, { y: -30, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#live-dot', { scale: 0.8, opacity: 0.5 }, { scale: 1.3, opacity: 1, duration: dur * 0.5, yoyo: true, repeat: 1, ease: 'sine.inOut' }, 0);
+      tl.fromTo('#top-rule', { scaleX: 0.15 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#dateline', { opacity: 0.94, y: -6 }, { opacity: 1, y: 0, duration: 0.35, ease: easeName }, 0);
+      tl.fromTo('#headline-col', { opacity: 0.94, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: easeName }, 0);
+      tl.fromTo(linePath, { strokeDashoffset: 220 }, { strokeDashoffset: 0, duration: dur * 0.85, ease: 'none' }, 0);
+      tl.fromTo('#evidence-col', { opacity: 0.92, y: 14 }, { opacity: 1, y: 0, duration: 0.45, ease: easeName }, 0);
       tl.fromTo('#progress-fill', { scaleX: 0 }, { scaleX: 1, duration: dur, ease: 'none', immediateRender: true, lazy: false }, 0);
 
-      // Vector hero animations (all driven by paused timeline)
-      if (activeMotif === 'radial_gauge') {
+      // Bullet 2 & 3 crisp beat-synced pop-ins (Bullet 1 always visible at t=0; CSS owns opacity/scale so .is-spotlight stays crisp)
+      if (bulletRowEls.length >= 2) {
+        tl.fromTo(bulletRowEls[1], { y: 18 }, { y: 0, duration: 0.4, ease: 'back.out(1.25)' }, beat2 * 0.85);
+      }
+      if (bulletRowEls.length >= 3) {
+        tl.fromTo(bulletRowEls[2], { y: 18 }, { y: 0, duration: 0.4, ease: 'back.out(1.25)' }, beat3 * 0.85);
+      }
+
+      // Snappy 0.25s exit tuck near end
+      if (dur > 1.2) {
+        tl.to('#editorial-main', { y: -10, opacity: 0.94, duration: 0.25, ease: 'power2.in' }, Math.max(0.5, dur - 0.25));
+      }
+
+      // Continuous 3-Beat SVG Vector Hero Choreography (0 -> duration_sec, ZERO t>1s freeze)
+      if (activeMotif === 'scanner_audit') {
+        tl.fromTo('#sc-l1', { strokeDashoffset: 160 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, 0);
+        tl.fromTo('#sc-l2', { strokeDashoffset: 140 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, beat2 * 0.4);
+        tl.fromTo('#sc-l3', { strokeDashoffset: 120 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, beat3 * 0.6);
+        tl.fromTo('#sc-beam', { attr: { y: 46 } }, { attr: { y: 196 }, duration: dur, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#sc-lens', { x: 206, y: 128 }, { x: 386, y: 128, duration: dur, ease: 'sine.inOut', lazy: false }, 0);
+        tl.fromTo('#sc-tag', { scale: 0.72, opacity: 0.35, transformOrigin: '534px 96px' }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.5)' }, beat2);
+        tl.fromTo('#sc-check', { strokeDashoffset: 36 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - beat3), ease: 'power2.out' }, beat3);
+        tl.fromTo('#sc-burst-ring', { attr: { r: 24 }, opacity: 0.75 }, { attr: { r: 44 }, opacity: 0.15, duration: Math.max(0.3, dur - beat3), ease: 'power2.out' }, beat3);
+      } else if (activeMotif === 'curve_lab') {
+        tl.fromTo('#cl-curve', { strokeDashoffset: 480 }, { strokeDashoffset: 0, duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#cl-dot', { attr: { cx: 110, cy: 186 } }, { attr: { cx: 616, cy: 54 }, duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#cl-zone', { opacity: 0.04 }, { opacity: 0.22, duration: Math.max(0.3, dur - beat3), ease: 'power2.out' }, beat3);
+        tl.fromTo('#cl-pill1', { scale: 0.8, opacity: 0.45, transformOrigin: '245px 76px' }, { scale: 1, opacity: 1, duration: 0.4, ease: 'back.out(1.4)' }, beat2 * 0.5);
+        tl.fromTo('#cl-pill2', { scale: 0.75, opacity: 0.3, transformOrigin: '526px 152px' }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.5)' }, beat3);
+      } else if (activeMotif === 'bar_analytics') {
+        tl.fromTo('#ba-b1', { scaleY: 0.3, transformOrigin: 'center bottom' }, { scaleY: 1, duration: beat2, ease: 'back.out(1.2)' }, 0);
+        tl.fromTo('#ba-b2', { scaleY: 0.25, transformOrigin: 'center bottom' }, { scaleY: 1, duration: beat2, ease: 'back.out(1.2)' }, beat2 * 0.55);
+        tl.fromTo('#ba-b3', { scaleY: 0.2, transformOrigin: 'center bottom' }, { scaleY: 1, duration: beat2, ease: 'back.out(1.2)' }, beat2);
+        tl.fromTo('#ba-b4', { scaleY: 0.18, transformOrigin: 'center bottom' }, { scaleY: 1, duration: Math.max(0.35, dur - beat3), ease: 'back.out(1.3)' }, beat3);
+        tl.fromTo('#ba-trend', { strokeDashoffset: 300 }, { strokeDashoffset: 0, duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#ba-ring', { rotation: 0, transformOrigin: '588px 92px' }, { rotation: 180, duration: dur, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'step_pathway') {
+        tl.fromTo('#sp-n1', { scale: 0.9, transformOrigin: '136px 164px' }, { scale: 1.08, duration: beat2, ease: 'sine.inOut' }, 0);
+        tl.fromTo('#sp-seg1', { strokeDashoffset: 260 }, { strokeDashoffset: 0, duration: beat2, ease: 'none', lazy: false }, beat2 * 0.85);
+        tl.fromTo('#sp-n2', { scale: 0.78, transformOrigin: '360px 138px' }, { scale: 1.08, duration: 0.45, ease: 'back.out(1.5)' }, beat2);
+        tl.fromTo('#sp-seg2', { strokeDashoffset: 280 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - beat3), ease: 'none', lazy: false }, beat3 * 0.85);
+        tl.fromTo('#sp-n3', { scale: 0.78, transformOrigin: '584px 102px' }, { scale: 1.08, duration: 0.45, ease: 'back.out(1.5)' }, beat3);
+        tl.fromTo('#sp-check', { strokeDashoffset: 40 }, { strokeDashoffset: 0, duration: Math.max(0.25, dur - beat3), ease: 'power2.out' }, beat3);
+        tl.fromTo('#sp-halo', { attr: { r: 36 }, opacity: 0.65 }, { attr: { r: 58 }, opacity: 0.1, duration: Math.max(0.25, dur - beat3), ease: 'power2.out' }, beat3);
+      } else if (activeMotif === 'verified_seal') {
+        tl.fromTo('#vs-l1', { strokeDashoffset: 150 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, 0);
+        tl.fromTo('#vs-l2', { strokeDashoffset: 130 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, beat2);
+        tl.fromTo('#vs-l3', { strokeDashoffset: 110 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, beat2 * 1.4);
+        tl.fromTo('#vs-orbit', { rotation: 0, transformOrigin: '0px 0px' }, { rotation: 180, duration: dur, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#vs-rosette', { scale: 0.86, transformOrigin: '500px 130px' }, { scale: 1.05, duration: Math.max(0.3, dur - beat3), ease: 'back.out(1.5)' }, beat3);
+        tl.fromTo('#vs-check', { strokeDashoffset: 68 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - beat3), ease: 'power2.out' }, beat3);
+      } else if (activeMotif === 'radial_gauge') {
         const pctMatch = heroStat.match(/([\d.]+)\s*%/);
         const targetPct = pctMatch ? Math.max(5, Math.min(100, parseFloat(pctMatch[1]))) : 82;
         const targetOffset = 552.9 * (1 - targetPct / 100);
-        tl.fromTo('#rg-arc', { strokeDashoffset: 480 }, { strokeDashoffset: targetOffset, duration: Math.min(1.4, dur * 0.55), ease: 'power2.out', lazy: false }, 0);
-        tl.fromTo('#rg-pulse', { attr: { r: 96 }, opacity: 0.45 }, { attr: { r: 120 }, opacity: 0.12, duration: dur, ease: 'sine.inOut' }, 0);
-      } else if (activeMotif === 'shield_alert') {
-        tl.fromTo('#sa-r1', { attr: { r: 68 }, opacity: 0.55 }, { attr: { r: 112 }, opacity: 0.08, duration: dur, ease: 'sine.out' }, 0);
-        tl.fromTo('#sa-r2', { attr: { r: 84 }, opacity: 0.40 }, { attr: { r: 128 }, opacity: 0.05, duration: dur, ease: 'sine.out' }, 0);
-        tl.fromTo('#sa-shield', { scale: 0.92, transformOrigin: '360px 130px' }, { scale: 1.04, duration: Math.min(0.9, dur * 0.4), ease: 'back.out(1.4)' }, 0);
-      } else if (activeMotif === 'verified_seal') {
-        tl.fromTo('#vs-l1', { strokeDashoffset: 140 }, { strokeDashoffset: 0, duration: Math.min(0.7, dur * 0.35), ease: 'power2.out' }, 0);
-        tl.fromTo('#vs-l2', { strokeDashoffset: 120 }, { strokeDashoffset: 0, duration: Math.min(0.8, dur * 0.4), ease: 'power2.out' }, 0.1);
-        tl.fromTo('#vs-l3', { strokeDashoffset: 90 }, { strokeDashoffset: 0, duration: Math.min(0.9, dur * 0.45), ease: 'power2.out' }, 0.2);
-        tl.fromTo('#vs-check', { strokeDashoffset: 56 }, { strokeDashoffset: 0, duration: Math.min(0.9, dur * 0.45), ease: 'power2.out' }, 0.15);
-        tl.fromTo('#vs-rosette', { scale: 0.9, rotation: -12, transformOrigin: '476px 130px' }, { scale: 1, rotation: 0, duration: 0.7, ease: 'back.out(1.4)' }, 0);
-      } else if (activeMotif === 'process_chart') {
-        tl.fromTo('#pc-b1', { scaleY: 0.35, transformOrigin: 'center bottom' }, { scaleY: 1, duration: 0.6, ease: 'power3.out' }, 0);
-        tl.fromTo('#pc-b2', { scaleY: 0.30, transformOrigin: 'center bottom' }, { scaleY: 1, duration: 0.7, ease: 'power3.out' }, 0.08);
-        tl.fromTo('#pc-b3', { scaleY: 0.25, transformOrigin: 'center bottom' }, { scaleY: 1, duration: 0.8, ease: 'power3.out' }, 0.16);
-        tl.fromTo('#pc-b4', { scaleY: 0.20, transformOrigin: 'center bottom' }, { scaleY: 1, duration: 0.9, ease: 'power3.out' }, 0.24);
-        tl.fromTo('#pc-line', { strokeDashoffset: 280 }, { strokeDashoffset: 0, duration: Math.min(1.2, dur * 0.55), ease: 'power2.out' }, 0.1);
-      } else if (activeMotif === 'roadmap_steps') {
-        tl.fromTo('#rm-path', { strokeDashoffset: 420 }, { strokeDashoffset: 0, duration: Math.min(1.4, dur * 0.6), ease: 'power2.out' }, 0);
-        tl.fromTo('#rm-n1', { scale: 0.88, transformOrigin: '140px 165px' }, { scale: 1, duration: 0.45, ease: 'back.out(1.5)' }, 0);
-        tl.fromTo('#rm-n2', { scale: 0.85, transformOrigin: '360px 140px' }, { scale: 1, duration: 0.45, ease: 'back.out(1.5)' }, 0.2);
-        tl.fromTo('#rm-n3', { scale: 0.82, transformOrigin: '580px 105px' }, { scale: 1, duration: 0.45, ease: 'back.out(1.5)' }, 0.4);
+        tl.fromTo('#rg-arc', { strokeDashoffset: 480 }, { strokeDashoffset: targetOffset, duration: dur * 0.9, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#rg-orbit', { rotation: 0, transformOrigin: '190px 130px' }, { rotation: 180, duration: dur, ease: 'none', lazy: false }, 0);
       }
 
       function updateSpotlight(t) {
