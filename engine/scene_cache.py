@@ -104,6 +104,7 @@ def compute_visual_hash(
     from engine.gsap_template_renderer import get_template_cache_fields
 
     tpl_id, tpl_ver, tpl_preset = get_template_cache_fields(scene)
+    raw_vseed = scene.get("visual_seed") if isinstance(scene, dict) else None
     payload = {
         "scene": scene_subset,
         "theme": theme,
@@ -112,6 +113,7 @@ def compute_visual_hash(
         "engine_version": str(engine_version or ENGINE_VERSION),
         "audio_hash": str(audio_hash or ""),
         "template_key": [tpl_id, tpl_ver, tpl_preset] if tpl_id else None,
+        "visual_seed": int(raw_vseed) if isinstance(raw_vseed, int) else None,
     }
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()

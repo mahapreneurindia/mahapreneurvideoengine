@@ -1532,6 +1532,7 @@ def render_2d_animation_video(
 
             # Capability-gated Phase-1A locked HTML/GSAP template render (falls back cleanly to build_scene_html)
             from engine.gsap_template_renderer import (
+                compute_visual_seed,
                 render_gsap_template_with_fallback,
                 resolve_scene_motion_template,
                 sanitize_scene_headline,
@@ -1589,6 +1590,18 @@ def render_2d_animation_video(
                 tpl_props.setdefault("scene_label", f"{idx + 1:02d}")
                 tpl_props.setdefault("scene_index", idx + 1)
                 tpl_props.setdefault("scene_total", len(timeline_items))
+                if sc_data.get("hero_label") and "hero_label" not in tpl_props:
+                    tpl_props["hero_label"] = sc_data.get("hero_label")
+                if sc_data.get("tags") and "tags" not in tpl_props:
+                    tpl_props["tags"] = sc_data.get("tags")
+                if "visual_seed" not in tpl_props:
+                    mt_vseed = (motion_template or {}).get("visual_seed") if isinstance(motion_template, dict) else None
+                    if mt_vseed is not None:
+                        tpl_props["visual_seed"] = int(mt_vseed) & 0x7FFFFFFF
+                    else:
+                        _jid_hint = os.environ.get("JOB_ID") or os.environ.get("GITHUB_RUN_ID") or ""
+                        _first_hl = str((timeline_items[0][0].get("scene_title") if timeline_items else "") or "")
+                        tpl_props["visual_seed"] = compute_visual_seed(_jid_hint, _first_hl)
                 if sc_data.get("stat_unit") and "stat_unit" not in tpl_props:
                     tpl_props["stat_unit"] = sc_data.get("stat_unit")
                 if isolated_phrases and "phrases" not in tpl_props:

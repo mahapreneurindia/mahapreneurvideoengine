@@ -1977,6 +1977,7 @@ def _run_scene_cached_2d_pipeline(
         seg_mp4 = os.path.join(seg_dir, "segment.mp4")
         rendered_seg: str | None = None
         from engine.gsap_template_renderer import (
+            compute_visual_seed,
             render_gsap_template_with_fallback,
             resolve_scene_motion_template,
             sanitize_scene_headline,
@@ -2035,6 +2036,18 @@ def _run_scene_cached_2d_pipeline(
             tpl_props.setdefault("scene_label", f"{i + 1:02d}")
             tpl_props.setdefault("scene_index", i + 1)
             tpl_props.setdefault("scene_total", len(chapters))
+            if ch.get("hero_label") and "hero_label" not in tpl_props:
+                tpl_props["hero_label"] = ch.get("hero_label")
+            if ch.get("tags") and "tags" not in tpl_props:
+                tpl_props["tags"] = ch.get("tags")
+            if "visual_seed" not in tpl_props:
+                mt_vseed = (motion_template or {}).get("visual_seed") if isinstance(motion_template, dict) else None
+                if mt_vseed is not None:
+                    tpl_props["visual_seed"] = int(mt_vseed) & 0x7FFFFFFF
+                else:
+                    _jid_hint = os.environ.get("JOB_ID") or os.environ.get("GITHUB_RUN_ID") or ""
+                    _first_hl = str((chapters[0].get("title") if chapters else "") or "")
+                    tpl_props["visual_seed"] = compute_visual_seed(_jid_hint, _first_hl)
             if ch.get("stat_unit") and "stat_unit" not in tpl_props:
                 tpl_props["stat_unit"] = ch.get("stat_unit")
             if caption_phrases and "phrases" not in tpl_props:

@@ -7,6 +7,7 @@ VP9 alpha WebM (``yuva420p``). Zero CDN dependencies and zero raw HTML injection
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -111,8 +112,10 @@ _STRING_CAPS: dict[str, int] = {
     "kicker": 48,
     "headline": 280,
     "hero_stat": 48,
+    "hero_label": 64,
     "stat_unit": 48,
     "claim_short": 180,
+    "vector_motif": 32,
     "citation_label": 64,
     "source_title": 180,
     "page_number": 24,
@@ -124,6 +127,18 @@ _STRING_CAPS: dict[str, int] = {
 }
 
 _TRIVIAL_HEADLINE_RE = re.compile(r"^\s*(?:scene\s*)?#?\d{1,2}\s*$", re.IGNORECASE)
+
+
+def compute_visual_seed(job_id: str = "", topic_or_headline: str = "") -> int:
+    """Derive a deterministic 31-bit visual variety seed from job_id + topic/headline."""
+    raw = f"{str(job_id or '').strip()}:{str(topic_or_headline or '').strip()}".encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    return int(digest[:8], 16) & 0x7FFFFFFF
+
+
+def is_numeric_hero_stat(val: Any) -> bool:
+    """Return True only when hero_stat contains at least one digit (blocks acronyms like TQM/KPI)."""
+    return bool(re.search(r"\d", str(val or "")))
 
 
 def sanitize_scene_headline(
@@ -291,6 +306,24 @@ def validate_template_props(template_id: str, props: dict[str, Any] | None) -> d
                 out[ikey] = max(1, min(999, int(props[ikey])))
             except (TypeError, ValueError):
                 pass
+
+    if "visual_seed" in props and props["visual_seed"] is not None:
+        try:
+            out["visual_seed"] = max(0, min(2_147_483_647, int(props["visual_seed"])))
+        except (TypeError, ValueError):
+            pass
+
+    raw_tags = props.get("tags")
+    if isinstance(raw_tags, list):
+        clean_tags = [str(t).strip()[:24] for t in raw_tags[:4] if str(t or "").strip()]
+        if clean_tags:
+            out["tags"] = clean_tags
+
+    raw_used = props.get("used_motifs")
+    if isinstance(raw_used, list):
+        clean_used = [str(m).strip()[:32] for m in raw_used[:16] if str(m or "").strip()]
+        if clean_used:
+            out["used_motifs"] = clean_used
 
     # Optional phrases[] karaoke cues (strictly sanitized strings + numeric times)
     raw_phrases = props.get("phrases")

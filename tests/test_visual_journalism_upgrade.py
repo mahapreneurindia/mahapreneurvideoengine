@@ -355,6 +355,125 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                 self.assertEqual(mr_voice, "mr-IN-AarohiNeural")
                 self.assertIn(deva_pron, mr_text)
 
+    def test_cross_video_visual_seed_variety_numeric_gauge_and_new_motifs(self) -> None:
+        from playwright.sync_api import sync_playwright
+        from engine.gsap_template_renderer import compute_visual_seed, is_numeric_hero_stat
+
+        self.assertFalse(is_numeric_hero_stat("TQM"))
+        self.assertFalse(is_numeric_hero_stat("ROI"))
+        self.assertTrue(is_numeric_hero_stat("95%"))
+        self.assertTrue(is_numeric_hero_stat("₹1.2L"))
+        self.assertNotEqual(
+            compute_visual_seed("job-a", "Supply Chain Update"),
+            compute_visual_seed("job-b", "Supply Chain Update"),
+        )
+
+        with tempfile.TemporaryDirectory(prefix="vj_var_") as td:
+            with sync_playwright() as pw:
+                browser = launch_chromium_browser(pw)
+                try:
+                    def _run_video(seed: int) -> tuple[list[str], list[str]]:
+                        ms, ls = [], []
+                        for idx in range(1, 5):
+                            p = validate_template_props(
+                                "visual_journalism",
+                                {
+                                    "style_preset": "editorial_light",
+                                    "language": "en",
+                                    "aspect_ratio": "9:16",
+                                    "duration_sec": 4.0,
+                                    "scene_index": idx,
+                                    "scene_total": 4,
+                                    "visual_seed": seed,
+                                    "brand_name": "Your Brand",
+                                    "kicker": "BRIEFING",
+                                    "headline": f"Operational Metric Update {idx}",
+                                    "bullets": ["Alpha point", "Beta point", "Gamma point"],
+                                    "tags": ["CUSTOM ONE", "CUSTOM TWO", "CUSTOM END"],
+                                },
+                            )
+                            fp = Path(td) / f"v_{seed}_{idx}.html"
+                            fp.write_text(hydrate_template_html("visual_journalism", p), encoding="utf-8")
+                            pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                            pg.goto(fp.as_uri(), wait_until="load", timeout=15000)
+                            pg.wait_for_function("window.__READY === true", timeout=15000)
+                            ms.append(str(pg.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-motif')")))
+                            ls.append(str(pg.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-layout')")))
+                            pg.close()
+                        return ms, ls
+
+                    m1, l1 = _run_video(101)
+                    m2, l2 = _run_video(90909)
+                    self.assertEqual(len(set(m1)), 4, msg=m1)
+                    self.assertEqual(len(set(l1)), 4, msg=l1)
+                    self.assertEqual(len(set(m2)), 4, msg=m2)
+                    self.assertEqual(len(set(l2)), 4, msg=l2)
+                    self.assertNotEqual(m1, m2, msg=f"Motifs did not vary across seeds: {m1} vs {m2}")
+                    self.assertNotEqual(l1, l2, msg=f"Layouts did not vary across seeds: {l1} vs {l2}")
+
+                    # Numeric-only radial_gauge: "TQM" rejected, "95%" accepted & 32-char subtitle fits horizontally
+                    p_tqm = validate_template_props("visual_journalism", {
+                        "style_preset": "editorial_light", "language": "en", "aspect_ratio": "9:16",
+                        "duration_sec": 3.0, "scene_index": 2, "scene_total": 4, "visual_seed": 42,
+                        "kicker": "QUALITY", "headline": "Quality Management Framework", "hero_stat": "TQM",
+                    })
+                    f_tqm = Path(td) / "tqm.html"
+                    f_tqm.write_text(hydrate_template_html("visual_journalism", p_tqm), encoding="utf-8")
+                    pt = browser.new_page(viewport={"width": 1080, "height": 1920})
+                    pt.goto(f_tqm.as_uri(), wait_until="load", timeout=15000)
+                    pt.wait_for_function("window.__READY === true", timeout=15000)
+                    self.assertNotEqual(pt.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-motif')"), "radial_gauge")
+                    pt.close()
+
+                    p_num = validate_template_props("visual_journalism", {
+                        "style_preset": "editorial_light", "language": "en", "aspect_ratio": "9:16",
+                        "duration_sec": 3.0, "scene_index": 1, "scene_total": 4, "visual_seed": 42,
+                        "kicker": "RESULTS", "headline": "Benchmark", "hero_stat": "95%", "stat_unit": "On-time",
+                        "hero_label": "Pro Storage And TQM Practices!",
+                    })
+                    f_num = Path(td) / "num.html"
+                    f_num.write_text(hydrate_template_html("visual_journalism", p_num), encoding="utf-8")
+                    pn = browser.new_page(viewport={"width": 1080, "height": 1920})
+                    pn.goto(f_num.as_uri(), wait_until="load", timeout=15000)
+                    pn.wait_for_function("window.__READY === true", timeout=15000)
+                    self.assertEqual(pn.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-motif')"), "radial_gauge")
+                    stage_r = float(pn.evaluate("document.getElementById('vector-hero-stage').getBoundingClientRect().right"))
+                    sub_r = float(pn.evaluate("document.getElementById('rg-sub').getBoundingClientRect().right"))
+                    self.assertLessEqual(sub_r, stage_r + 1.0, msg=f".rg-sub clipped horizontally: {sub_r} > {stage_r}")
+                    pn.close()
+
+                    # Verify continuous 3-beat motion (t=1.5s -> 3.5s -> 5.5s) on new motifs + live SVG labels
+                    new_checks = [
+                        ("myth_vs_fact", "getComputedStyle(document.getElementById('mf-right')).transform"),
+                        ("balance_scale", "getComputedStyle(document.getElementById('bs-beam')).transform"),
+                        ("donut_breakdown", "[getComputedStyle(document.getElementById('db-s1')).strokeDashoffset,getComputedStyle(document.getElementById('db-s2')).strokeDashoffset,getComputedStyle(document.getElementById('db-s3')).strokeDashoffset].join('|')"),
+                        ("funnel_filter", "document.getElementById('ff-dot').getAttribute('cy')"),
+                        ("cycle_loop", "getComputedStyle(document.getElementById('cy-ring')).transform"),
+                        ("timeline_clock", "getComputedStyle(document.getElementById('tc-hand')).transform"),
+                    ]
+                    for m_id, expr in new_checks:
+                        pm = validate_template_props("visual_journalism", {
+                            "style_preset": "editorial_light", "language": "en", "aspect_ratio": "9:16",
+                            "duration_sec": 6.0, "scene_index": 1, "scene_total": 4, "visual_seed": 777,
+                            "vector_motif": m_id, "kicker": "ALPHA TAG", "headline": "New Motif Motion Check",
+                            "tags": ["MY ALPHA", "MY BETA", "MY END"],
+                        })
+                        fm = Path(td) / f"nm_{m_id}.html"
+                        fm.write_text(hydrate_template_html("visual_journalism", pm), encoding="utf-8")
+                        p_new = browser.new_page(viewport={"width": 1080, "height": 1920})
+                        p_new.goto(fm.as_uri(), wait_until="load", timeout=15000)
+                        p_new.wait_for_function("window.__READY === true", timeout=15000)
+                        self.assertEqual(p_new.evaluate("document.getElementById('vector-hero-stage').getAttribute('data-motif')"), m_id)
+                        vals = []
+                        for ts in (1.5, 3.5, 5.5):
+                            p_new.evaluate(f"window.__setTime({ts})")
+                            vals.append(str(p_new.evaluate(expr)))
+                        self.assertNotEqual(vals[0], vals[1], msg=f"{m_id} froze 1.5s->3.5s: {vals}")
+                        self.assertNotEqual(vals[1], vals[2], msg=f"{m_id} froze 3.5s->5.5s: {vals}")
+                        p_new.close()
+                finally:
+                    browser.close()
+
     def test_visual_journalism_four_distinct_motifs_layouts_and_continuous_motion(self) -> None:
         from playwright.sync_api import sync_playwright
 
@@ -413,6 +532,35 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                                     float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('ba-trend')).strokeDashoffset)")),
                                     str(page.evaluate("getComputedStyle(document.getElementById('ba-ring')).transform")),
                                 )
+                            if motif == "warning_radar":
+                                return (
+                                    float(page.evaluate("parseFloat(document.getElementById('wr-p1').getAttribute('r'))")),
+                                    float(page.evaluate("parseFloat(document.getElementById('wr-p2').getAttribute('r'))")),
+                                )
+                            if motif == "donut_breakdown":
+                                return (
+                                    str(page.evaluate("getComputedStyle(document.getElementById('db-s1')).strokeDashoffset")),
+                                    str(page.evaluate("getComputedStyle(document.getElementById('db-s2')).strokeDashoffset")),
+                                    str(page.evaluate("getComputedStyle(document.getElementById('db-s3')).strokeDashoffset")),
+                                )
+                            if motif == "balance_scale":
+                                return (str(page.evaluate("getComputedStyle(document.getElementById('bs-beam')).transform")),)
+                            if motif == "myth_vs_fact":
+                                return (str(page.evaluate("getComputedStyle(document.getElementById('mf-right')).transform")),)
+                            if motif == "funnel_filter":
+                                return (float(page.evaluate("parseFloat(document.getElementById('ff-dot').getAttribute('cy'))")),)
+                            if motif == "cycle_loop":
+                                return (str(page.evaluate("getComputedStyle(document.getElementById('cy-ring')).transform")),)
+                            if motif == "checklist_board":
+                                return (
+                                    str(page.evaluate("getComputedStyle(document.getElementById('cb-c1')).strokeDashoffset")),
+                                    str(page.evaluate("getComputedStyle(document.getElementById('cb-c2')).strokeDashoffset")),
+                                    str(page.evaluate("getComputedStyle(document.getElementById('cb-c3')).strokeDashoffset")),
+                                )
+                            if motif == "timeline_clock":
+                                return (str(page.evaluate("getComputedStyle(document.getElementById('tc-hand')).transform")),)
+                            if motif == "verified_seal":
+                                return (str(page.evaluate("getComputedStyle(document.getElementById('vs-orbit')).transform")),)
                             return (
                                 float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('sp-seg1')).strokeDashoffset)")),
                                 float(page.evaluate("parseFloat(getComputedStyle(document.getElementById('sp-seg2')).strokeDashoffset)")),
@@ -444,6 +592,8 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                     "duration_sec": 3.0,
                     "scene_index": 2,
                     "scene_total": 4,
+                    "visual_seed": 90909,
+                    "vector_motif": "cycle_loop",
                     "brand_name": "Your Brand",
                     "kicker": "FIELD REPORT",
                     "headline": "Digital Intake Cuts Turnaround Time",
