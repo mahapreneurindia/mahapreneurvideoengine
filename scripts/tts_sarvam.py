@@ -204,7 +204,10 @@ def transliterate_marathi_text(text: str) -> str:
     return _MARATHI_LATIN_RE.sub(lambda m: _MARATHI_LATIN_MAP.get(m.group(1).lower(), m.group(0)), text)
 
 
-def _apply_word_map(text: str, mapping: dict[str, str]) -> str:
+_INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
+
+
+def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = False) -> str:
     """Apply longest-first, word-boundary-safe replacements for ASCII and Unicode tokens."""
     if not mapping:
         return text
@@ -215,6 +218,8 @@ def _apply_word_map(text: str, mapping: dict[str, str]) -> str:
             continue
         dst = str(raw_dst)
         if not src or not dst.strip():
+            continue
+        if skip_indic and _INDIC_SCRIPT_RE.search(dst):
             continue
         if re.fullmatch(r"[A-Za-z0-9_.-]+", src):
             out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
@@ -234,6 +239,7 @@ def normalize_text_for_tts(
     if not text:
         return ""
     lang = (language or "mr").split("-")[0].strip().lower()
+    is_english = lang == "en"
     pdict = _load_phonetic_dict()
     lang_cfg = pdict.get(lang) if isinstance(pdict.get(lang), dict) else {}
 
@@ -241,7 +247,7 @@ def normalize_text_for_tts(
     # 0. Normalize financial/academic year ranges (e.g. "2011-12" -> "2011 to 12") so TTS never speaks "dash"
     out = re.sub(
         r"\b((?:19|20)\d{2})\s*[-–—]\s*(\d{2}|\d{4})\b",
-        r"\1 to \2" if lang == "en" else r"\1 \2",
+        r"\1 to \2" if is_english else r"\1 \2",
         out,
     )
     # 1. Symbols & units (strictly before digits for Rs./₹ so 'understanding'/'first'/'numbers' are never corrupted)
@@ -278,22 +284,29 @@ def normalize_text_for_tts(
             out = apply_pronunciation_rules(out, custom_overrides, language=language)
         except Exception:
             if isinstance(custom_overrides, dict):
-                out = _apply_word_map(out, custom_overrides)
+                out = _apply_word_map(out, custom_overrides, skip_indic=is_english)
 
-    # 2b. Optional brand_pronunciation or automatic CamelCase spacing (e.g. AcmeAgriNews -> Acme Agri News)
+    # 2b. Optional brand_pronunciation or automatic CamelCase spacing (skip Indic overrides on English voices)
     b_name = str(brand_name or "").strip()
     b_pron = str(brand_pronunciation or "").strip()
-    if b_pron.lower() in ("none", "null"):
+    if b_pron.lower() in ("none", "null") or (is_english and _INDIC_SCRIPT_RE.search(b_pron)):
         b_pron = ""
     if b_name:
         has_custom = (
-            isinstance(custom_overrides, dict) and any(str(k or "").strip().lower() == b_name.lower() and str(v or "").strip() for k, v in custom_overrides.items())
+            isinstance(custom_overrides, dict)
+            and any(
+                str(k or "").strip().lower() == b_name.lower()
+                and str(v or "").strip()
+                and (not is_english or not _INDIC_SCRIPT_RE.search(str(v)))
+                for k, v in custom_overrides.items()
+            )
         ) or (
             isinstance(custom_overrides, list)
             and any(
                 isinstance(r, dict)
                 and str(r.get("match") or "").strip().lower() == b_name.lower()
                 and str(r.get("say") or r.get("spoken") or r.get("to") or "").strip()
+                and (not is_english or not _INDIC_SCRIPT_RE.search(str(r.get("say") or r.get("spoken") or r.get("to") or "")))
                 for r in custom_overrides
             )
         )
@@ -306,8 +319,8 @@ def normalize_text_for_tts(
     # 3. Language dictionary acronyms & vocabulary fixes
     acronyms = lang_cfg.get("acronyms") if isinstance(lang_cfg.get("acronyms"), dict) else {}
     vocab = lang_cfg.get("vocab") if isinstance(lang_cfg.get("vocab"), dict) else {}
-    out = _apply_word_map(out, acronyms)
-    out = _apply_word_map(out, vocab)
+    out = _apply_word_map(out, acronyms, skip_indic=is_english)
+    out = _apply_word_map(out, vocab, skip_indic=is_english)
 
     return re.sub(r"\s+", " ", out).strip()
 
@@ -433,8 +446,10 @@ def _synthesize_edge_tts(
         )
     else:
         has_brand = False
+    has_non_latin = bool(_INDIC_SCRIPT_RE.search(final_text))
     print(
-        f"[TTS-Final] target={label} provider=edge-tts final_len={len(final_text)} has_brand={has_brand}",
+        f"[TTS-Final] target={label} provider=edge-tts final_len={len(final_text)} "
+        f"has_brand={has_brand} has_non_latin={has_non_latin}",
         flush=True,
     )
     try:

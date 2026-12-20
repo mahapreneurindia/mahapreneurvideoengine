@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 _WORD_CHAR_CLASS = r"[\w\u0900-\u097F]"
+_INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
 
 
 def normalize_lang_short(language: str | None) -> str:
@@ -73,7 +74,8 @@ def apply_pronunciation_rules(
     target_lang = normalize_lang_short(language)
     active: list[dict[str, Any]] = [
         r for r in norm_rules
-        if r["language"] in ("all", target_lang) or target_lang == "all"
+        if (r["language"] in ("all", target_lang) or target_lang == "all")
+        and (target_lang != "en" or not _INDIC_SCRIPT_RE.search(r["say"]))
     ]
     if not active:
         return text

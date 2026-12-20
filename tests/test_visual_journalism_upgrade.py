@@ -295,6 +295,66 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                         msg=f"Brand dropped in case {name}: {captured[0]!r}",
                     )
 
+    def test_english_edge_tts_skips_devanagari_override_while_marathi_applies_it(self) -> None:
+        import re
+        import types
+        from scripts.tts_sarvam import synthesize_marathi_tts
+
+        captured: list[tuple[str, str]] = []
+
+        class _FakeCommunicate:
+            def __init__(self, text: str, voice: str):
+                captured.append((text, voice))
+
+            async def stream(self):
+                yield {"type": "audio", "data": b"\xff\xfb\x90\x00" * 8}
+
+        fake_edge_tts = types.SimpleNamespace(Communicate=_FakeCommunicate)
+        deva_pron = "अ‍ॅक्मे फूड्स"
+
+        with tempfile.TemporaryDirectory(prefix="edge_script_") as td:
+            def _fake_subproc_run(cmd, **_kwargs):
+                Path(cmd[-1]).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+                return types.SimpleNamespace(returncode=0)
+
+            with patch.dict(sys.modules, {"edge_tts": fake_edge_tts}), patch(
+                "scripts.tts_sarvam.subprocess.run", side_effect=_fake_subproc_run
+            ):
+                # English voice MUST skip Devanagari brand_pronunciation & pronunciation_overrides
+                captured.clear()
+                synthesize_marathi_tts(
+                    text="Follow AcmeFoods for more science-backed insights.",
+                    output_path=os.path.join(td, "en.wav"),
+                    lang_code="en-IN",
+                    label="outro",
+                    tts_provider="edge-tts",
+                    pronunciation_overrides={"AcmeFoods": deva_pron},
+                    brand_name="AcmeFoods",
+                    brand_pronunciation=deva_pron,
+                )
+                self.assertEqual(len(captured), 1)
+                en_text, en_voice = captured[0]
+                self.assertEqual(en_voice, "en-IN-PrabhatNeural")
+                self.assertIsNone(re.search(r"[\u0900-\u0D7F]", en_text), msg=f"Devanagari leaked to EN TTS: {en_text!r}")
+                self.assertTrue("acmefoods" in en_text.lower() or "acme foods" in en_text.lower(), msg=en_text)
+
+                # Marathi voice MUST keep applying Devanagari brand_pronunciation
+                captured.clear()
+                synthesize_marathi_tts(
+                    text="अधिक माहितीसाठी AcmeFoods ला फॉलो करा.",
+                    output_path=os.path.join(td, "mr.wav"),
+                    lang_code="mr-IN",
+                    label="outro",
+                    tts_provider="edge-tts",
+                    pronunciation_overrides={"AcmeFoods": deva_pron},
+                    brand_name="AcmeFoods",
+                    brand_pronunciation=deva_pron,
+                )
+                self.assertEqual(len(captured), 1)
+                mr_text, mr_voice = captured[0]
+                self.assertEqual(mr_voice, "mr-IN-AarohiNeural")
+                self.assertIn(deva_pron, mr_text)
+
     def test_visual_journalism_four_distinct_motifs_layouts_and_continuous_motion(self) -> None:
         from playwright.sync_api import sync_playwright
 
