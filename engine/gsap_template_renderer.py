@@ -285,6 +285,13 @@ def validate_template_props(template_id: str, props: dict[str, Any] | None) -> d
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Invalid {dkey}: {props[dkey]!r}") from exc
 
+    for ikey in ("scene_index", "scene_total"):
+        if ikey in props and props[ikey] is not None:
+            try:
+                out[ikey] = max(1, min(999, int(props[ikey])))
+            except (TypeError, ValueError):
+                pass
+
     # Optional phrases[] karaoke cues (strictly sanitized strings + numeric times)
     raw_phrases = props.get("phrases")
     if isinstance(raw_phrases, list):

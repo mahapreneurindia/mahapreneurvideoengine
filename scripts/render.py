@@ -2033,6 +2033,10 @@ def _run_scene_cached_2d_pipeline(
             tpl_props.setdefault("accent_color", brand_kit.get("accent_color") if isinstance(brand_kit, dict) else "")
             tpl_props.setdefault("logo_data_uri", brand_kit.get("logo_url") if isinstance(brand_kit, dict) else "")
             tpl_props.setdefault("scene_label", f"{i + 1:02d}")
+            tpl_props.setdefault("scene_index", i + 1)
+            tpl_props.setdefault("scene_total", len(chapters))
+            if ch.get("stat_unit") and "stat_unit" not in tpl_props:
+                tpl_props["stat_unit"] = ch.get("stat_unit")
             if caption_phrases and "phrases" not in tpl_props:
                 tpl_props["phrases"] = caption_phrases
             rendered_seg = render_gsap_template_with_fallback(

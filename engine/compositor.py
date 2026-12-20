@@ -1161,10 +1161,10 @@ def resolve_outro_text(
         raw = str(outro_narration or bk.get("outro_tagline") or bk.get("outro_cta") or "").strip()
 
     outro_text = raw or default_line
-    if bname and re.match(r"^\s*follow\s+(?:us\s+)?(for|to)\b", outro_text, re.IGNORECASE):
+    if bname and bname.lower() not in outro_text.lower():
         outro_text = re.sub(
-            r"^\s*follow\s+(?:us\s+)?(for|to)\b",
-            lambda m: f"Follow {bname} {m.group(1)}",
+            r"\b(follow)\s+(?:us\s+)?(for|to)\b",
+            lambda m: f"{'Follow' if m.start() == 0 else m.group(1)} {bname} {m.group(2)}",
             outro_text,
             count=1,
             flags=re.IGNORECASE,
@@ -1581,6 +1581,10 @@ def render_2d_animation_video(
                 tpl_props.setdefault("accent_color", (brand_kit or {}).get("accent_color") if isinstance(brand_kit, dict) else "")
                 tpl_props.setdefault("logo_data_uri", (brand_kit or {}).get("logo_url") if isinstance(brand_kit, dict) else "")
                 tpl_props.setdefault("scene_label", f"{idx + 1:02d}")
+                tpl_props.setdefault("scene_index", idx + 1)
+                tpl_props.setdefault("scene_total", len(timeline_items))
+                if sc_data.get("stat_unit") and "stat_unit" not in tpl_props:
+                    tpl_props["stat_unit"] = sc_data.get("stat_unit")
                 if isolated_phrases and "phrases" not in tpl_props:
                     tpl_props["phrases"] = isolated_phrases
                 rendered_tpl = render_gsap_template_with_fallback(
