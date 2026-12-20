@@ -5,532 +5,490 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Cartoon Collage Explainer</title>
 <style>
-  @font-face {
-    font-family: 'Inter';
-    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
-    font-weight: 400;
-    font-style: normal;
-    font-display: block;
-  }
-  @font-face {
-    font-family: 'Inter';
-    src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype');
-    font-weight: 700;
-    font-style: normal;
-    font-display: block;
-  }
-  @font-face {
-    font-family: 'Noto Sans Devanagari';
-    src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype');
-    font-weight: 400;
-    font-style: normal;
-    font-display: block;
-  }
-  @font-face {
-    font-family: 'Noto Sans Devanagari';
-    src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype');
-    font-weight: 700;
-    font-style: normal;
-    font-display: block;
-  }
+  @font-face { font-family: 'Inter'; src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+  @font-face { font-family: 'Inter'; src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+  @font-face { font-family: 'Noto Sans Devanagari'; src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+  @font-face { font-family: 'Noto Sans Devanagari'; src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
 
   :root {
     --primary: #0F766E;
     --accent: #F59E0B;
-    --bg: #FFF9EE;
+    --bg: #FBF6EC;
     --surface: #FFFFFF;
-    --ink: #18181B;
-    --muted: #52525B;
-    --border: #18181B;
-    --tape: rgba(254, 240, 138, 0.72);
+    --ink: #141414;
+    --muted: #3F3F46;
+    --border: #141414;
+    --tape: rgba(245, 158, 11, 0.50);
+    --cue-bg: #FFFBEB;
+    --cue-active-bg: var(--primary);
+    --cue-active-ink: #FFFFFF;
     --font-stack: 'Inter', 'Noto Sans Devanagari', sans-serif;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  html, body {
-    width: 1080px; height: 1920px; overflow: hidden;
-    background: var(--bg); color: var(--ink);
-    font-family: var(--font-stack); -webkit-font-smoothing: antialiased;
-  }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font-stack); -webkit-font-smoothing: antialiased; }
   html.landscape, body.landscape { width: 1920px; height: 1080px; }
-
   body.lang-en { --font-stack: 'Inter', 'Noto Sans Devanagari', sans-serif; }
   body.lang-deva { --font-stack: 'Noto Sans Devanagari', 'Inter', sans-serif; }
+  [data-lang="hi"], [data-lang="hi"] *, [data-lang="mr"], [data-lang="mr"] * { letter-spacing: 0 !important; }
 
-  [data-lang="hi"], [data-lang="hi"] *,
-  [data-lang="mr"], [data-lang="mr"] * {
-    letter-spacing: 0 !important;
-  }
-
-  /* All 10 style_presets.json skins */
-  body.preset-editorial_light { --bg: #FFF9EE; --surface: #FFFFFF; --ink: #18181B; --muted: #52525B; --border: #18181B; }
-  body.preset-poster_color_block { --bg: var(--primary); --surface: #FFFDF7; --ink: #18181B; --muted: #3F3F46; --border: #18181B; }
-  body.preset-cinematic_dark { --bg: #0F172A; --surface: #1E293B; --ink: #F8FAFC; --muted: #CBD5E1; --border: #F8FAFC; --tape: rgba(250, 204, 21, 0.55); }
-  body.preset-paper_print { --bg: #F4EFE6; --surface: #FFFDF8; --ink: #1C1917; --muted: #57534E; --border: #1C1917; }
-  body.preset-retro_analog { --bg: #1A1816; --surface: #F3EAD8; --ink: #1A1816; --muted: #4A443B; --border: #1A1816; --tape: rgba(245, 158, 11, 0.65); }
-  body.preset-brutalist_mono { --bg: #FFFFFF; --surface: #FFFFFF; --ink: #0A0A0A; --muted: #3F3F46; --border: #0A0A0A; --tape: rgba(161, 161, 170, 0.55); }
-  body.preset-brutalist_mono.lang-en { --font-stack: 'Consolas', 'Courier New', 'Inter', 'Noto Sans Devanagari', monospace; }
-  body.preset-pastel_playful { --bg: #EEF6F5; --bg: color-mix(in srgb, var(--primary) 12%, #FFF9EE); --surface: #FFFFFF; --ink: #132A2E; --muted: #4B6468; --border: #132A2E; }
-  body.preset-luxury_dark { --bg: #0B0B0D; --surface: #16161B; --ink: #F8F4EC; --muted: #C9B99B; --border: #D8B978; --tape: rgba(216, 185, 120, 0.55); }
-  body.preset-flat_pop_photos { --bg: #F1F5F9; --surface: #FFFFFF; --ink: #0F172A; --muted: #475569; --border: #0F172A; }
-  body.preset-grainy_gradient { --bg: #0A101D; --surface: #162033; --ink: #F8FAFC; --muted: #CBD5E1; --border: #F8FAFC; --tape: rgba(245, 158, 11, 0.55); }
+  /* 10 style_presets.json skins */
+  body.preset-editorial_light { --bg: #FBF6EC; --surface: #FFFFFF; --ink: #141414; --muted: #3F3F46; --border: #141414; --cue-bg: #FFFFFF; --cue-active-bg: var(--primary); --cue-active-ink: #FFFFFF; }
+  body.preset-poster_color_block { --bg: var(--primary); --surface: #FFFFFF; --ink: #141414; --muted: #27272A; --border: #141414; --cue-bg: #FFFFFF; --cue-active-bg: var(--accent); --cue-active-ink: #141414; }
+  body.preset-cinematic_dark { --bg: #0D111A; --surface: #182032; --ink: #F8FAFC; --muted: #CBD5E1; --border: var(--accent); --cue-bg: rgba(255,255,255,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #0D111A; }
+  body.preset-paper_print { --bg: #F4ECE0; --surface: #FFFDF8; --ink: #1C1917; --muted: #57534E; --border: #1C1917; --cue-bg: #FFFDF8; --cue-active-bg: var(--accent); --cue-active-ink: #1C1917; }
+  body.preset-retro_analog { --bg: #1B1917; --surface: #2B2723; --ink: #F4ECDC; --muted: #C8BFA9; --border: var(--accent); --cue-bg: #2B2723; --cue-active-bg: var(--accent); --cue-active-ink: #1B1917; }
+  body.preset-brutalist_mono { --bg: #FFFFFF; --surface: #FFFFFF; --ink: #0A0A0A; --muted: #3F3F46; --border: #0A0A0A; --cue-bg: #F4F4F5; --cue-active-bg: var(--accent); --cue-active-ink: #0A0A0A; }
+  body.preset-pastel_playful { --bg: #EFF6F5; --bg: color-mix(in srgb, var(--primary) 13%, #FFFFFF); --surface: #FFFFFF; --ink: #132A2E; --muted: #4B6468; --border: #132A2E; --cue-bg: #FFFFFF; --cue-active-bg: var(--primary); --cue-active-ink: #FFFFFF; }
+  body.preset-luxury_dark { --bg: #0B0B0D; --surface: #151519; --ink: #F8F4EC; --muted: #C9B99B; --border: #D8B978; --cue-bg: #151519; --cue-active-bg: #D8B978; --cue-active-ink: #0B0B0D; }
+  body.preset-flat_pop_photos { --bg: #F1F5F9; --surface: #FFFFFF; --ink: #0F172A; --muted: #334155; --border: #0F172A; --cue-bg: #FFFFFF; --cue-active-bg: var(--accent); --cue-active-ink: #0F172A; }
+  body.preset-grainy_gradient { --bg: #0B1120; --surface: rgba(15,23,42,0.78); --ink: #F8FAFC; --muted: #CBD5E1; --border: var(--accent); --cue-bg: rgba(255,255,255,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #0B1120; }
 
   #stage {
-    position: relative; width: 100%; height: 100%;
-    background: var(--bg); overflow: hidden;
+    position: relative; width: 100%; height: 100%; background: var(--bg); overflow: hidden;
     display: flex; flex-direction: column; justify-content: space-between;
-    padding: 144px 118px 320px 72px; gap: 26px;
+    padding: 132px 104px 236px 64px; gap: 20px;
   }
-  body.landscape #stage { padding: 54px 86px 60px 86px; gap: 22px; }
+  body.landscape #stage { padding: 54px 92px 60px 92px; gap: 18px; }
 
-  .grain-overlay {
-    position: absolute; inset: 0; pointer-events: none;
-    opacity: 0.14; z-index: 1; background-repeat: repeat; background-size: 128px 128px;
-    transform: translateZ(0);
+  .halftone-bg {
+    position: absolute; inset: -40px; pointer-events: none; z-index: 0; opacity: 0.14;
+    background-image: radial-gradient(var(--border) 2px, transparent 2px);
+    background-size: 32px 32px;
   }
-  .orbs-layer { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 0; }
-  body.preset-grainy_gradient .orbs-layer { display: block; }
-  .orb { position: absolute; border-radius: 999px; filter: blur(90px); }
-  .orb-a { width: 640px; height: 640px; top: -140px; right: -140px; background: var(--primary); opacity: 0.48; }
-  .orb-b { width: 580px; height: 580px; bottom: -120px; left: -140px; background: var(--accent); opacity: 0.34; }
+  .grain-overlay { position: absolute; inset: 0; pointer-events: none; display: none; opacity: 0.13; z-index: 1; background-repeat: repeat; background-size: 128px 128px; transform: translateZ(0); }
+  body.preset-paper_print .grain-overlay, body.preset-retro_analog .grain-overlay, body.preset-grainy_gradient .grain-overlay { display: block; }
 
-  .scanlines {
-    position: absolute; inset: 0; pointer-events: none; display: none; z-index: 1;
-    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0px, rgba(0, 0, 0, 0.18) 2px, transparent 2px, transparent 6px);
-  }
-  body.preset-retro_analog .scanlines { display: block; }
+  /* 4 alternating cutout layout accents */
+  body.layout-var-2 .hero-card { background: var(--primary); color: #FFFFFF; }
+  body.layout-var-2 .hero-card .rg-info { background: #FFFFFF; color: #141414; }
+  body.layout-var-3 .hero-card { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+  body.layout-var-4 .top-strip { height: 22px; background: linear-gradient(90deg, var(--accent) 0%, var(--primary) 100%); }
+  .top-strip { position: absolute; top: 0; left: 0; right: 0; height: 14px; background: var(--accent); transform-origin: left center; z-index: 3; }
 
-  /* Decorative tape strip */
-  .tape {
-    position: absolute; height: 34px; width: 140px;
-    background: var(--tape); border: 1.5px solid rgba(0, 0, 0, 0.12);
-    z-index: 4; pointer-events: none;
-  }
-
-  /* Top row */
-  .top-row {
-    position: relative; z-index: 2;
-    display: flex; align-items: center; justify-content: space-between; gap: 18px;
-  }
-  .kicker-sticker {
-    position: relative; display: inline-block; padding: 12px 26px;
-    background: var(--accent); color: #18181B;
-    border: 3.5px solid #18181B; border-radius: 12px;
-    box-shadow: 5px 5px 0 #18181B;
-    font-size: 24px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
-    transform: rotate(-1.5deg);
-  }
-  body.lang-deva .kicker-sticker { text-transform: none; }
-  .brand-sticker {
-    display: inline-flex; align-items: center; gap: 12px;
-    background: var(--surface); border: 3.5px solid var(--border);
-    border-radius: 999px; padding: 8px 20px 8px 10px;
-    box-shadow: 5px 5px 0 var(--border);
-    transform: rotate(1deg); flex-shrink: 0;
-  }
-  .logo-box {
-    width: 48px; height: 48px; border-radius: 999px; background: #FFFFFF;
-    border: 2.5px solid #18181B; display: flex; align-items: center; justify-content: center; overflow: hidden;
-  }
-  .logo-box img { width: 38px; height: 38px; object-fit: contain; display: none; }
-  .logo-mono { font-size: 24px; font-weight: 700; color: var(--primary); }
-  .brand-name { font-size: 23px; font-weight: 700; color: var(--ink); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  /* Headline sticker card */
-  .headline-sticker {
-    position: relative; z-index: 2;
-    background: var(--surface); border: 4px solid var(--border);
-    border-radius: 22px; padding: 36px 40px;
-    box-shadow: 7px 7px 0 var(--border);
-    display: flex; align-items: center; gap: 24px;
-    opacity: 1;
-  }
-  .motif-badge {
-    width: 96px; height: 96px; border-radius: 20px; flex-shrink: 0;
-    background: var(--primary); border: 3.5px solid var(--border);
+  /* Header */
+  .header-bar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .hdr-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+  .kicker-pill {
+    display: inline-block; padding: 9px 20px; border-radius: 12px;
+    background: var(--accent); color: #141414; border: 3px solid var(--border);
     box-shadow: 4px 4px 0 var(--border);
+    font-size: 23px; font-weight: 700; transform: rotate(-1.5deg);
+  }
+  .scene-counter {
+    display: inline-block; padding: 7px 16px; border-radius: 999px;
+    background: var(--surface); border: 3px solid var(--border);
+    box-shadow: 3px 3px 0 var(--border);
+    font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .brand-pill {
+    display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    background: var(--surface); border: 3px solid var(--border); border-radius: 14px;
+    box-shadow: 4px 4px 0 var(--border); padding: 6px 14px 6px 8px;
+  }
+  .logo-box { height: 42px; min-width: 42px; max-width: 74px; padding: 3px 6px; border-radius: 8px; background: #FFFFFF; border: 2px solid var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .logo-box img { max-height: 34px; max-width: 64px; width: auto; height: auto; object-fit: contain; display: none; }
+  .logo-mono { font-size: 20px; font-weight: 700; color: var(--primary); }
+  .brand-name { font-size: 22px; font-weight: 700; color: var(--ink); max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Comic Cutout Hero Card */
+  .main-stage { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 22px; min-height: 0; }
+  body.landscape .main-stage { flex-direction: row; align-items: center; gap: 40px; }
+  .hero-col { display: flex; flex-direction: column; gap: 18px; }
+  body.landscape .hero-col { flex: 1.05; min-width: 0; }
+
+  .hero-card {
+    position: relative; width: 100%; height: 292px;
+    background: var(--surface); border: 4px solid var(--border); border-radius: 24px;
+    box-shadow: 8px 8px 0 var(--border);
+    display: flex; align-items: center; justify-content: center; overflow: visible;
+  }
+  body.landscape .hero-card { height: 330px; }
+  .tape-strip { position: absolute; width: 96px; height: 24px; background: var(--tape); border: 2px solid var(--border); z-index: 4; top: -12px; border-radius: 4px; }
+  .tape-l { left: 32px; transform: rotate(-6deg); }
+  .tape-r { right: 32px; transform: rotate(5deg); }
+  .hero-card svg { width: 100%; height: 100%; display: block; }
+  .hero-scene { display: none; width: 100%; height: 100%; align-items: center; justify-content: center; padding: 12px 20px; }
+  .hero-scene.is-active { display: flex; }
+
+  #scene-radial_gauge { gap: 24px; padding: 16px 30px; }
+  #scene-radial_gauge svg { width: 226px; height: 226px; flex-shrink: 0; }
+  .rg-info { flex: 1; min-width: 0; max-width: 460px; background: var(--surface); border: 3px solid var(--border); border-radius: 16px; box-shadow: 5px 5px 0 var(--border); padding: 18px 22px; display: flex; flex-direction: column; gap: 6px; }
+  .rg-label { font-size: 28px; font-weight: 700; line-height: 1.18; color: var(--ink); white-space: normal; overflow-wrap: break-word; }
+  .rg-sub { font-size: 21px; font-weight: 700; line-height: 1.28; color: var(--muted); white-space: normal; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  .headline-sticker {
+    background: var(--surface); border: 4px solid var(--border); border-radius: 22px;
+    box-shadow: 7px 7px 0 var(--border); padding: 22px 28px;
+  }
+  #headline-text { font-size: 62px; font-weight: 700; line-height: 1.13; color: var(--ink); white-space: normal; word-break: normal; overflow-wrap: break-word; }
+  body.lang-deva #headline-text { font-size: 56px; line-height: 1.32; }
+  body.landscape #headline-text { font-size: 48px; }
+  #headline-text.is-long { font-size: 50px; }
+  #headline-text.is-xlong { font-size: 42px; }
+
+  /* Evidence / Bullet Stickers */
+  .evidence-col { display: flex; flex-direction: column; gap: 16px; width: 100%; }
+  body.landscape .evidence-col { flex: 0.95; min-width: 0; }
+  .bullets-list { display: flex; flex-direction: column; gap: 16px; }
+  .bullet-row {
+    display: flex; align-items: center; gap: 18px;
+    background: var(--surface); border: 3.5px solid var(--border); border-radius: 18px;
+    box-shadow: 5px 5px 0 var(--border); padding: 22px 26px;
+    opacity: 0.72;
+  }
+  .bullet-row.is-spotlight {
+    background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    box-shadow: 9px 9px 0 var(--border);
+    opacity: 1; transform: translate(-2px, -2px) scale(1.02);
+  }
+  .bullet-badge {
+    width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+    background: var(--primary); color: #FFFFFF; border: 3px solid var(--border);
+    font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums;
     display: flex; align-items: center; justify-content: center;
-    transform: rotate(-4deg);
   }
-  .motif-badge svg { width: 58px; height: 58px; color: #FFFFFF; }
-  #headline-text {
-    font-size: 54px; font-weight: 700; line-height: 1.18; color: var(--ink);
-    white-space: normal; word-break: normal; overflow-wrap: break-word; opacity: 1;
-  }
-  body.lang-deva #headline-text { line-height: 1.38; }
-  body.landscape #headline-text { font-size: 46px; }
-  #headline-text.is-long { font-size: 44px; }
-  body.landscape #headline-text.is-long { font-size: 38px; }
+  .bullet-row.is-spotlight .bullet-badge { background: var(--accent); color: #141414; }
+  .bullet-txt { font-size: 32px; font-weight: 700; line-height: 1.28; color: var(--ink); white-space: normal; word-break: normal; overflow-wrap: break-word; }
+  body.lang-deva .bullet-txt { font-size: 29px; line-height: 1.38; }
+  body.landscape .bullet-txt { font-size: 23px; }
 
-  /* Main collage stage */
-  .collage-stage {
-    position: relative; z-index: 2; flex: 1;
-    display: flex; flex-direction: column; justify-content: center; gap: 22px;
-  }
-  body.landscape .collage-stage {
-    flex-direction: row; align-items: center; gap: 36px;
-  }
+  /* Synced bottom karaoke bar */
+  .karaoke-zone { position: relative; z-index: 2; display: none; flex-direction: column; }
+  body.landscape .karaoke-zone { display: none !important; }
+  .karaoke-box { background: var(--cue-bg); border: 3.5px solid var(--border); border-radius: 20px; box-shadow: 6px 6px 0 var(--border); padding: 18px 24px; }
+  .karaoke-page { display: none; flex-wrap: wrap; justify-content: center; gap: 10px 14px; align-items: center; text-align: center; }
+  .karaoke-page.is-current { display: flex; }
+  .karaoke-word { display: inline-block; font-size: 38px; font-weight: 700; line-height: 1.26; color: var(--ink); padding: 4px 12px; border-radius: 12px; white-space: normal; overflow-wrap: break-word; }
+  body.lang-deva .karaoke-word { font-size: 35px; line-height: 1.38; }
+  .karaoke-word.is-active { background: var(--cue-active-bg); color: var(--cue-active-ink); border: 2px solid var(--border); }
 
-  .cutout-frame {
-    position: relative; display: none; width: 100%;
-    background: var(--surface); border: 4px solid var(--border);
-    border-radius: 20px; padding: 14px;
-    box-shadow: 7px 7px 0 var(--border);
-    transform: rotate(-1deg);
-  }
-  .cutout-frame.is-active { display: block; }
-  body.landscape .cutout-frame { flex: 1; }
-  .cutout-inner { width: 100%; height: 460px; border-radius: 12px; overflow: hidden; border: 2.5px solid var(--border); }
-  body.landscape .cutout-inner { height: 400px; }
-  #photo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .source-strip { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .citation-pill { display: inline-block; padding: 6px 16px; border-radius: 999px; background: var(--primary); color: #FFFFFF; border: 2.5px solid var(--border); font-size: 19px; font-weight: 700; }
+  #source-title { font-size: 20px; font-weight: 700; color: var(--muted); }
+  .page-pill { padding: 5px 14px; border-radius: 999px; border: 2.5px solid var(--border); background: var(--surface); font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-  .bubble-card {
-    position: relative; background: var(--surface);
-    border: 4px solid var(--border); border-radius: 26px;
-    padding: 28px 32px; box-shadow: 6px 6px 0 var(--border);
-  }
-  body.landscape .bubble-card { flex: 0.95; }
-  #highlight-quote {
-    font-size: 32px; font-weight: 700; line-height: 1.34; color: var(--ink);
-    white-space: normal; word-break: normal; overflow-wrap: break-word;
-  }
-  body.lang-deva #highlight-quote { line-height: 1.46; }
-
-  .callouts { display: flex; flex-direction: column; gap: 16px; width: 100%; }
-  body.landscape .callouts { flex: 1.05; }
-  .callout-pill {
-    display: flex; align-items: center; gap: 14px;
-    background: var(--surface); border: 3.5px solid var(--border);
-    border-radius: 16px; padding: 18px 22px;
-    box-shadow: 5px 5px 0 var(--border);
-    opacity: 1;
-  }
-  .callout-num {
-    width: 40px; height: 40px; border-radius: 999px; flex-shrink: 0;
-    background: var(--accent); color: #18181B; border: 2.5px solid #18181B;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;
-  }
-  .callout-txt {
-    font-size: 26px; font-weight: 700; line-height: 1.32; color: var(--ink);
-    white-space: normal; word-break: normal; overflow-wrap: break-word;
-  }
-  body.landscape .callout-txt { font-size: 23px; }
-
-  .source-stamp {
-    position: relative; z-index: 2; align-self: flex-start;
-    display: inline-flex; align-items: center; gap: 10px;
-    background: var(--surface); border: 3px dashed var(--border);
-    border-radius: 10px; padding: 8px 18px;
-    font-size: 20px; font-weight: 700; color: var(--muted);
-    white-space: normal; word-break: normal; overflow-wrap: break-word;
-  }
-  .progress-track {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: rgba(0, 0, 0, 0.14); z-index: 5;
-  }
-  .progress-fill { width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0.02); }
+  .progress-track { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: rgba(0,0,0,0.12); z-index: 3; }
+  .progress-fill { width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); }
 </style>
 </head>
 <body class="lang-en preset-editorial_light" data-lang="en">
-  <!-- Self-contained offline SVG cartoon cutout motif pack -->
-  <svg width="0" height="0" style="position:absolute;overflow:hidden;" aria-hidden="true">
-    <defs>
-      <symbol id="motif-spark" viewBox="0 0 64 64">
-        <path d="M32 4 L39 24 L60 26 L43 38 L49 58 L32 46 L15 58 L21 38 L4 26 L25 24 Z" fill="currentColor" stroke="#18181B" stroke-width="3" stroke-linejoin="round"/>
-      </symbol>
-      <symbol id="motif-chart" viewBox="0 0 64 64">
-        <rect x="8" y="34" width="12" height="22" rx="3" fill="currentColor" stroke="#18181B" stroke-width="3"/>
-        <rect x="26" y="22" width="12" height="34" rx="3" fill="currentColor" stroke="#18181B" stroke-width="3"/>
-        <rect x="44" y="10" width="12" height="46" rx="3" fill="currentColor" stroke="#18181B" stroke-width="3"/>
-      </symbol>
-      <symbol id="motif-alert" viewBox="0 0 64 64">
-        <path d="M32 8 L58 54 L6 54 Z" fill="currentColor" stroke="#18181B" stroke-width="3.5" stroke-linejoin="round"/>
-        <rect x="29" y="24" width="6" height="16" rx="3" fill="#18181B"/>
-        <circle cx="32" cy="46" r="3.5" fill="#18181B"/>
-      </symbol>
-      <symbol id="motif-guide" viewBox="0 0 64 64">
-        <rect x="12" y="8" width="40" height="48" rx="6" fill="currentColor" stroke="#18181B" stroke-width="3.5"/>
-        <line x1="20" y1="22" x2="44" y2="22" stroke="#18181B" stroke-width="4" stroke-linecap="round"/>
-        <line x1="20" y1="34" x2="44" y2="34" stroke="#18181B" stroke-width="4" stroke-linecap="round"/>
-        <line x1="20" y1="46" x2="34" y2="46" stroke="#18181B" stroke-width="4" stroke-linecap="round"/>
-      </symbol>
-      <symbol id="motif-money" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r="24" fill="currentColor" stroke="#18181B" stroke-width="3.5"/>
-        <path d="M22 22 H42 M22 29 H42 M26 22 C35 22 36 35 24 36 L39 48" fill="none" stroke="#18181B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-      </symbol>
-      <symbol id="motif-globe" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r="23" fill="currentColor" stroke="#18181B" stroke-width="3.5"/>
-        <ellipse cx="32" cy="32" rx="10" ry="23" fill="none" stroke="#18181B" stroke-width="3"/>
-        <line x1="9" y1="32" x2="55" y2="32" stroke="#18181B" stroke-width="3"/>
-      </symbol>
-    </defs>
-  </svg>
-
   <div id="stage">
-    <div class="orbs-layer" aria-hidden="true">
-      <div class="orb orb-a"></div>
-      <div class="orb orb-b"></div>
-    </div>
+    <div class="halftone-bg" id="halftone-bg" aria-hidden="true"></div>
     <div class="grain-overlay" id="grain-overlay" aria-hidden="true"></div>
-    <div class="scanlines" aria-hidden="true"></div>
+    <div class="top-strip" id="top-strip"></div>
 
-    <div class="top-row" id="top-row">
-      <span class="kicker-sticker" id="kicker-text">EXPLAINER</span>
-      <div class="brand-sticker">
-        <div class="logo-box">
-          <img id="logo-img" alt="Logo" />
-          <span class="logo-mono" id="logo-mono">B</span>
-        </div>
+    <div class="header-bar" id="header-bar">
+      <div class="hdr-left">
+        <span class="kicker-pill" id="kicker-text">UPDATE</span>
+        <span class="scene-counter" id="scene-counter" style="display:none;"></span>
+      </div>
+      <div class="brand-pill">
+        <div class="logo-box"><img id="logo-img" alt="Logo" /><span class="logo-mono" id="logo-mono">B</span></div>
         <span class="brand-name" id="brand-name">Your Brand</span>
       </div>
     </div>
 
-    <div class="headline-sticker" id="headline-sticker">
-      <div class="tape" style="top:-18px;left:42px;transform:rotate(-5deg);"></div>
-      <div class="motif-badge" id="motif-badge">
-        <svg viewBox="0 0 64 64" id="motif-svg" aria-hidden="true"></svg>
-      </div>
-      <h1 id="headline-text">Headline</h1>
-    </div>
+    <div class="main-stage" id="main-stage">
+      <div class="hero-col" id="hero-col">
+        <div class="hero-card" id="vector-hero-stage" data-motif="none" data-layout="1" data-seed="0">
+          <div class="tape-strip tape-l" aria-hidden="true"></div>
+          <div class="tape-strip tape-r" aria-hidden="true"></div>
 
-    <div class="collage-stage">
-      <div class="cutout-frame" id="cutout-frame">
-        <div class="tape" style="top:-16px;right:48px;transform:rotate(6deg);"></div>
-        <div class="cutout-inner">
-          <img id="photo-img" alt="Collage cutout" />
+          <!-- 1. comic_callout -->
+          <div class="hero-scene" id="scene-comic_callout">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <g id="cc-bubble" transform="translate(270, 128)">
+                <rect x="-170" y="-76" width="340" height="140" rx="34" fill="var(--surface)" stroke="#141414" stroke-width="6"/>
+                <polygon points="-40,62 0,104 28,62" fill="var(--surface)" stroke="#141414" stroke-width="6" stroke-linejoin="round"/>
+                <rect x="-132" y="-34" width="210" height="22" rx="11" fill="var(--primary)"/>
+                <rect x="-132" y="6" width="264" height="20" rx="10" fill="var(--accent)"/>
+              </g>
+              <g id="cc-star" transform="translate(558, 126)">
+                <circle id="cc-ring" r="68" fill="none" stroke="var(--accent)" stroke-width="6" stroke-dasharray="16 12"/>
+                <circle r="48" fill="var(--accent)" stroke="#141414" stroke-width="5"/>
+                <text id="lbl-cc-tag" y="7" text-anchor="middle" fill="#141414" font-size="16" font-weight="700">KEY</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 2. halftone_radar -->
+          <div class="hero-scene" id="scene-halftone_radar">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <circle id="hr-p1" cx="250" cy="130" r="64" fill="none" stroke="var(--accent)" stroke-width="6"/>
+              <circle id="hr-p2" cx="250" cy="130" r="96" fill="none" stroke="var(--primary)" stroke-width="4" opacity="0.65"/>
+              <circle cx="250" cy="130" r="34" fill="var(--primary)" stroke="#141414" stroke-width="5"/>
+              <path d="M250 112 V136 M250 148 V151" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round"/>
+              <rect id="hr-b1" x="400" y="70" width="210" height="28" rx="14" fill="var(--primary)" stroke="#141414" stroke-width="4"/>
+              <rect id="hr-b2" x="400" y="116" width="166" height="28" rx="14" fill="var(--accent)" stroke="#141414" stroke-width="4"/>
+              <rect id="hr-b3" x="400" y="162" width="124" height="28" rx="14" fill="var(--surface)" stroke="#141414" stroke-width="4"/>
+            </svg>
+          </div>
+
+          <!-- 3. chunky_bars -->
+          <div class="hero-scene" id="scene-chunky_bars">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <line x1="110" y1="214" x2="610" y2="214" stroke="#141414" stroke-width="6" stroke-linecap="round"/>
+              <rect id="cb-b1" x="148" y="148" width="76" height="66" rx="12" fill="var(--primary)" stroke="#141414" stroke-width="5"/>
+              <rect id="cb-b2" x="256" y="112" width="76" height="102" rx="12" fill="var(--primary)" stroke="#141414" stroke-width="5"/>
+              <rect id="cb-b3" x="364" y="78" width="76" height="136" rx="12" fill="var(--accent)" stroke="#141414" stroke-width="5"/>
+              <rect id="cb-b4" x="472" y="48" width="76" height="166" rx="12" fill="var(--accent)" stroke="#141414" stroke-width="5"/>
+              <polyline id="cb-trend" points="186,136 294,100 402,66 510,36" fill="none" stroke="#141414" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="380" stroke-dashoffset="310"/>
+            </svg>
+          </div>
+
+          <!-- 4. stamp_board -->
+          <div class="hero-scene" id="scene-stamp_board">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <rect x="150" y="34" width="420" height="192" rx="22" fill="var(--surface)" stroke="#141414" stroke-width="6"/>
+              <g id="sb-r1"><rect x="188" y="70" width="34" height="34" rx="8" fill="var(--primary)" stroke="#141414" stroke-width="4"/><path id="sb-c1" d="M196 87 L203 94 L214 80" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-dasharray="34" stroke-dashoffset="28"/><rect x="242" y="78" width="286" height="18" rx="9" fill="var(--primary)"/></g>
+              <g id="sb-r2"><rect x="188" y="120" width="34" height="34" rx="8" fill="var(--primary)" stroke="#141414" stroke-width="4"/><path id="sb-c2" d="M196 137 L203 144 L214 130" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-dasharray="34" stroke-dashoffset="28"/><rect x="242" y="128" width="244" height="18" rx="9" fill="var(--muted)"/></g>
+              <g id="sb-r3"><rect x="188" y="170" width="34" height="34" rx="8" fill="var(--accent)" stroke="#141414" stroke-width="4"/><path id="sb-c3" d="M196 187 L203 194 L214 180" fill="none" stroke="#141414" stroke-width="5" stroke-linecap="round" stroke-dasharray="34" stroke-dashoffset="28"/><rect x="242" y="178" width="210" height="18" rx="9" fill="var(--accent)"/></g>
+            </svg>
+          </div>
+
+          <!-- 5. flip_compare -->
+          <div class="hero-scene" id="scene-flip_compare">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <g id="fc-left" transform="translate(200, 130)">
+                <rect x="-132" y="-84" width="264" height="168" rx="22" fill="var(--surface)" stroke="#141414" stroke-width="5"/>
+                <path d="M-18 -34 L18 2 M18 -34 L-18 2" stroke="#52525B" stroke-width="8" stroke-linecap="round"/>
+                <text id="lbl-fc-1" y="52" text-anchor="middle" fill="#3F3F46" font-size="18" font-weight="700">OLD</text>
+              </g>
+              <g id="fc-right" transform="translate(520, 130)">
+                <rect x="-132" y="-84" width="264" height="168" rx="22" fill="var(--primary)" stroke="#141414" stroke-width="6"/>
+                <circle cx="0" cy="-16" r="32" fill="var(--accent)" stroke="#141414" stroke-width="4"/>
+                <path id="fc-check" d="M-13 -16 L-3 -5 L14 -26" fill="none" stroke="#141414" stroke-width="7" stroke-linecap="round" stroke-dasharray="48" stroke-dashoffset="42"/>
+                <text id="lbl-fc-2" y="52" text-anchor="middle" fill="#FFFFFF" font-size="18" font-weight="700">NEW</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 6. comic_path -->
+          <div class="hero-scene" id="scene-comic_path">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <path d="M132 162 Q248 76 360 136 T588 100" fill="none" stroke="#141414" stroke-width="10" stroke-linecap="round" opacity="0.22"/>
+              <path id="cp-seg1" d="M132 162 Q248 76 360 136" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="290" stroke-dashoffset="270"/>
+              <path id="cp-seg2" d="M360 136 Q474 190 588 100" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round" stroke-dasharray="290" stroke-dashoffset="290"/>
+              <g id="cp-n1" transform="translate(132, 162)"><circle r="34" fill="var(--primary)" stroke="#141414" stroke-width="5"/><text y="9" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="700">1</text></g>
+              <g id="cp-n2" transform="translate(360, 136)"><circle r="34" fill="var(--primary)" stroke="#141414" stroke-width="5"/><text y="9" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="700">2</text></g>
+              <g id="cp-n3" transform="translate(588, 100)"><circle r="36" fill="var(--accent)" stroke="#141414" stroke-width="5"/><path id="cp-check" d="M-12 2 L-3 11 L14 -10" fill="none" stroke="#141414" stroke-width="6" stroke-linecap="round" stroke-dasharray="45" stroke-dashoffset="40"/></g>
+            </svg>
+          </div>
+
+          <!-- 7. radial_gauge (numeric hero_stat ONLY) -->
+          <div class="hero-scene" id="scene-radial_gauge">
+            <svg viewBox="0 0 260 260" aria-hidden="true">
+              <circle id="rg-orbit" cx="130" cy="130" r="114" fill="none" stroke="var(--accent)" stroke-width="5" stroke-dasharray="18 14"/>
+              <circle cx="130" cy="130" r="92" fill="none" stroke="rgba(0,0,0,0.14)" stroke-width="22"/>
+              <circle id="rg-arc" cx="130" cy="130" r="92" fill="none" stroke="var(--primary)" stroke-width="22" stroke-linecap="round" stroke-dasharray="578" stroke-dashoffset="490" transform="rotate(-90 130 130)"/>
+              <text id="rg-value" x="130" y="146" text-anchor="middle" fill="var(--ink)" font-size="44" font-weight="700">95%</text>
+            </svg>
+            <div class="rg-info"><div class="rg-label" id="rg-label">Metric</div><div class="rg-sub" id="rg-sub">Key Data Point</div></div>
+          </div>
+        </div>
+
+        <div class="headline-sticker" id="headline-col">
+          <h1 id="headline-text">Headline</h1>
         </div>
       </div>
 
-      <div class="bubble-card" id="bubble-card" style="display:none;">
-        <p id="highlight-quote"></p>
+      <div class="evidence-col" id="evidence-col">
+        <div class="bullets-list" id="bullets-list"></div>
       </div>
-
-      <div class="callouts" id="callouts"></div>
     </div>
 
-    <div class="source-stamp" id="source-stamp" style="display:none;"></div>
+    <div class="karaoke-zone" id="karaoke-zone"><div class="karaoke-box" id="karaoke-box"></div></div>
 
-    <div class="progress-track">
-      <div class="progress-fill" id="progress-fill"></div>
+    <div class="source-strip" id="source-strip">
+      <span class="citation-pill" id="citation-label" style="display:none;"></span>
+      <span id="source-title"></span>
+      <span class="page-pill" id="page-number" style="display:none;"></span>
     </div>
+
+    <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
   </div>
 
   <script id="template-props" type="application/json">{}</script>
   <script src="../lib/gsap.min.js"></script>
   <script>
     (function () {
-      const PRESETS = new Set([
-        'editorial_light', 'poster_color_block', 'cinematic_dark', 'paper_print',
-        'retro_analog', 'brutalist_mono', 'pastel_playful', 'luxury_dark',
-        'flat_pop_photos', 'grainy_gradient',
-      ]);
-      const MOTIFS = ['spark', 'chart', 'alert', 'guide', 'money', 'globe'];
-
-      function isSafeUrl(val) {
-        if (typeof val !== 'string') return false;
-        const s = val.trim();
-        return s.startsWith('data:image/') || s.startsWith('https://');
-      }
-
-      function isSafePhotoUrl(val) {
-        if (typeof val !== 'string') return false;
-        const s = val.trim();
-        return (
-          s.startsWith('data:image/png;base64,') ||
-          s.startsWith('data:image/jpeg;base64,') ||
-          s.startsWith('data:image/webp;base64,') ||
-          s.startsWith('https://')
-        );
-      }
-
-      function isHexColor(val) {
-        return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
-      }
-
-      function readProps() {
-        try {
-          const el = document.getElementById('template-props');
-          const parsed = JSON.parse(el ? el.textContent : '{}');
-          return parsed && typeof parsed === 'object' ? parsed : {};
-        } catch (_err) {
-          return {};
-        }
-      }
-
-      function pickMotif(requested, seedText) {
-        const key = String(requested || 'auto').trim().toLowerCase();
-        if (MOTIFS.indexOf(key) !== -1) return key;
-        let h = 0;
-        const s = String(seedText || '');
-        for (let i = 0; i < s.length; i += 1) {
-          h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-        }
-        return MOTIFS[Math.abs(h) % MOTIFS.length];
-      }
-
-      function bakeDeterministicGrainTile(seed) {
-        const size = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return '';
-        const img = ctx.createImageData(size, size);
-        const data = img.data;
-        let s = seed >>> 0;
-        function nextRand() {
-          s = (s + 0x6D2B79F5) >>> 0;
-          let t = Math.imul(s ^ (s >>> 15), 1 | s);
-          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        }
-        for (let i = 0; i < data.length; i += 4) {
-          const v = (nextRand() * 255) | 0;
-          data[i] = v; data[i + 1] = v; data[i + 2] = v; data[i + 3] = 255;
-        }
-        ctx.putImageData(img, 0, 0);
-        return canvas.toDataURL('image/png');
-      }
+      const PRESETS = new Set(['editorial_light','poster_color_block','cinematic_dark','paper_print','retro_analog','brutalist_mono','pastel_playful','luxury_dark','flat_pop_photos','grainy_gradient']);
+      const MOTIFS = ['comic_callout','halftone_radar','chunky_bars','stamp_board','flip_compare','comic_path'];
+      function mulberry32(seed) { let s = (seed >>> 0) || 1; return function () { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+      function shuffle(arr, rng) { const c = arr.slice(); for (let i = c.length - 1; i > 0; i -= 1) { const j = Math.floor(rng() * (i + 1)); const tmp = c[i]; c[i] = c[j]; c[j] = tmp; } return c; }
+      function isHex(v) { return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()); }
+      function isSafeUrl(v) { return typeof v === 'string' && (v.trim().startsWith('data:image/') || v.trim().startsWith('https://')); }
+      function isNumericStat(v) { return /\d/.test(String(v || '')); }
+      function readProps() { try { return JSON.parse(document.getElementById('template-props').textContent || '{}') || {}; } catch (_e) { return {}; } }
+      function shortLbl(raw, fb, isDeva) { const s = String(raw || '').trim().slice(0, 14) || fb; return isDeva ? s : s.toUpperCase(); }
+      function bakeGrain(seed) { const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d'); if (!ctx) return ''; const im = ctx.createImageData(128,128); const r = mulberry32(seed); for (let i=0;i<im.data.length;i+=4){ const v=(r()*255)|0; im.data[i]=v; im.data[i+1]=v; im.data[i+2]=v; im.data[i+3]=255; } ctx.putImageData(im,0,0); return c.toDataURL('image/png'); }
 
       const props = readProps();
       const params = new URLSearchParams(window.location.search);
-      const isLandscape = (
-        props.aspect_ratio === '16:9' ||
-        Number(props.width) > Number(props.height) ||
-        params.get('aspect') === '16:9'
-      );
+      const isLandscape = props.aspect_ratio === '16:9' || Number(props.width) > Number(props.height) || params.get('aspect') === '16:9';
       const dur = Math.max(0.5, Math.min(30.0, Number(props.duration_sec) || 4.0));
-      const langRaw = String(props.language || 'en').toLowerCase().split('-')[0];
-      const langNorm = (langRaw === 'hi' || langRaw === 'mr') ? langRaw : 'en';
+      const langNorm = ['hi','mr'].includes(String(props.language||'en').toLowerCase().split('-')[0]) ? String(props.language||'en').toLowerCase().split('-')[0] : 'en';
       const isDeva = langNorm === 'hi' || langNorm === 'mr';
       const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
+      const sIdx = Math.max(1, Number(props.scene_index) || 1);
+      const sTot = Number(props.scene_total) || 0;
+      const vSeed = Number.isFinite(Number(props.visual_seed)) ? (Math.floor(Number(props.visual_seed)) & 0x7FFFFFFF) : 0;
+      const layoutPerm = vSeed > 0 ? shuffle([1,2,3,4], mulberry32(vSeed ^ 0xA1B2C3)) : [1,2,3,4];
+      const layoutVar = layoutPerm[(sIdx - 1) % 4];
 
-      const classes = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset];
-      if (isLandscape) { classes.push('landscape'); document.documentElement.classList.add('landscape'); }
-      document.body.className = classes.join(' ');
-      document.documentElement.lang = langNorm;
-      document.documentElement.setAttribute('data-lang', langNorm);
-      document.body.setAttribute('data-lang', langNorm);
-
-      if (isHexColor(props.primary_color)) document.documentElement.style.setProperty('--primary', props.primary_color.trim());
-      if (isHexColor(props.accent_color)) document.documentElement.style.setProperty('--accent', props.accent_color.trim());
-
-      const grainEl = document.getElementById('grain-overlay');
-      if (grainEl) {
-        const tileUrl = bakeDeterministicGrainTile(0x5F3759DF);
-        if (tileUrl) grainEl.style.backgroundImage = 'url("' + tileUrl + '")';
+      document.body.className = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset, 'layout-var-' + layoutVar, isLandscape ? 'landscape' : ''].filter(Boolean).join(' ');
+      if (isLandscape) document.documentElement.classList.add('landscape');
+      document.documentElement.lang = langNorm; document.documentElement.setAttribute('data-lang', langNorm); document.body.setAttribute('data-lang', langNorm);
+      if (isHex(props.primary_color)) document.documentElement.style.setProperty('--primary', props.primary_color.trim());
+      if (isHex(props.accent_color)) document.documentElement.style.setProperty('--accent', props.accent_color.trim());
+      if (preset === 'grainy_gradient' || preset === 'retro_analog' || preset === 'paper_print') {
+        const g = document.getElementById('grain-overlay'); const u = bakeGrain(0x5F3759DF); if (g && u) g.style.backgroundImage = 'url("' + u + '")';
       }
 
       const brandName = String(props.brand_name || 'Your Brand').trim().slice(0, 64);
       document.getElementById('brand-name').textContent = brandName;
-
-      const kicker = String(props.kicker || 'EXPLAINER').trim().slice(0, 48);
+      document.getElementById('logo-mono').textContent = (brandName[0] || 'B').toUpperCase();
+      const kicker = String(props.kicker || 'UPDATE').trim().slice(0, 48);
       document.getElementById('kicker-text').textContent = kicker;
+      if (Number(props.scene_index) > 0 && sTot > 0) {
+        const ctr = document.getElementById('scene-counter'); ctr.textContent = String(sIdx).padStart(2,'0') + ' / ' + String(sTot).padStart(2,'0'); ctr.style.display = 'inline-block';
+      }
+      const headlineText = String(props.headline || '').trim().slice(0, 220) || brandName;
+      const hlEl = document.getElementById('headline-text'); hlEl.textContent = headlineText;
+      if (headlineText.length > 105) hlEl.classList.add('is-xlong'); else if (headlineText.length > 64) hlEl.classList.add('is-long');
 
-      const headlineText = String(props.headline || '').trim().slice(0, 180) || brandName;
-      const headlineEl = document.getElementById('headline-text');
-      headlineEl.textContent = headlineText;
-      if (headlineText.length > 68) headlineEl.classList.add('is-long');
+      const tags = Array.isArray(props.tags) ? props.tags.filter((x) => String(x || '').trim()) : [];
+      document.getElementById('lbl-cc-tag').textContent = shortLbl(tags[0] || kicker, 'KEY', isDeva);
+      document.getElementById('lbl-fc-1').textContent = shortLbl(tags[1], 'OLD', isDeva);
+      document.getElementById('lbl-fc-2').textContent = shortLbl(tags[0] || kicker, 'NEW', isDeva);
 
-      const chosenMotif = pickMotif(props.motif_key, kicker + ' ' + headlineText);
-      const motifSvg = document.getElementById('motif-svg');
-      const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      useEl.setAttribute('href', '#motif-' + chosenMotif);
-      motifSvg.appendChild(useEl);
-
-      const logoImg = document.getElementById('logo-img');
-      const logoMono = document.getElementById('logo-mono');
-      logoMono.textContent = (brandName[0] || 'B').toUpperCase();
       let logoPromise = Promise.resolve();
       if (isSafeUrl(props.logo_data_uri)) {
-        logoPromise = new Promise((resolve) => {
-          logoImg.onload = () => { logoImg.style.display = 'block'; logoMono.style.display = 'none'; resolve(); };
-          logoImg.onerror = () => resolve();
-          logoImg.src = props.logo_data_uri.trim();
-        });
+        const li = document.getElementById('logo-img'); const lm = document.getElementById('logo-mono');
+        logoPromise = new Promise((res) => { li.onload = () => { li.style.display = 'block'; lm.style.display = 'none'; res(); }; li.onerror = () => res(); li.src = props.logo_data_uri.trim(); });
       }
 
-      const imgUri = isSafePhotoUrl(props.photo_data_uri)
-        ? props.photo_data_uri.trim()
-        : (isSafePhotoUrl(props.snapshot_data_uri) ? props.snapshot_data_uri.trim() : '');
-      let imgPromise = Promise.resolve();
-      if (imgUri) {
-        const frame = document.getElementById('cutout-frame');
-        const pImg = document.getElementById('photo-img');
-        imgPromise = new Promise((resolve) => {
-          pImg.onload = () => { frame.classList.add('is-active'); resolve(); };
-          pImg.onerror = () => resolve();
-          pImg.src = imgUri;
-        });
-      } else {
-        const quoteTxt = String(props.highlight_quote || '').trim().slice(0, 220);
-        if (quoteTxt) {
-          document.getElementById('highlight-quote').textContent = quoteTxt;
-          document.getElementById('bubble-card').style.display = 'block';
+      const heroStat = String(props.hero_stat || '').trim().slice(0, 48);
+      const pool = shuffle(MOTIFS, mulberry32(vSeed ^ 0x517CC1B7));
+      const explicitMotif = String(props.vector_motif || '').trim();
+      const activeMotif = isNumericStat(heroStat) ? 'radial_gauge' : (MOTIFS.indexOf(explicitMotif) !== -1 ? explicitMotif : pool[(sIdx - 1) % pool.length]);
+      const stageEl = document.getElementById('vector-hero-stage');
+      stageEl.setAttribute('data-motif', activeMotif); stageEl.setAttribute('data-layout', String(layoutVar)); stageEl.setAttribute('data-seed', String(vSeed));
+      const sEl = document.getElementById('scene-' + activeMotif); if (sEl) sEl.classList.add('is-active');
+      if (activeMotif === 'radial_gauge') {
+        document.getElementById('rg-value').textContent = heroStat;
+        document.getElementById('rg-label').textContent = String(props.stat_unit || kicker || 'Key Metric').slice(0, 32);
+        document.getElementById('rg-sub').textContent = String(props.hero_label || headlineText || 'Verified Data').slice(0, 80);
+      }
+
+      const bulletEls = [];
+      const rawBullets = Array.isArray(props.bullets) ? props.bullets.slice(0, 3) : [];
+      const bList = document.getElementById('bullets-list');
+      for (let i = 0; i < rawBullets.length; i += 1) {
+        const bt = String(rawBullets[i] || '').trim().slice(0, 140); if (!bt) continue;
+        const row = document.createElement('div'); row.className = 'bullet-row' + (i === 0 ? ' is-spotlight' : '');
+        const bg = document.createElement('span'); bg.className = 'bullet-badge'; bg.textContent = String(i + 1);
+        const tx = document.createElement('span'); tx.className = 'bullet-txt'; tx.textContent = bt;
+        row.appendChild(bg); row.appendChild(tx); bList.appendChild(row); bulletEls.push(row);
+      }
+
+      // Synced paginated karaoke captions (<= 8 words/page on 9:16)
+      const words = [];
+      const rawP = Array.isArray(props.phrases) ? props.phrases : [];
+      for (let i = 0; i < rawP.length; i += 1) {
+        const p = rawP[i];
+        if (p && Array.isArray(p.words)) { for (const w of p.words) { const t = String(w && (w.text || w.word) || '').trim(); if (t) words.push({ text: t.slice(0,32), start: Math.max(0, Number(w.start)||0), end: Math.max(0, Number(w.end)||0) }); } }
+        else if (p && p.text) words.push({ text: String(p.text).trim().slice(0,48), start: Math.max(0, Number(p.start)||0), end: Math.max(0, Number(p.end)||dur) });
+      }
+      const capW = words.slice(0, 48);
+      if (capW.length > 0 && !capW.some((w) => w.start > 0 || w.end > 0)) { const st = dur / capW.length; capW.forEach((w, idx) => { w.start = idx * st; w.end = (idx + 1) * st; }); }
+      const pageMeta = []; const wordEls = [];
+      if (!isLandscape && capW.length > 0) {
+        document.getElementById('karaoke-zone').style.display = 'flex';
+        const kb = document.getElementById('karaoke-box');
+        const pc = Math.ceil(capW.length / 8); const base = Math.floor(capW.length / pc); const rem = capW.length % pc;
+        let off = 0;
+        for (let pi = 0; pi < pc; pi += 1) {
+          const take = base + (pi < rem ? 1 : 0); const sl = capW.slice(off, off + take); off += take;
+          const pd = document.createElement('div'); pd.className = 'karaoke-page' + (pi === 0 ? ' is-current' : '');
+          for (const w of sl) { const sp = document.createElement('span'); sp.className = 'karaoke-word'; sp.textContent = w.text; pd.appendChild(sp); wordEls.push({ el: sp, start: w.start, end: w.end, pageIdx: pi }); }
+          kb.appendChild(pd); pageMeta.push({ el: pd });
         }
       }
 
-      const calloutTexts = [];
-      if (Array.isArray(props.bullets) && props.bullets.length > 0) {
-        for (let i = 0; i < Math.min(3, props.bullets.length); i += 1) {
-          const t = String(props.bullets[i] || '').trim().slice(0, 140);
-          if (t) calloutTexts.push(t);
-        }
-      } else if (Array.isArray(props.items) && props.items.length > 0) {
-        for (let i = 0; i < Math.min(3, props.items.length); i += 1) {
-          const it = props.items[i] || {};
-          const t = String(it.label || it.detail || '').trim().slice(0, 140);
-          if (t) calloutTexts.push(t);
-        }
-      }
-      const calloutContainer = document.getElementById('callouts');
-      const pillEls = [];
-      for (let i = 0; i < calloutTexts.length; i += 1) {
-        const pill = document.createElement('div');
-        pill.className = 'callout-pill';
-        const num = document.createElement('span');
-        num.className = 'callout-num';
-        num.textContent = String(i + 1);
-        const txt = document.createElement('span');
-        txt.className = 'callout-txt';
-        txt.textContent = calloutTexts[i];
-        pill.appendChild(num);
-        pill.appendChild(txt);
-        calloutContainer.appendChild(pill);
-        pillEls.push(pill);
-      }
+      const citLbl = String(props.citation_label || '').trim().slice(0, 64);
+      const srcT = String(props.source_title || '').trim().slice(0, 180);
+      const pgN = String(props.page_number || '').trim().slice(0, 24);
+      if (citLbl) { const ce = document.getElementById('citation-label'); ce.textContent = citLbl; ce.style.display = 'inline-block'; }
+      document.getElementById('source-title').textContent = srcT;
+      if (pgN) { const pe = document.getElementById('page-number'); pe.textContent = pgN.startsWith('p') ? pgN : 'p. ' + pgN; pe.style.display = 'inline-block'; }
+      if (!citLbl && !srcT && !pgN) document.getElementById('source-strip').style.visibility = 'hidden';
 
-      const citParts = [props.citation_label, props.source_title].map((x) => String(x || '').trim()).filter(Boolean);
-      if (props.page_number) citParts.push('p. ' + String(props.page_number).trim().replace(/^p\.?\s*/i, ''));
-      if (citParts.length > 0) {
-        const stamp = document.getElementById('source-stamp');
-        stamp.textContent = citParts.join(' · ');
-        stamp.style.display = 'inline-flex';
-      }
-
+      const b2 = dur * 0.33; const b3 = dur * 0.66;
+      const pFill = document.getElementById('progress-fill');
       const tl = gsap.timeline({ paused: true });
-      tl.fromTo('#top-row', { opacity: 0.92, y: -12 }, { opacity: 1, y: 0, duration: 0.36, ease: 'back.out(1.4)' }, 0);
-      tl.fromTo('#headline-sticker', { opacity: 0.94, scale: 0.96, rotation: -1.5 }, { opacity: 1, scale: 1, rotation: 0, duration: 0.45, ease: 'back.out(1.4)' }, 0);
-      tl.fromTo('#motif-badge', { rotation: -12, scale: 0.9 }, { rotation: -4, scale: 1, duration: 0.5, ease: 'back.out(1.6)' }, 0.05);
-      tl.fromTo('#bubble-card', { opacity: 0.90, y: 18 }, { opacity: 1, y: 0, duration: 0.42, ease: 'back.out(1.3)' }, 0.08);
-      pillEls.forEach((el, idx) => {
-        tl.fromTo(el, { opacity: 0.90, x: -16 }, { opacity: 1, x: 0, duration: 0.38, ease: 'back.out(1.3)' }, 0.1 + idx * 0.12);
-      });
-      tl.fromTo('#progress-fill', { scaleX: 0.02 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#halftone-bg', { x: 0, y: 0 }, { x: 24, y: -24, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#top-strip', { scaleX: 0.15 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#headline-col', { opacity: 0.94, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'back.out(1.3)' }, 0);
+      tl.fromTo('#evidence-col', { opacity: 0.92, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 0);
+      if (bulletEls[1]) tl.fromTo(bulletEls[1], { y: 16 }, { y: 0, duration: 0.4, ease: 'back.out(1.4)' }, b2 * 0.85);
+      if (bulletEls[2]) tl.fromTo(bulletEls[2], { y: 16 }, { y: 0, duration: 0.4, ease: 'back.out(1.4)' }, b3 * 0.85);
 
-      window.__DURATION_SEC = dur;
-      window.__READY = false;
+      if (activeMotif === 'comic_callout') {
+        tl.fromTo('#cc-bubble', { scale: 0.92, rotation: -2, transformOrigin: '270px 128px' }, { scale: 1.03, rotation: 1.5, duration: dur, ease: 'sine.inOut', lazy: false }, 0);
+        tl.fromTo('#cc-ring', { rotation: 0, transformOrigin: '0px 0px' }, { rotation: 220, duration: dur, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'halftone_radar') {
+        tl.fromTo('#hr-p1', { attr: { r: 54 }, opacity: 0.8 }, { attr: { r: 106 }, opacity: 0.15, duration: dur, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#hr-p2', { attr: { r: 74 }, opacity: 0.6 }, { attr: { r: 126 }, opacity: 0.1, duration: dur, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'chunky_bars') {
+        tl.fromTo('#cb-b1', { scaleY: 0.3, transformOrigin: 'center bottom' }, { scaleY: 1, duration: b2, ease: 'back.out(1.4)' }, 0);
+        tl.fromTo('#cb-b2', { scaleY: 0.25, transformOrigin: 'center bottom' }, { scaleY: 1, duration: b2, ease: 'back.out(1.4)' }, b2 * 0.5);
+        tl.fromTo('#cb-b3', { scaleY: 0.2, transformOrigin: 'center bottom' }, { scaleY: 1, duration: b2, ease: 'back.out(1.4)' }, b2);
+        tl.fromTo('#cb-b4', { scaleY: 0.18, transformOrigin: 'center bottom' }, { scaleY: 1, duration: Math.max(0.3, dur - b3), ease: 'back.out(1.4)' }, b3);
+        tl.fromTo('#cb-trend', { strokeDashoffset: 310 }, { strokeDashoffset: 0, duration: dur * 0.94, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'stamp_board') {
+        tl.fromTo('#sb-c1', { strokeDashoffset: 28 }, { strokeDashoffset: 0, duration: b2, ease: 'power2.out' }, 0);
+        tl.fromTo('#sb-c2', { strokeDashoffset: 28 }, { strokeDashoffset: 0, duration: b2, ease: 'power2.out' }, b2);
+        tl.fromTo('#sb-c3', { strokeDashoffset: 28 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - b3), ease: 'power2.out' }, b3);
+      } else if (activeMotif === 'flip_compare') {
+        tl.fromTo('#fc-left', { opacity: 0.92, scale: 1, transformOrigin: '200px 130px' }, { opacity: 0.58, scale: 0.93, duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#fc-right', { scale: 0.9, transformOrigin: '520px 130px' }, { scale: 1.05, duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'comic_path') {
+        tl.fromTo('#cp-seg1', { strokeDashoffset: 270 }, { strokeDashoffset: 0, duration: b2, ease: 'none', lazy: false }, b2 * 0.5);
+        tl.fromTo('#cp-seg2', { strokeDashoffset: 290 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - b3), ease: 'none', lazy: false }, b3 * 0.8);
+      } else if (activeMotif === 'radial_gauge') {
+        const pm = heroStat.match(/([\d.]+)\s*%/); const pct = pm ? Math.max(5, Math.min(100, parseFloat(pm[1]))) : 82;
+        tl.fromTo('#rg-arc', { strokeDashoffset: 490 }, { strokeDashoffset: 578 * (1 - pct / 100), duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#rg-orbit', { rotation: 0, transformOrigin: '130px 130px' }, { rotation: 200, duration: dur, ease: 'none', lazy: false }, 0);
+      }
+
+      function updateSpotlight(t) {
+        if (!bulletEls.length) return;
+        const idx = Math.min(bulletEls.length - 1, Math.floor((t / Math.max(0.1, dur)) * bulletEls.length));
+        bulletEls.forEach((el, i) => el.classList.toggle('is-spotlight', i === idx));
+      }
+      function updateKaraoke(t) {
+        if (!wordEls.length || !pageMeta.length) return;
+        let ai = 0;
+        for (let i = 0; i < wordEls.length; i += 1) {
+          const it = wordEls[i];
+          if ((t >= it.start && t <= Math.max(it.start + 0.12, it.end)) || (t >= it.start && (i === wordEls.length - 1 || t < wordEls[i + 1].start))) ai = i;
+        }
+        const ap = wordEls[ai].pageIdx;
+        pageMeta.forEach((p, idx) => p.el.classList.toggle('is-current', idx === ap));
+        wordEls.forEach((w, idx) => w.el.classList.toggle('is-active', idx === ai));
+      }
+
+      window.__DURATION_SEC = dur; window.__READY = false;
       window.__setTime = function (t) {
-        const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
-        tl.seek(clamped, false);
-        return clamped;
+        const c = Math.max(0, Math.min(dur, Number(t) || 0));
+        tl.seek(c, false);
+        if (pFill) pFill.style.transform = 'scaleX(' + (dur > 0 ? Math.max(0, Math.min(1, c / dur)) : 1).toFixed(4) + ')';
+        updateSpotlight(c); updateKaraoke(c);
+        return c;
       };
-
-      (async function init() {
-        await Promise.all([document.fonts.ready, logoPromise, imgPromise]);
-        window.__setTime(0);
-        window.__READY = true;
-      })();
+      (async function () { await Promise.all([document.fonts.ready, logoPromise]); window.__setTime(0); window.__READY = true; })();
     })();
   </script>
 </body>

@@ -22,8 +22,28 @@ VISUAL_PRESETS = (
     "spotlight_stage",
     "aurora_glass",
 )
+LIGHT_STYLE_PRESETS = frozenset(
+    {
+        "editorial_light",
+        "paper_print",
+        "pastel_playful",
+        "brutalist_mono",
+        "flat_pop_photos",
+    }
+)
 CHOREOGRAPHY_MODES = ("slide_up", "zoom_pop", "lateral_reveal", "card_tilt_in")
 VALID_PLATFORM_TARGETS = ("universal", "meta", "youtube")
+
+
+def align_snapshot_visual_preset(
+    visual_preset: str,
+    style_preset: str | None = None,
+    has_website_snapshot: bool = False,
+) -> str:
+    """Use editorial_light on website-snapshot Scene 1 when a light style_preset is requested."""
+    if has_website_snapshot and str(style_preset or "").strip().lower() in LIGHT_STYLE_PRESETS:
+        return "editorial_light"
+    return visual_preset
 
 
 def resolve_platform_target(requested: str | None = None) -> str:

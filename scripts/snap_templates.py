@@ -245,7 +245,7 @@ def run_qa(out_dir: str, gallery_dir: Path = _GALLERY_DIR) -> dict[str, Any]:
                 {
                     "id": "white_catalog",
                     "preset": "editorial_light",
-                    "opacity_sel": "#header-block",
+                    "opacity_sel": "#headline-col",
                     "base_props": {
                         "style_preset": "editorial_light",
                         "duration_sec": 3.0,
@@ -266,7 +266,7 @@ def run_qa(out_dir: str, gallery_dir: Path = _GALLERY_DIR) -> dict[str, Any]:
                 {
                     "id": "cartoon_collage",
                     "preset": "editorial_light",
-                    "opacity_sel": "#headline-sticker",
+                    "opacity_sel": "#headline-col",
                     "base_props": {
                         "style_preset": "editorial_light",
                         "motif_key": "spark",
@@ -290,7 +290,7 @@ def run_qa(out_dir: str, gallery_dir: Path = _GALLERY_DIR) -> dict[str, Any]:
                 {
                     "id": "vintage_sketch",
                     "preset": "paper_print",
-                    "opacity_sel": "#title-band",
+                    "opacity_sel": "#headline-col",
                     "base_props": {
                         "style_preset": "paper_print",
                         "motif_key": "chart",

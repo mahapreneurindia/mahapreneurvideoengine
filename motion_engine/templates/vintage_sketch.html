@@ -5,510 +5,405 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Vintage Sketch Explainer</title>
 <style>
-  @font-face {
-    font-family: 'Inter';
-    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
-    font-weight: 400;
-    font-style: normal;
-    font-display: block;
-  }
-  @font-face {
-    font-family: 'Inter';
-    src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype');
-    font-weight: 700;
-    font-style: normal;
-    font-display: block;
-  }
-  @font-face {
-    font-family: 'Noto Sans Devanagari';
-    src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype');
-    font-weight: 400;
-    font-style: normal;
-    font-display: block;
-  }
-  @font-face {
-    font-family: 'Noto Sans Devanagari';
-    src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype');
-    font-weight: 700;
-    font-style: normal;
-    font-display: block;
-  }
+  @font-face { font-family: 'Inter'; src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+  @font-face { font-family: 'Inter'; src: url('../../assets/fonts/Inter-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+  @font-face { font-family: 'Noto Sans Devanagari'; src: url('../../assets/fonts/NotoSansDevanagari-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+  @font-face { font-family: 'Noto Sans Devanagari'; src: url('../../assets/fonts/NotoSansDevanagari-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
 
   :root {
     --primary: #7C2D12;
     --accent: #B45309;
-    --bg: #F2E7D3;
-    --surface: #FBF6EC;
-    --ink: #2C2117;
-    --muted: #6B5744;
-    --rule: #4A3728;
+    --bg: #F4EDE0;
+    --surface: #FFFBF2;
+    --ink: #271E17;
+    --muted: #6B5B4E;
+    --border: rgba(39, 30, 23, 0.34);
+    --cue-bg: rgba(39, 30, 23, 0.06);
+    --cue-active-bg: var(--primary);
+    --cue-active-ink: #FFFBF2;
     --font-stack: Georgia, 'Times New Roman', 'Inter', 'Noto Sans Devanagari', serif;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  html, body {
-    width: 1080px; height: 1920px; overflow: hidden;
-    background: var(--bg); color: var(--ink);
-    font-family: var(--font-stack); -webkit-font-smoothing: antialiased;
-  }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--font-stack); -webkit-font-smoothing: antialiased; }
   html.landscape, body.landscape { width: 1920px; height: 1080px; }
-
   body.lang-en { --font-stack: Georgia, 'Times New Roman', 'Inter', 'Noto Sans Devanagari', serif; }
   body.lang-deva { --font-stack: 'Noto Sans Devanagari', 'Inter', sans-serif; }
+  [data-lang="hi"], [data-lang="hi"] *, [data-lang="mr"], [data-lang="mr"] * { letter-spacing: 0 !important; }
 
-  [data-lang="hi"], [data-lang="hi"] *,
-  [data-lang="mr"], [data-lang="mr"] * {
-    letter-spacing: 0 !important;
-  }
-
-  /* All 10 style_presets.json skins */
-  body.preset-editorial_light { --bg: #F2E7D3; --surface: #FBF6EC; --ink: #2C2117; --muted: #6B5744; --rule: #4A3728; }
-  body.preset-poster_color_block { --bg: var(--primary); --surface: #FBF6EC; --ink: #2C2117; --muted: #5C4938; --rule: #2C2117; }
-  body.preset-cinematic_dark { --bg: #12100E; --surface: #1C1814; --ink: #F2E7D3; --muted: #C2B097; --rule: #C2B097; }
-  body.preset-paper_print { --bg: #F4EFE6; --surface: #FFFDF8; --ink: #1C1917; --muted: #57534E; --rule: #292524; }
-  body.preset-retro_analog { --bg: #1A1816; --surface: #26221D; --ink: #F3EAD8; --muted: #C8BFA9; --rule: #C8BFA9; }
-  body.preset-brutalist_mono { --bg: #F5F5F4; --surface: #FFFFFF; --ink: #0A0A0A; --muted: #3F3F46; --rule: #0A0A0A; }
-  body.preset-pastel_playful { --bg: #F4EEE6; --surface: #FFFFFF; --ink: #2C2117; --muted: #5C4B3B; --rule: var(--primary); }
-  body.preset-luxury_dark { --bg: #0B0B0D; --surface: #151411; --ink: #F8F4EC; --muted: #C9B99B; --rule: #D8B978; }
-  body.preset-flat_pop_photos { --bg: #EFE9DF; --surface: #FFFFFF; --ink: #1E1B18; --muted: #57534E; --rule: #1E1B18; }
-  body.preset-grainy_gradient { --bg: #131118; --surface: #1E1B24; --ink: #F3EAD8; --muted: #C8BFA9; --rule: #C8BFA9; }
+  body.preset-editorial_light { --bg: #F4EDE0; --surface: #FFFBF2; --ink: #271E17; --muted: #6B5B4E; --border: rgba(39,30,23,0.32); --cue-bg: rgba(39,30,23,0.06); --cue-active-bg: var(--primary); --cue-active-ink: #FFFBF2; }
+  body.preset-poster_color_block { --bg: var(--primary); --surface: rgba(255,251,242,0.14); --ink: #FFFBF2; --muted: rgba(255,251,242,0.85); --border: rgba(255,251,242,0.40); --cue-bg: rgba(0,0,0,0.22); --cue-active-bg: var(--accent); --cue-active-ink: #1C1917; }
+  body.preset-cinematic_dark { --bg: #12100E; --surface: #1C1916; --ink: #F5ECD9; --muted: #C2B59B; --border: rgba(245,236,217,0.26); --cue-bg: rgba(255,255,255,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #12100E; }
+  body.preset-paper_print { --bg: #F1E8D8; --surface: #FCF8EE; --ink: #1C1917; --muted: #57534E; --border: #271E17; --cue-bg: rgba(28,25,23,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #1C1917; }
+  body.preset-retro_analog { --bg: #1B1815; --surface: #27221C; --ink: #F3E9D2; --muted: #C8BCA2; --border: rgba(243,233,210,0.30); --cue-bg: rgba(243,233,210,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #1B1815; }
+  body.preset-brutalist_mono { --bg: #FFFFFF; --surface: #FFFFFF; --ink: #0A0A0A; --muted: #3F3F46; --border: #0A0A0A; --cue-bg: #F4F4F5; --cue-active-bg: var(--accent); --cue-active-ink: #0A0A0A; }
+  body.preset-pastel_playful { --bg: #F3EFE6; --bg: color-mix(in srgb, var(--primary) 10%, #FFFBF2); --surface: #FFFFFF; --ink: #271E17; --muted: #5C5248; --border: rgba(39,30,23,0.24); --cue-bg: #FFFFFF; --cue-active-bg: var(--primary); --cue-active-ink: #FFFFFF; }
+  body.preset-luxury_dark { --bg: #0C0B0A; --surface: #151311; --ink: #F8F1E1; --muted: #C9B58C; --border: rgba(216,185,120,0.44); --cue-bg: #151311; --cue-active-bg: #D8B978; --cue-active-ink: #0C0B0A; }
+  body.preset-flat_pop_photos { --bg: #F4EFE6; --surface: #FFFFFF; --ink: #1C1917; --muted: #57534E; --border: #1C1917; --cue-bg: #FFFFFF; --cue-active-bg: var(--accent); --cue-active-ink: #1C1917; }
+  body.preset-grainy_gradient { --bg: #14100C; --surface: rgba(30,24,18,0.68); --ink: #F5ECD9; --muted: #C9BFA9; --border: rgba(245,236,217,0.24); --cue-bg: rgba(255,255,255,0.08); --cue-active-bg: var(--accent); --cue-active-ink: #14100C; }
 
   #stage {
-    position: relative; width: 100%; height: 100%;
-    background: var(--bg); overflow: hidden;
+    position: relative; width: 100%; height: 100%; background: var(--bg); overflow: hidden;
     display: flex; flex-direction: column; justify-content: space-between;
-    padding: 156px 124px 326px 84px; gap: 24px;
+    padding: 132px 104px 236px 64px; gap: 20px;
   }
-  body.landscape #stage { padding: 68px 104px 68px 104px; gap: 20px; }
+  body.landscape #stage { padding: 54px 92px 60px 92px; gap: 18px; }
+  .grain-overlay { position: absolute; inset: 0; pointer-events: none; opacity: 0.16; z-index: 0; background-repeat: repeat; background-size: 128px 128px; }
+  .double-frame { position: absolute; inset: 22px; border: 2.5px solid var(--border); pointer-events: none; z-index: 1; }
+  .double-frame::after { content: ''; position: absolute; inset: 8px; border: 1.5px solid var(--border); }
+  .ink-rule-top { position: absolute; top: 0; left: 0; right: 0; height: 10px; background: var(--accent); transform-origin: left center; z-index: 3; }
 
-  .grain-overlay {
-    position: absolute; inset: 0; pointer-events: none;
-    opacity: 0.16; z-index: 1; background-repeat: repeat; background-size: 128px 128px;
-    transform: translateZ(0);
-  }
-  .scanlines {
-    position: absolute; inset: 0; pointer-events: none; display: none; z-index: 1;
-    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0px, rgba(0, 0, 0, 0.16) 2px, transparent 2px, transparent 6px);
-  }
-  body.preset-retro_analog .scanlines { display: block; }
+  body.layout-var-2 .sketch-stage { background: var(--primary); border-color: var(--accent); }
+  body.layout-var-2 .sketch-stage .sk-txt { fill: #FFFBF2; }
+  body.layout-var-2 .sketch-stage .rg-info { background: #FFFBF2; }
 
-  /* Ornamental double-rule frame */
-  .frame-outer {
-    position: absolute; inset: 34px; border: 3px solid var(--rule);
-    pointer-events: none; z-index: 2; opacity: 0.65;
-  }
-  .frame-inner {
-    position: absolute; inset: 46px; border: 1.5px solid var(--rule);
-    pointer-events: none; z-index: 2; opacity: 0.45;
-  }
-  body.portrait .frame-outer { inset: 112px 92px 286px 46px; }
-  body.portrait .frame-inner { inset: 124px 104px 298px 58px; }
+  .header-bar { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; border-bottom: 2px solid var(--border); padding-bottom: 12px; }
+  .hdr-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .kicker-seal { padding: 7px 18px; border: 2px solid var(--accent); border-radius: 6px; font-size: 22px; font-weight: 700; color: var(--primary); letter-spacing: 0.06em; text-transform: uppercase; background: var(--surface); }
+  body.lang-deva .kicker-seal { text-transform: none; }
+  .scene-counter { padding: 6px 14px; border: 2px solid var(--border); border-radius: 999px; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .brand-mark { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .logo-box { height: 42px; min-width: 42px; max-width: 76px; padding: 3px 6px; border-radius: 8px; background: #FFFFFF; border: 2px solid var(--border); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .logo-box img { max-height: 32px; max-width: 64px; object-fit: contain; display: none; }
+  .logo-mono { font-size: 20px; font-weight: 700; color: var(--primary); }
+  .brand-name { font-size: 22px; font-weight: 700; color: var(--ink); max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* Archival header */
-  .archival-header {
-    position: relative; z-index: 3;
-    display: flex; align-items: center; justify-content: space-between; gap: 20px;
-    border-bottom: 2px solid var(--rule); padding-bottom: 16px;
-  }
-  .header-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-width: 0; }
-  .stamp-seal {
-    width: 82px; height: 82px; border-radius: 999px; flex-shrink: 0;
-    border: 3px double var(--accent); background: var(--surface);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 16px; font-weight: 700; text-align: center; color: var(--accent);
-    padding: 6px; transform: rotate(-6deg); font-variant-numeric: tabular-nums;
-  }
-  .kicker-txt {
-    font-size: 24px; font-weight: 700; color: var(--accent);
-    text-transform: uppercase; letter-spacing: 0.12em;
-  }
-  body.lang-deva .kicker-txt { text-transform: none; }
-  .brand-row { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-  .logo-box {
-    width: 48px; height: 48px; border-radius: 8px; background: #FFFFFF;
-    border: 2px solid var(--rule); display: flex; align-items: center; justify-content: center; overflow: hidden;
-  }
-  .logo-box img { width: 38px; height: 38px; object-fit: contain; display: none; }
-  .logo-mono { font-size: 24px; font-weight: 700; color: var(--primary); }
-  .brand-name { font-size: 24px; font-weight: 700; color: var(--ink); max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .main-stage { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 20px; min-height: 0; }
+  body.landscape .main-stage { flex-direction: row; align-items: center; gap: 40px; }
+  .hero-col { display: flex; flex-direction: column; gap: 16px; }
+  body.landscape .hero-col { flex: 1.05; min-width: 0; }
 
-  /* Headline + engraving motif */
-  .title-band {
-    position: relative; z-index: 3;
-    display: flex; align-items: center; gap: 24px; opacity: 1;
+  .sketch-stage {
+    position: relative; width: 100%; height: 288px; background: var(--surface);
+    border: 2.5px solid var(--border); border-radius: 16px;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
   }
-  .engraving-medallion {
-    width: 100px; height: 100px; border-radius: 999px; flex-shrink: 0;
-    border: 2.5px solid var(--rule); background: var(--surface);
-    display: flex; align-items: center; justify-content: center;
-  }
-  .engraving-medallion svg { width: 58px; height: 58px; color: var(--accent); }
-  #headline-text {
-    font-size: 56px; font-weight: 700; line-height: 1.18; color: var(--ink);
-    white-space: normal; word-break: normal; overflow-wrap: break-word; opacity: 1;
-  }
-  body.lang-deva #headline-text { line-height: 1.38; }
-  body.landscape #headline-text { font-size: 46px; }
-  #headline-text.is-long { font-size: 44px; }
-  body.landscape #headline-text.is-long { font-size: 38px; }
+  body.landscape .sketch-stage { height: 330px; }
+  .sketch-stage svg { width: 100%; height: 100%; display: block; }
+  .hero-scene { display: none; width: 100%; height: 100%; align-items: center; justify-content: center; padding: 14px 24px; }
+  .hero-scene.is-active { display: flex; }
 
-  .rule-svg { position: relative; z-index: 3; width: 100%; height: 18px; }
-  .rule-line { stroke: var(--accent); stroke-width: 3; fill: none; }
+  #scene-radial_gauge { gap: 24px; padding: 16px 32px; }
+  #scene-radial_gauge svg { width: 226px; height: 226px; flex-shrink: 0; }
+  .rg-info { flex: 1; min-width: 0; max-width: 460px; background: var(--bg); border: 2px solid var(--border); border-radius: 12px; padding: 18px 22px; display: flex; flex-direction: column; gap: 6px; }
+  .rg-label { font-size: 28px; font-weight: 700; line-height: 1.18; color: var(--ink); overflow-wrap: break-word; }
+  .rg-sub { font-size: 21px; font-weight: 400; line-height: 1.28; color: var(--muted); overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-  /* Main archival stage */
-  .archival-body {
-    position: relative; z-index: 3; flex: 1;
-    display: flex; flex-direction: column; justify-content: center; gap: 22px;
-  }
-  body.landscape .archival-body { flex-direction: row; align-items: center; gap: 36px; }
+  .hl-wrap { position: relative; }
+  .marker-swipe { position: absolute; left: -6px; right: -6px; bottom: 4px; height: 18px; background: color-mix(in srgb, var(--accent) 28%, transparent); transform-origin: left center; z-index: 0; border-radius: 4px; }
+  #headline-text { position: relative; z-index: 1; font-size: 62px; font-weight: 700; line-height: 1.15; color: var(--ink); white-space: normal; word-break: normal; overflow-wrap: break-word; }
+  body.lang-deva #headline-text { font-size: 56px; line-height: 1.32; }
+  body.landscape #headline-text { font-size: 48px; }
+  #headline-text.is-long { font-size: 50px; }
+  #headline-text.is-xlong { font-size: 42px; }
 
-  .plate-frame {
-    display: none; width: 100%; padding: 12px;
-    background: var(--surface); border: 2px solid var(--rule);
+  .evidence-col { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+  body.landscape .evidence-col { flex: 0.95; min-width: 0; }
+  .bullets-list { display: flex; flex-direction: column; gap: 14px; }
+  .sk-row {
+    display: flex; align-items: center; gap: 18px;
+    background: var(--surface); border: 2px solid var(--border); border-radius: 12px;
+    padding: 20px 26px; opacity: 0.70;
   }
-  .plate-frame.is-active { display: block; }
-  body.landscape .plate-frame { flex: 0.95; }
-  .plate-inner { width: 100%; height: 420px; overflow: hidden; border: 1.5px solid var(--rule); }
-  body.landscape .plate-inner { height: 370px; }
-  #photo-img { width: 100%; height: 100%; object-fit: cover; filter: sepia(0.55) contrast(1.12); display: block; }
+  .sk-row.is-spotlight {
+    border-color: var(--primary); border-left: 7px solid var(--accent);
+    box-shadow: 0 12px 26px rgba(39,30,23,0.12);
+    opacity: 1; transform: translateX(6px) scale(1.018);
+  }
+  .sk-num { font-size: 26px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .sk-txt { font-size: 31px; font-weight: 700; line-height: 1.30; color: var(--ink); white-space: normal; word-break: normal; overflow-wrap: break-word; }
+  body.lang-deva .sk-txt { font-size: 29px; line-height: 1.38; }
+  body.landscape .sk-txt { font-size: 23px; }
 
-  .quote-plate {
-    background: var(--surface); border-top: 2px solid var(--rule); border-bottom: 2px solid var(--rule);
-    padding: 24px 28px;
-  }
-  body.landscape .quote-plate { flex: 0.9; }
-  #highlight-quote {
-    font-size: 30px; font-style: italic; line-height: 1.4; color: var(--ink);
-    white-space: normal; word-break: normal; overflow-wrap: break-word;
-  }
-  body.lang-deva #highlight-quote { font-style: normal; line-height: 1.48; }
+  .karaoke-zone { position: relative; z-index: 2; display: none; flex-direction: column; }
+  body.landscape .karaoke-zone { display: none !important; }
+  .karaoke-box { background: var(--cue-bg); border: 2px solid var(--border); border-radius: 14px; padding: 18px 24px; }
+  .karaoke-page { display: none; flex-wrap: wrap; justify-content: center; gap: 10px 14px; align-items: center; text-align: center; }
+  .karaoke-page.is-current { display: flex; }
+  .karaoke-word { display: inline-block; font-size: 38px; font-weight: 700; line-height: 1.26; color: var(--ink); padding: 4px 12px; border-radius: 8px; }
+  body.lang-deva .karaoke-word { font-size: 35px; line-height: 1.38; }
+  .karaoke-word.is-active { background: var(--cue-active-bg); color: var(--cue-active-ink); }
 
-  .ledger-list { display: flex; flex-direction: column; gap: 16px; width: 100%; }
-  body.landscape .ledger-list { flex: 1.1; }
-  .ledger-row {
-    display: flex; align-items: flex-start; gap: 16px;
-    border-bottom: 1.5px dashed var(--rule); padding-bottom: 14px;
-    opacity: 1;
-  }
-  .ledger-num {
-    font-size: 26px; font-weight: 700; color: var(--accent);
-    font-variant-numeric: tabular-nums; flex-shrink: 0;
-  }
-  .ledger-txt {
-    font-size: 26px; font-weight: 400; line-height: 1.36; color: var(--ink);
-    white-space: normal; word-break: normal; overflow-wrap: break-word;
-  }
-  body.landscape .ledger-txt { font-size: 23px; }
+  .source-strip { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; border-top: 2px solid var(--border); padding-top: 10px; }
+  .citation-pill { padding: 5px 14px; border: 2px solid var(--primary); border-radius: 4px; color: var(--primary); background: var(--surface); font-size: 19px; font-weight: 700; }
+  #source-title { font-size: 20px; color: var(--muted); }
+  .page-pill { padding: 5px 14px; border: 2px solid var(--border); border-radius: 4px; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-  /* Archival footer plate */
-  .footer-plate {
-    position: relative; z-index: 3;
-    border-top: 2px solid var(--rule); padding-top: 14px;
-    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-    font-size: 20px; color: var(--muted);
-  }
-  .progress-track {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(74, 55, 40, 0.22); z-index: 4;
-  }
-  .progress-fill { width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0.02); }
+  .progress-track { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: var(--border); z-index: 3; }
+  .progress-fill { width: 100%; height: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); }
 </style>
 </head>
 <body class="lang-en preset-editorial_light" data-lang="en">
-  <!-- Self-contained offline SVG engraving motif pack -->
-  <svg width="0" height="0" style="position:absolute;overflow:hidden;" aria-hidden="true">
-    <defs>
-      <symbol id="motif-spark" viewBox="0 0 64 64">
-        <path d="M32 8 L36 26 L56 32 L36 38 L32 56 L28 38 L8 32 L28 26 Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
-      </symbol>
-      <symbol id="motif-chart" viewBox="0 0 64 64">
-        <path d="M10 52 H54 M16 52 V34 M28 52 V24 M40 52 V14 M16 30 L28 22 L40 12 L50 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      </symbol>
-      <symbol id="motif-alert" viewBox="0 0 64 64">
-        <path d="M32 10 L54 50 H10 Z M32 24 V38 M32 44 V46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      </symbol>
-      <symbol id="motif-guide" viewBox="0 0 64 64">
-        <path d="M14 10 H50 V54 H14 Z M22 22 H42 M22 32 H42 M22 42 H34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-      </symbol>
-      <symbol id="motif-money" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="3"/>
-        <path d="M22 22 H42 M22 29 H42 M26 22 C35 22 36 35 24 36 L39 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      </symbol>
-      <symbol id="motif-globe" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="3"/>
-        <ellipse cx="32" cy="32" rx="9" ry="22" fill="none" stroke="currentColor" stroke-width="2.5"/>
-        <line x1="10" y1="32" x2="54" y2="32" stroke="currentColor" stroke-width="2.5"/>
-      </symbol>
-    </defs>
-  </svg>
-
   <div id="stage">
     <div class="grain-overlay" id="grain-overlay" aria-hidden="true"></div>
-    <div class="scanlines" aria-hidden="true"></div>
-    <div class="frame-outer" aria-hidden="true"></div>
-    <div class="frame-inner" aria-hidden="true"></div>
+    <div class="double-frame" aria-hidden="true"></div>
+    <div class="ink-rule-top" id="ink-rule-top"></div>
 
-    <div class="archival-header" id="archival-header">
-      <div class="header-left">
-        <div class="stamp-seal" id="stamp-seal">ARCH</div>
-        <span class="kicker-txt" id="kicker-text">ARCHIVE</span>
+    <div class="header-bar">
+      <div class="hdr-left">
+        <span class="kicker-seal" id="kicker-text">ARCHIVE</span>
+        <span class="scene-counter" id="scene-counter" style="display:none;"></span>
       </div>
-      <div class="brand-row">
-        <div class="logo-box">
-          <img id="logo-img" alt="Logo" />
-          <span class="logo-mono" id="logo-mono">B</span>
-        </div>
+      <div class="brand-mark">
+        <div class="logo-box"><img id="logo-img" alt="Logo" /><span class="logo-mono" id="logo-mono">B</span></div>
         <span class="brand-name" id="brand-name">Your Brand</span>
       </div>
     </div>
 
-    <div class="title-band" id="title-band">
-      <div class="engraving-medallion">
-        <svg viewBox="0 0 64 64" id="motif-svg" aria-hidden="true"></svg>
-      </div>
-      <h1 id="headline-text">Archival Briefing</h1>
-    </div>
+    <div class="main-stage" id="main-stage">
+      <div class="hero-col" id="headline-col">
+        <div class="sketch-stage" id="vector-hero-stage" data-motif="none" data-layout="1" data-seed="0">
+          <!-- 1. ink_arrow_flow -->
+          <div class="hero-scene" id="scene-ink_arrow_flow">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <path id="ia-line" d="M 100 182 Q 250 70 400 144 T 610 86" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="580" stroke-dashoffset="520"/>
+              <circle id="ia-c1" cx="100" cy="182" r="24" fill="var(--surface)" stroke="var(--primary)" stroke-width="4"/><text x="100" y="189" text-anchor="middle" fill="var(--primary)" font-size="20" font-weight="700">I</text>
+              <circle id="ia-c2" cx="350" cy="126" r="24" fill="var(--surface)" stroke="var(--primary)" stroke-width="4"/><text x="350" y="133" text-anchor="middle" fill="var(--primary)" font-size="20" font-weight="700">II</text>
+              <circle id="ia-c3" cx="610" cy="86" r="28" fill="var(--accent)" stroke="var(--ink)" stroke-width="4"/><path id="ia-chk" d="M599 87 L607 95 L622 77" fill="none" stroke="#FFFBF2" stroke-width="5" stroke-linecap="round" stroke-dasharray="40" stroke-dashoffset="35"/>
+            </svg>
+          </div>
 
-    <svg class="rule-svg" viewBox="0 0 1000 18" preserveAspectRatio="none" aria-hidden="true">
-      <path class="rule-line" id="rule-line" d="M 0 9 L 1000 9"></path>
-    </svg>
+          <!-- 2. ink_balance -->
+          <div class="hero-scene" id="scene-ink_balance">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <rect x="270" y="204" width="180" height="12" rx="6" fill="var(--primary)"/>
+              <line x1="360" y1="84" x2="360" y2="204" stroke="var(--primary)" stroke-width="8" stroke-linecap="round"/>
+              <g id="ib-beam" transform="translate(360, 92)">
+                <line x1="-170" y1="0" x2="170" y2="0" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"/>
+                <circle cx="-146" cy="46" r="28" fill="var(--surface)" stroke="var(--primary)" stroke-width="4"/>
+                <circle cx="146" cy="46" r="28" fill="var(--accent)" stroke="var(--ink)" stroke-width="4"/>
+              </g>
+              <circle cx="360" cy="92" r="14" fill="var(--primary)"/>
+            </svg>
+          </div>
 
-    <div class="archival-body">
-      <div class="plate-frame" id="plate-frame">
-        <div class="plate-inner">
-          <img id="photo-img" alt="Engraved plate" />
+          <!-- 3. ink_compass -->
+          <div class="hero-scene" id="scene-ink_compass">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <circle cx="360" cy="130" r="92" fill="none" stroke="var(--primary)" stroke-width="4" stroke-dasharray="10 8"/>
+              <circle id="ic-ring" cx="360" cy="130" r="72" fill="none" stroke="var(--accent)" stroke-width="5"/>
+              <line id="ic-needle" x1="360" y1="130" x2="360" y2="66" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" transform-origin="360px 130px"/>
+              <circle cx="360" cy="130" r="10" fill="var(--primary)"/>
+              <text id="lbl-ic-1" class="sk-txt" x="150" y="136" text-anchor="middle" fill="var(--muted)" font-size="18" font-weight="700">NOTE</text>
+              <text id="lbl-ic-2" class="sk-txt" x="570" y="136" text-anchor="middle" fill="var(--primary)" font-size="18" font-weight="700">KEY</text>
+            </svg>
+          </div>
+
+          <!-- 4. ink_checklist -->
+          <div class="hero-scene" id="scene-ink_checklist">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <rect x="170" y="34" width="380" height="192" rx="14" fill="var(--surface)" stroke="var(--primary)" stroke-width="4"/>
+              <path id="il-c1" d="M210 84 L219 93 L236 74" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="40" stroke-dashoffset="35"/>
+              <line x1="258" y1="84" x2="500" y2="84" stroke="var(--primary)" stroke-width="7" stroke-linecap="round"/>
+              <path id="il-c2" d="M210 132 L219 141 L236 122" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="40" stroke-dashoffset="35"/>
+              <line x1="258" y1="132" x2="464" y2="132" stroke="var(--muted)" stroke-width="7" stroke-linecap="round"/>
+              <path id="il-c3" d="M210 180 L219 189 L236 170" fill="none" stroke="var(--accent)" stroke-width="6" stroke-linecap="round" stroke-dasharray="40" stroke-dashoffset="35"/>
+              <line x1="258" y1="180" x2="424" y2="180" stroke="var(--accent)" stroke-width="7" stroke-linecap="round"/>
+            </svg>
+          </div>
+
+          <!-- 5. ink_funnel -->
+          <div class="hero-scene" id="scene-ink_funnel">
+            <svg viewBox="0 0 720 260" aria-hidden="true">
+              <polygon id="if-1" points="160,38 560,38 510,96 210,96" fill="none" stroke="var(--primary)" stroke-width="5"/>
+              <polygon id="if-2" points="218,108 502,108 446,166 274,166" fill="none" stroke="var(--accent)" stroke-width="5"/>
+              <polygon id="if-3" points="282,178 438,178 404,224 316,224" fill="var(--accent)"/>
+              <circle id="if-dot" cx="360" cy="48" r="11" fill="var(--primary)"/>
+            </svg>
+          </div>
+
+          <!-- 6. radial_gauge (numeric hero_stat ONLY) -->
+          <div class="hero-scene" id="scene-radial_gauge">
+            <svg viewBox="0 0 260 260" aria-hidden="true">
+              <circle id="rg-orbit" cx="130" cy="130" r="114" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="14 10"/>
+              <circle cx="130" cy="130" r="92" fill="none" stroke="var(--border)" stroke-width="18"/>
+              <circle id="rg-arc" cx="130" cy="130" r="92" fill="none" stroke="var(--primary)" stroke-width="18" stroke-linecap="round" stroke-dasharray="578" stroke-dashoffset="490" transform="rotate(-90 130 130)"/>
+              <text id="rg-value" class="sk-txt" x="130" y="146" text-anchor="middle" fill="var(--ink)" font-size="44" font-weight="700">95%</text>
+            </svg>
+            <div class="rg-info"><div class="rg-label" id="rg-label">Metric</div><div class="rg-sub" id="rg-sub">Archival Record</div></div>
+          </div>
+        </div>
+
+        <div class="hl-wrap">
+          <div class="marker-swipe" id="marker-swipe"></div>
+          <h1 id="headline-text">Headline</h1>
         </div>
       </div>
 
-      <div class="quote-plate" id="quote-plate" style="display:none;">
-        <p id="highlight-quote"></p>
+      <div class="evidence-col" id="evidence-col">
+        <div class="bullets-list" id="bullets-list"></div>
       </div>
-
-      <div class="ledger-list" id="ledger-list"></div>
     </div>
 
-    <div class="footer-plate" id="footer-plate" style="visibility:hidden;">
-      <span id="source-left"></span>
-      <span id="page-right"></span>
+    <div class="karaoke-zone" id="karaoke-zone"><div class="karaoke-box" id="karaoke-box"></div></div>
+
+    <div class="source-strip" id="source-strip">
+      <span class="citation-pill" id="citation-label" style="display:none;"></span>
+      <span id="source-title"></span>
+      <span class="page-pill" id="page-number" style="display:none;"></span>
     </div>
 
-    <div class="progress-track">
-      <div class="progress-fill" id="progress-fill"></div>
-    </div>
+    <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
   </div>
 
   <script id="template-props" type="application/json">{}</script>
   <script src="../lib/gsap.min.js"></script>
   <script>
     (function () {
-      const PRESETS = new Set([
-        'editorial_light', 'poster_color_block', 'cinematic_dark', 'paper_print',
-        'retro_analog', 'brutalist_mono', 'pastel_playful', 'luxury_dark',
-        'flat_pop_photos', 'grainy_gradient',
-      ]);
-      const MOTIFS = ['spark', 'chart', 'alert', 'guide', 'money', 'globe'];
-
-      function isSafeUrl(val) {
-        if (typeof val !== 'string') return false;
-        const s = val.trim();
-        return s.startsWith('data:image/') || s.startsWith('https://');
-      }
-
-      function isSafePhotoUrl(val) {
-        if (typeof val !== 'string') return false;
-        const s = val.trim();
-        return (
-          s.startsWith('data:image/png;base64,') ||
-          s.startsWith('data:image/jpeg;base64,') ||
-          s.startsWith('data:image/webp;base64,') ||
-          s.startsWith('https://')
-        );
-      }
-
-      function isHexColor(val) {
-        return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
-      }
-
-      function readProps() {
-        try {
-          const el = document.getElementById('template-props');
-          const parsed = JSON.parse(el ? el.textContent : '{}');
-          return parsed && typeof parsed === 'object' ? parsed : {};
-        } catch (_err) {
-          return {};
-        }
-      }
-
-      function pickMotif(requested, seedText) {
-        const key = String(requested || 'auto').trim().toLowerCase();
-        if (MOTIFS.indexOf(key) !== -1) return key;
-        let h = 0;
-        const s = String(seedText || '');
-        for (let i = 0; i < s.length; i += 1) {
-          h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-        }
-        return MOTIFS[Math.abs(h) % MOTIFS.length];
-      }
-
-      function bakeDeterministicGrainTile(seed) {
-        const size = 128;
-        const canvas = document.createElement('canvas');
-        canvas.width = size; canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return '';
-        const img = ctx.createImageData(size, size);
-        const data = img.data;
-        let s = seed >>> 0;
-        function nextRand() {
-          s = (s + 0x6D2B79F5) >>> 0;
-          let t = Math.imul(s ^ (s >>> 15), 1 | s);
-          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        }
-        for (let i = 0; i < data.length; i += 4) {
-          const v = (nextRand() * 255) | 0;
-          data[i] = v; data[i + 1] = Math.round(v * 0.92); data[i + 2] = Math.round(v * 0.78); data[i + 3] = 255;
-        }
-        ctx.putImageData(img, 0, 0);
-        return canvas.toDataURL('image/png');
-      }
+      const PRESETS = new Set(['editorial_light','poster_color_block','cinematic_dark','paper_print','retro_analog','brutalist_mono','pastel_playful','luxury_dark','flat_pop_photos','grainy_gradient']);
+      const MOTIFS = ['ink_arrow_flow','ink_balance','ink_compass','ink_checklist','ink_funnel'];
+      function mulberry32(seed) { let s = (seed >>> 0) || 1; return function () { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+      function shuffle(arr, rng) { const c = arr.slice(); for (let i = c.length - 1; i > 0; i -= 1) { const j = Math.floor(rng() * (i + 1)); const tmp = c[i]; c[i] = c[j]; c[j] = tmp; } return c; }
+      function isHex(v) { return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()); }
+      function isSafeUrl(v) { return typeof v === 'string' && (v.trim().startsWith('data:image/') || v.trim().startsWith('https://')); }
+      function isNumericStat(v) { return /\d/.test(String(v || '')); }
+      function readProps() { try { return JSON.parse(document.getElementById('template-props').textContent || '{}') || {}; } catch (_e) { return {}; } }
+      function shortLbl(raw, fb, isDeva) { const s = String(raw || '').trim().slice(0, 14) || fb; return isDeva ? s : s.toUpperCase(); }
+      function bakeGrain(seed) { const c = document.createElement('canvas'); c.width = 128; c.height = 128; const ctx = c.getContext('2d'); if (!ctx) return ''; const im = ctx.createImageData(128,128); const r = mulberry32(seed); for (let i=0;i<im.data.length;i+=4){ const v=(r()*255)|0; im.data[i]=v; im.data[i+1]=v; im.data[i+2]=v; im.data[i+3]=255; } ctx.putImageData(im,0,0); return c.toDataURL('image/png'); }
 
       const props = readProps();
       const params = new URLSearchParams(window.location.search);
-      const isLandscape = (
-        props.aspect_ratio === '16:9' ||
-        Number(props.width) > Number(props.height) ||
-        params.get('aspect') === '16:9'
-      );
+      const isLandscape = props.aspect_ratio === '16:9' || Number(props.width) > Number(props.height) || params.get('aspect') === '16:9';
       const dur = Math.max(0.5, Math.min(30.0, Number(props.duration_sec) || 4.0));
-      const langRaw = String(props.language || 'en').toLowerCase().split('-')[0];
-      const langNorm = (langRaw === 'hi' || langRaw === 'mr') ? langRaw : 'en';
+      const langNorm = ['hi','mr'].includes(String(props.language||'en').toLowerCase().split('-')[0]) ? String(props.language||'en').toLowerCase().split('-')[0] : 'en';
       const isDeva = langNorm === 'hi' || langNorm === 'mr';
       const preset = PRESETS.has(props.style_preset) ? props.style_preset : 'editorial_light';
+      const sIdx = Math.max(1, Number(props.scene_index) || 1);
+      const sTot = Number(props.scene_total) || 0;
+      const vSeed = Number.isFinite(Number(props.visual_seed)) ? (Math.floor(Number(props.visual_seed)) & 0x7FFFFFFF) : 0;
+      const layoutVar = (vSeed > 0 ? shuffle([1,2,3,4], mulberry32(vSeed ^ 0xDD1122)) : [1,2,3,4])[(sIdx - 1) % 4];
 
-      const classes = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset, isLandscape ? 'landscape' : 'portrait'];
+      document.body.className = [isDeva ? 'lang-deva' : 'lang-en', 'preset-' + preset, 'layout-var-' + layoutVar, isLandscape ? 'landscape' : ''].filter(Boolean).join(' ');
       if (isLandscape) document.documentElement.classList.add('landscape');
-      document.body.className = classes.join(' ');
-      document.documentElement.lang = langNorm;
-      document.documentElement.setAttribute('data-lang', langNorm);
-      document.body.setAttribute('data-lang', langNorm);
-
-      if (isHexColor(props.primary_color)) document.documentElement.style.setProperty('--primary', props.primary_color.trim());
-      if (isHexColor(props.accent_color)) document.documentElement.style.setProperty('--accent', props.accent_color.trim());
-
-      const grainEl = document.getElementById('grain-overlay');
-      if (grainEl) {
-        const tileUrl = bakeDeterministicGrainTile(0x5F3759DF);
-        if (tileUrl) grainEl.style.backgroundImage = 'url("' + tileUrl + '")';
-      }
+      document.documentElement.lang = langNorm; document.documentElement.setAttribute('data-lang', langNorm); document.body.setAttribute('data-lang', langNorm);
+      if (isHex(props.primary_color)) document.documentElement.style.setProperty('--primary', props.primary_color.trim());
+      if (isHex(props.accent_color)) document.documentElement.style.setProperty('--accent', props.accent_color.trim());
+      const g = document.getElementById('grain-overlay'); const u = bakeGrain(0x5F3759DF); if (g && u) g.style.backgroundImage = 'url("' + u + '")';
 
       const brandName = String(props.brand_name || 'Your Brand').trim().slice(0, 64);
       document.getElementById('brand-name').textContent = brandName;
-
+      document.getElementById('logo-mono').textContent = (brandName[0] || 'B').toUpperCase();
       const kicker = String(props.kicker || 'ARCHIVE').trim().slice(0, 48);
       document.getElementById('kicker-text').textContent = kicker;
+      if (Number(props.scene_index) > 0 && sTot > 0) {
+        const ctr = document.getElementById('scene-counter'); ctr.textContent = String(sIdx).padStart(2,'0') + ' / ' + String(sTot).padStart(2,'0'); ctr.style.display = 'inline-block';
+      }
+      const headlineText = String(props.headline || '').trim().slice(0, 220) || brandName;
+      const hlEl = document.getElementById('headline-text'); hlEl.textContent = headlineText;
+      if (headlineText.length > 105) hlEl.classList.add('is-xlong'); else if (headlineText.length > 64) hlEl.classList.add('is-long');
 
-      const sealText = String(props.date_label || kicker).trim().slice(0, 10).toUpperCase();
-      document.getElementById('stamp-seal').textContent = sealText;
+      const tags = Array.isArray(props.tags) ? props.tags.filter((x) => String(x || '').trim()) : [];
+      document.getElementById('lbl-ic-1').textContent = shortLbl(tags[1], 'NOTE', isDeva);
+      document.getElementById('lbl-ic-2').textContent = shortLbl(tags[0] || kicker, 'KEY', isDeva);
 
-      const headlineText = String(props.headline || '').trim().slice(0, 180) || brandName;
-      const headlineEl = document.getElementById('headline-text');
-      headlineEl.textContent = headlineText;
-      if (headlineText.length > 68) headlineEl.classList.add('is-long');
-
-      const chosenMotif = pickMotif(props.motif_key, kicker + ' ' + headlineText);
-      const motifSvg = document.getElementById('motif-svg');
-      const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      useEl.setAttribute('href', '#motif-' + chosenMotif);
-      motifSvg.appendChild(useEl);
-
-      const logoImg = document.getElementById('logo-img');
-      const logoMono = document.getElementById('logo-mono');
-      logoMono.textContent = (brandName[0] || 'B').toUpperCase();
       let logoPromise = Promise.resolve();
       if (isSafeUrl(props.logo_data_uri)) {
-        logoPromise = new Promise((resolve) => {
-          logoImg.onload = () => { logoImg.style.display = 'block'; logoMono.style.display = 'none'; resolve(); };
-          logoImg.onerror = () => resolve();
-          logoImg.src = props.logo_data_uri.trim();
-        });
+        const li = document.getElementById('logo-img'); const lm = document.getElementById('logo-mono');
+        logoPromise = new Promise((res) => { li.onload = () => { li.style.display = 'block'; lm.style.display = 'none'; res(); }; li.onerror = () => res(); li.src = props.logo_data_uri.trim(); });
       }
 
-      const imgUri = isSafePhotoUrl(props.photo_data_uri)
-        ? props.photo_data_uri.trim()
-        : (isSafePhotoUrl(props.snapshot_data_uri) ? props.snapshot_data_uri.trim() : '');
-      let imgPromise = Promise.resolve();
-      if (imgUri) {
-        const frame = document.getElementById('plate-frame');
-        const pImg = document.getElementById('photo-img');
-        imgPromise = new Promise((resolve) => {
-          pImg.onload = () => { frame.classList.add('is-active'); resolve(); };
-          pImg.onerror = () => resolve();
-          pImg.src = imgUri;
-        });
-      } else {
-        const quoteTxt = String(props.highlight_quote || '').trim().slice(0, 220);
-        if (quoteTxt) {
-          document.getElementById('highlight-quote').textContent = quoteTxt;
-          document.getElementById('quote-plate').style.display = 'block';
+      const heroStat = String(props.hero_stat || '').trim().slice(0, 48);
+      const pool = shuffle(MOTIFS, mulberry32(vSeed ^ 0x778899));
+      const explicitMotif = String(props.vector_motif || '').trim();
+      const activeMotif = isNumericStat(heroStat) ? 'radial_gauge' : (MOTIFS.indexOf(explicitMotif) !== -1 ? explicitMotif : pool[(sIdx - 1) % pool.length]);
+      const stageEl = document.getElementById('vector-hero-stage');
+      stageEl.setAttribute('data-motif', activeMotif); stageEl.setAttribute('data-layout', String(layoutVar)); stageEl.setAttribute('data-seed', String(vSeed));
+      const sEl = document.getElementById('scene-' + activeMotif); if (sEl) sEl.classList.add('is-active');
+      if (activeMotif === 'radial_gauge') {
+        document.getElementById('rg-value').textContent = heroStat;
+        document.getElementById('rg-label').textContent = String(props.stat_unit || kicker || 'Key Metric').slice(0, 32);
+        document.getElementById('rg-sub').textContent = String(props.hero_label || headlineText || 'Archival Record').slice(0, 80);
+      }
+
+      const bulletEls = [];
+      const rawBullets = Array.isArray(props.bullets) ? props.bullets.slice(0, 3) : [];
+      const bList = document.getElementById('bullets-list');
+      for (let i = 0; i < rawBullets.length; i += 1) {
+        const bt = String(rawBullets[i] || '').trim().slice(0, 140); if (!bt) continue;
+        const row = document.createElement('div'); row.className = 'sk-row' + (i === 0 ? ' is-spotlight' : '');
+        const nm = document.createElement('span'); nm.className = 'sk-num'; nm.textContent = String(i + 1).padStart(2, '0');
+        const tx = document.createElement('span'); tx.className = 'sk-txt'; tx.textContent = bt;
+        row.appendChild(nm); row.appendChild(tx); bList.appendChild(row); bulletEls.push(row);
+      }
+
+      const words = [];
+      const rawP = Array.isArray(props.phrases) ? props.phrases : [];
+      for (const p of rawP) {
+        if (p && Array.isArray(p.words)) { for (const w of p.words) { const t = String(w && (w.text || w.word) || '').trim(); if (t) words.push({ text: t.slice(0,32), start: Math.max(0, Number(w.start)||0), end: Math.max(0, Number(w.end)||0) }); } }
+        else if (p && p.text) words.push({ text: String(p.text).trim().slice(0,48), start: Math.max(0, Number(p.start)||0), end: Math.max(0, Number(p.end)||dur) });
+      }
+      const capW = words.slice(0, 48);
+      if (capW.length > 0 && !capW.some((w) => w.start > 0 || w.end > 0)) { const st = dur / capW.length; capW.forEach((w, idx) => { w.start = idx * st; w.end = (idx + 1) * st; }); }
+      const pageMeta = []; const wordEls = [];
+      if (!isLandscape && capW.length > 0) {
+        document.getElementById('karaoke-zone').style.display = 'flex';
+        const kb = document.getElementById('karaoke-box');
+        const pc = Math.ceil(capW.length / 8); const base = Math.floor(capW.length / pc); const rem = capW.length % pc;
+        let off = 0;
+        for (let pi = 0; pi < pc; pi += 1) {
+          const take = base + (pi < rem ? 1 : 0); const sl = capW.slice(off, off + take); off += take;
+          const pd = document.createElement('div'); pd.className = 'karaoke-page' + (pi === 0 ? ' is-current' : '');
+          for (const w of sl) { const sp = document.createElement('span'); sp.className = 'karaoke-word'; sp.textContent = w.text; pd.appendChild(sp); wordEls.push({ el: sp, start: w.start, end: w.end, pageIdx: pi }); }
+          kb.appendChild(pd); pageMeta.push({ el: pd });
         }
       }
 
-      const bullets = Array.isArray(props.bullets) ? props.bullets.slice(0, 3) : [];
-      const ledgerEl = document.getElementById('ledger-list');
-      const rowEls = [];
-      for (let i = 0; i < bullets.length; i += 1) {
-        const bt = String(bullets[i] || '').trim().slice(0, 140);
-        if (!bt) continue;
-        const row = document.createElement('div');
-        row.className = 'ledger-row';
-        const num = document.createElement('span');
-        num.className = 'ledger-num';
-        num.textContent = String(i + 1).padStart(2, '0');
-        const txt = document.createElement('span');
-        txt.className = 'ledger-txt';
-        txt.textContent = bt;
-        row.appendChild(num);
-        row.appendChild(txt);
-        ledgerEl.appendChild(row);
-        rowEls.push(row);
-      }
+      const citLbl = String(props.citation_label || '').trim().slice(0, 64);
+      const srcT = String(props.source_title || '').trim().slice(0, 180);
+      const pgN = String(props.page_number || '').trim().slice(0, 24);
+      if (citLbl) { const ce = document.getElementById('citation-label'); ce.textContent = citLbl; ce.style.display = 'inline-block'; }
+      document.getElementById('source-title').textContent = srcT;
+      if (pgN) { const pe = document.getElementById('page-number'); pe.textContent = pgN.startsWith('p') ? pgN : 'p. ' + pgN; pe.style.display = 'inline-block'; }
+      if (!citLbl && !srcT && !pgN) document.getElementById('source-strip').style.visibility = 'hidden';
 
-      const srcParts = [props.citation_label, props.source_title].map((x) => String(x || '').trim()).filter(Boolean);
-      const pg = String(props.page_number || '').trim();
-      if (srcParts.length > 0 || pg) {
-        document.getElementById('source-left').textContent = srcParts.join(' — ');
-        document.getElementById('page-right').textContent = pg ? ('p. ' + pg.replace(/^p\.?\s*/i, '')) : '';
-        document.getElementById('footer-plate').style.visibility = 'visible';
-      }
-
-      const ruleLine = document.getElementById('rule-line');
-      ruleLine.style.strokeDasharray = '1000';
-      ruleLine.style.strokeDashoffset = '650';
-
+      const b2 = dur * 0.33; const b3 = dur * 0.66;
+      const pFill = document.getElementById('progress-fill');
       const tl = gsap.timeline({ paused: true });
-      tl.fromTo('#archival-header', { opacity: 0.92, y: -10 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, 0);
-      tl.fromTo('#title-band', { opacity: 0.94, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' }, 0);
-      tl.fromTo(ruleLine, { strokeDashoffset: 650 }, { strokeDashoffset: 0, duration: Math.min(0.95, dur * 0.4), ease: 'power2.out' }, 0);
-      tl.fromTo('#quote-plate', { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power2.out' }, 0.08);
-      rowEls.forEach((el, idx) => {
-        tl.fromTo(el, { opacity: 0.90, y: 14 }, { opacity: 1, y: 0, duration: 0.38, ease: 'power2.out' }, 0.1 + idx * 0.12);
-      });
-      tl.fromTo('#progress-fill', { scaleX: 0.02 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#ink-rule-top', { scaleX: 0.15 }, { scaleX: 1, duration: dur, ease: 'none' }, 0);
+      tl.fromTo('#marker-swipe', { scaleX: 0.15 }, { scaleX: 1, duration: dur * 0.85, ease: 'none' }, 0);
+      tl.fromTo('#headline-col', { opacity: 0.94, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 0);
+      tl.fromTo('#evidence-col', { opacity: 0.92, y: 12 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 0);
+      if (bulletEls[1]) tl.fromTo(bulletEls[1], { y: 16 }, { y: 0, duration: 0.4, ease: 'power2.out' }, b2 * 0.85);
+      if (bulletEls[2]) tl.fromTo(bulletEls[2], { y: 16 }, { y: 0, duration: 0.4, ease: 'power2.out' }, b3 * 0.85);
 
-      window.__DURATION_SEC = dur;
-      window.__READY = false;
+      if (activeMotif === 'ink_arrow_flow') {
+        tl.fromTo('#ia-line', { strokeDashoffset: 520 }, { strokeDashoffset: 0, duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#ia-chk', { strokeDashoffset: 35 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - b3), ease: 'power2.out' }, b3);
+      } else if (activeMotif === 'ink_balance') {
+        tl.fromTo('#ib-beam', { rotation: -12, transformOrigin: '360px 92px' }, { rotation: 0, duration: dur * 0.92, ease: 'sine.inOut', lazy: false }, 0);
+      } else if (activeMotif === 'ink_compass') {
+        tl.fromTo('#ic-needle', { rotation: 0, transformOrigin: '360px 130px' }, { rotation: 310, duration: dur * 0.94, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'ink_checklist') {
+        tl.fromTo('#il-c1', { strokeDashoffset: 35 }, { strokeDashoffset: 0, duration: b2, ease: 'power2.out' }, 0);
+        tl.fromTo('#il-c2', { strokeDashoffset: 35 }, { strokeDashoffset: 0, duration: b2, ease: 'power2.out' }, b2);
+        tl.fromTo('#il-c3', { strokeDashoffset: 35 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - b3), ease: 'power2.out' }, b3);
+      } else if (activeMotif === 'ink_funnel') {
+        tl.fromTo('#if-dot', { attr: { cy: 48 } }, { attr: { cy: 204 }, duration: dur * 0.94, ease: 'none', lazy: false }, 0);
+      } else if (activeMotif === 'radial_gauge') {
+        const pm = heroStat.match(/([\d.]+)\s*%/); const pct = pm ? Math.max(5, Math.min(100, parseFloat(pm[1]))) : 82;
+        tl.fromTo('#rg-arc', { strokeDashoffset: 490 }, { strokeDashoffset: 578 * (1 - pct / 100), duration: dur * 0.92, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#rg-orbit', { rotation: 0, transformOrigin: '130px 130px' }, { rotation: 180, duration: dur, ease: 'none', lazy: false }, 0);
+      }
+
+      function updateSpotlight(t) { if (!bulletEls.length) return; const idx = Math.min(bulletEls.length - 1, Math.floor((t / Math.max(0.1, dur)) * bulletEls.length)); bulletEls.forEach((el, i) => el.classList.toggle('is-spotlight', i === idx)); }
+      function updateKaraoke(t) {
+        if (!wordEls.length || !pageMeta.length) return;
+        let ai = 0;
+        for (let i = 0; i < wordEls.length; i += 1) { const it = wordEls[i]; if ((t >= it.start && t <= Math.max(it.start + 0.12, it.end)) || (t >= it.start && (i === wordEls.length - 1 || t < wordEls[i + 1].start))) ai = i; }
+        const ap = wordEls[ai].pageIdx;
+        pageMeta.forEach((p, idx) => p.el.classList.toggle('is-current', idx === ap));
+        wordEls.forEach((w, idx) => w.el.classList.toggle('is-active', idx === ai));
+      }
+
+      window.__DURATION_SEC = dur; window.__READY = false;
       window.__setTime = function (t) {
-        const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
-        tl.seek(clamped, false);
-        return clamped;
+        const c = Math.max(0, Math.min(dur, Number(t) || 0));
+        tl.seek(c, false);
+        if (pFill) pFill.style.transform = 'scaleX(' + (dur > 0 ? Math.max(0, Math.min(1, c / dur)) : 1).toFixed(4) + ')';
+        updateSpotlight(c); updateKaraoke(c);
+        return c;
       };
-
-      (async function init() {
-        await Promise.all([document.fonts.ready, logoPromise, imgPromise]);
-        window.__setTime(0);
-        window.__READY = true;
-      })();
+      (async function () { await Promise.all([document.fonts.ready, logoPromise]); window.__setTime(0); window.__READY = true; })();
     })();
   </script>
 </body>

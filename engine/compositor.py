@@ -28,6 +28,7 @@ from engine.lip_sync import extract_mouth_cues
 from engine.playwright_2d_renderer import (
     Playwright2DSession,
     build_outro_html,
+    align_snapshot_visual_preset,
     build_scene_html,
     resolve_platform_target,
     resolve_visual_preset,
@@ -1619,6 +1620,16 @@ def render_2d_animation_video(
                     scene_mp4s[idx] = rendered_tpl
                     continue
 
+            _req_style_preset = (
+                (motion_template or {}).get("style_preset")
+                if isinstance(motion_template, dict)
+                else ""
+            ) or shot.get("style_preset") or sc_data.get("style_preset") or ""
+            _scene_vp = align_snapshot_visual_preset(
+                active_visual_preset,
+                style_preset=str(_req_style_preset),
+                has_website_snapshot=bool(site_snap),
+            )
             html_doc = build_scene_html(
                 shot=shot,
                 theme=theme,
@@ -1634,7 +1645,7 @@ def render_2d_animation_video(
                 website_snapshot=site_snap,
                 speaker_role=sp_role,
                 show_speaker_badge=has_multi_speaker,
-                visual_preset=active_visual_preset,
+                visual_preset=_scene_vp,
                 characters_enabled=chars_on,
                 character_dna=char_dna,
                 character_pose=char_pose,
