@@ -394,16 +394,54 @@ _JSON_TECH_KEYS_RE = re.compile(
 
 
 def sanitize_tts_text(text: str) -> str:
-    """Strip accidental markdown fences, JSON braces/brackets, and technical keys."""
+    """Strip accidental markdown fences, JSON braces/brackets, invisible chars, and technical keys."""
     if not text:
         return ""
-    cleaned = re.sub(r"```(?:json)?", " ", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[\u200B-\u200F\uFEFF]", "", text)
+    cleaned = re.sub(r"```(?:json)?", " ", cleaned, flags=re.IGNORECASE)
     cleaned = cleaned.replace("```", " ")
+    # Normalize typographic en/em-dashes so edge-tts never stalls on joined acronyms like ICAR–NAARM
+    cleaned = cleaned.replace("–", " ").replace("—", " ")
     cleaned = re.sub(r"[{}\[\]\"]", " ", cleaned)
     cleaned = _JSON_TECH_KEYS_RE.sub(" ", cleaned)
     cleaned = re.sub(r"\s*[:;,]\s*", " ", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
+
+
+def _wav_rms_amplitude(path: str) -> float:
+    """Compute RMS amplitude (16-bit PCM scale) via stdlib wave+struct (Python 3.13 safe)."""
+    import math
+    import struct
+    import wave
+
+    if not path or not os.path.isfile(path):
+        return 0.0
+    try:
+        with wave.open(path, "rb") as wf:
+            n_frames = wf.getnframes()
+            if n_frames <= 0 or wf.getsampwidth() != 2:
+                return 0.0
+            # Sample up to ~2 seconds evenly for speed
+            raw = wf.readframes(min(n_frames, 44100))
+        count = len(raw) // 2
+        if count <= 0:
+            return 0.0
+        samples = struct.unpack(f"<{count}h", raw[: count * 2])
+        sq = sum(s * s for s in samples)
+        return math.sqrt(sq / float(count))
+    except Exception:
+        return -1.0
+
+
+def _edge_fallback_voices_for(primary_voice: str) -> list[str]:
+    v = str(primary_voice or DEFAULT_EDGE_VOICE).strip()
+    cands = [v]
+    if v.lower().startswith("en-"):
+        for fb in ("en-IN-NeerjaNeural", "en-US-AriaNeural"):
+            if fb.lower() != v.lower():
+                cands.append(fb)
+    return cands
 
 
 def _create_silence_wav(output_path: str, seconds: int = 3) -> str:
@@ -452,50 +490,91 @@ def _synthesize_edge_tts(
         f"has_brand={has_brand} has_non_latin={has_non_latin}",
         flush=True,
     )
-    try:
-        async def _run() -> None:
-            communicate = edge_tts.Communicate(final_text, voice)
-            with open(mp3_path, "wb") as mp3_fh:
-                async for chunk in communicate.stream():
-                    ctype = chunk.get("type")
-                    if ctype == "audio":
-                        mp3_fh.write(chunk["data"])
-                    elif ctype == "WordBoundary":
-                        st_s = float(chunk.get("offset") or 0) / 10_000_000.0
-                        dur_s = float(chunk.get("duration") or 0) / 10_000_000.0
-                        wtxt = str(chunk.get("text") or "").strip()
-                        if wtxt:
-                            word_events.append({
-                                "text": wtxt,
-                                "start": round(st_s, 3),
-                                "end": round(max(st_s + 0.04, st_s + dur_s), 3),
-                            })
+    import time
 
-        asyncio.run(_run())
-        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) > 0:
-            subprocess.run(
-                ["ffmpeg", "-i", mp3_path, "-ar", "22050", "-ac", "1", "-y", output_path],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            os.remove(mp3_path)
-            if word_events:
-                try:
-                    with open(words_json_path, "w", encoding="utf-8") as wf:
-                        json.dump(word_events, wf, ensure_ascii=False)
-                except Exception:
-                    pass
-            print(f"Generated edge-tts fallback audio ({voice}, words={len(word_events)}) -> {output_path}")
-            return True
-    except Exception as exc:
-        print(f"edge-tts fallback failed: {exc}")
-    finally:
-        if os.path.isfile(mp3_path):
+    voices_to_try = _edge_fallback_voices_for(voice)
+    last_err = ""
+    for cand_voice in voices_to_try:
+        for attempt in range(1, 4):
+            word_events.clear()
             try:
-                os.remove(mp3_path)
-            except OSError:
-                pass
+                async def _run(v: str = cand_voice) -> None:
+                    communicate = edge_tts.Communicate(final_text, v)
+                    with open(mp3_path, "wb") as mp3_fh:
+                        async for chunk in communicate.stream():
+                            ctype = chunk.get("type")
+                            if ctype == "audio":
+                                mp3_fh.write(chunk["data"])
+                            elif ctype == "WordBoundary":
+                                st_s = float(chunk.get("offset") or 0) / 10_000_000.0
+                                dur_s = float(chunk.get("duration") or 0) / 10_000_000.0
+                                wtxt = str(chunk.get("text") or "").strip()
+                                if wtxt:
+                                    word_events.append({
+                                        "text": wtxt,
+                                        "start": round(st_s, 3),
+                                        "end": round(max(st_s + 0.04, st_s + dur_s), 3),
+                                    })
+
+                asyncio.run(_run())
+                if not os.path.isfile(mp3_path) or os.path.getsize(mp3_path) <= 0:
+                    last_err = "empty_audio_bytes"
+                    print(
+                        f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(final_text)} reason={last_err}",
+                        flush=True,
+                    )
+                    if attempt < 3:
+                        time.sleep(0.35 * attempt)
+                    continue
+
+                subprocess.run(
+                    ["ffmpeg", "-i", mp3_path, "-ar", "22050", "-ac", "1", "-y", output_path],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                try:
+                    os.remove(mp3_path)
+                except OSError:
+                    pass
+
+                rms = _wav_rms_amplitude(output_path)
+                if rms >= 0.0 and rms < 15.0 and len(final_text) >= 12:
+                    last_err = f"near_silent_rms_{rms:.1f}"
+                    print(
+                        f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(final_text)} reason={last_err}",
+                        flush=True,
+                    )
+                    if attempt < 3:
+                        time.sleep(0.35 * attempt)
+                    continue
+
+                if word_events:
+                    try:
+                        with open(words_json_path, "w", encoding="utf-8") as wf:
+                            json.dump(word_events, wf, ensure_ascii=False)
+                    except Exception:
+                        pass
+                print(f"Generated edge-tts fallback audio ({cand_voice}, words={len(word_events)}) -> {output_path}", flush=True)
+                return True
+            except Exception as exc:
+                last_err = f"{type(exc).__name__}:{exc}"
+                print(
+                    f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(final_text)} error={last_err}",
+                    flush=True,
+                )
+                if attempt < 3:
+                    time.sleep(0.35 * attempt)
+            finally:
+                if os.path.isfile(mp3_path):
+                    try:
+                        os.remove(mp3_path)
+                    except OSError:
+                        pass
+    print(
+        f"[TTS-Error] target={label} voice={voice} chars={len(final_text)} error={last_err or 'all_attempts_failed'}",
+        flush=True,
+    )
     return False
 
 

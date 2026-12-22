@@ -547,7 +547,7 @@
             <svg viewBox="0 0 260 260" aria-hidden="true">
               <circle id="rg-orbit" cx="130" cy="130" r="114" fill="none" stroke="var(--accent)" stroke-width="4" stroke-dasharray="18 14" opacity="0.58"/>
               <circle class="hero-ring-bg" cx="130" cy="130" r="92" fill="none" stroke="var(--border)" stroke-width="20"/>
-              <circle id="rg-arc" cx="130" cy="130" r="92" fill="none" stroke="var(--primary)" stroke-width="20" stroke-linecap="round" stroke-dasharray="578.0" stroke-dashoffset="490" transform="rotate(-90 130 130)"/>
+              <circle id="rg-arc" cx="130" cy="130" r="92" fill="none" stroke="var(--accent)" stroke-width="20" stroke-linecap="round" stroke-dasharray="578.0" stroke-dashoffset="360" transform="rotate(-90 130 130)"/>
               <text id="rg-value" class="hero-text-ink" x="130" y="146" text-anchor="middle" fill="var(--ink)" font-size="44" font-weight="700">100%</text>
             </svg>
             <div class="rg-info">
@@ -635,17 +635,19 @@
             </svg>
           </div>
 
-          <!-- 12. cycle_loop -->
+          <!-- 12. cycle_loop (inner spin group rotates around local 0,0 so orbit NEVER clips) -->
           <div class="hero-scene" id="scene-cycle_loop">
             <svg viewBox="0 0 720 260" aria-hidden="true">
-              <g id="cy-ring" transform="translate(360, 130)">
-                <circle r="86" fill="none" stroke="var(--border)" stroke-width="10"/>
-                <circle r="86" fill="none" stroke="var(--accent)" stroke-width="10" stroke-dasharray="140 400" stroke-linecap="round"/>
-                <circle id="cy-n1" cx="0" cy="-86" r="22" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
-                <circle id="cy-n2" cx="74" cy="43" r="22" fill="var(--accent)" stroke="#FFFFFF" stroke-width="4"/>
-                <circle id="cy-n3" cx="-74" cy="43" r="22" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
+              <g transform="translate(360, 130)">
+                <circle r="74" fill="none" stroke="var(--border)" stroke-width="9"/>
+                <g id="cy-ring">
+                  <circle r="74" fill="none" stroke="var(--accent)" stroke-width="9" stroke-dasharray="120 350" stroke-linecap="round"/>
+                  <circle id="cy-n1" cx="0" cy="-74" r="19" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
+                  <circle id="cy-n2" cx="64" cy="37" r="19" fill="var(--accent)" stroke="#FFFFFF" stroke-width="4"/>
+                  <circle id="cy-n3" cx="-64" cy="37" r="19" fill="var(--primary)" stroke="#FFFFFF" stroke-width="4"/>
+                </g>
               </g>
-              <text id="lbl-cy-c" class="hero-text-ink" x="360" y="138" text-anchor="middle" fill="var(--ink)" font-size="20" font-weight="700">CYCLE</text>
+              <text id="lbl-cy-c" class="hero-text-ink" x="360" y="138" text-anchor="middle" fill="var(--ink)" font-size="18" font-weight="700">MODULE</text>
             </svg>
           </div>
 
@@ -959,7 +961,7 @@
       setTxt('lbl-ff-1', t0);
       setTxt('lbl-ff-2', t1);
       setTxt('lbl-ff-3', t2);
-      setTxt('lbl-cy-c', t0);
+      setTxt('lbl-cy-c', t1);
       setTxt('lbl-tc-1', t1);
       setTxt('lbl-tc-2', t0);
       setTxt('lbl-tc-3', t2);
@@ -1165,10 +1167,11 @@
         tl.fromTo('#ba-ring', { rotation: 0, transformOrigin: '588px 92px' }, { rotation: 180, duration: dur, ease: 'none', lazy: false }, 0);
       } else if (activeMotif === 'step_pathway') {
         tl.fromTo('#sp-n1', { scale: 0.9, transformOrigin: '136px 164px' }, { scale: 1.08, duration: beat2, ease: 'sine.inOut' }, 0);
-        tl.fromTo('#sp-seg1', { strokeDashoffset: 260 }, { strokeDashoffset: 0, duration: beat2, ease: 'none', lazy: false }, beat2 * 0.85);
-        tl.fromTo('#sp-n2', { scale: 0.78, transformOrigin: '360px 138px' }, { scale: 1.08, duration: 0.45, ease: 'back.out(1.5)' }, beat2);
-        tl.fromTo('#sp-seg2', { strokeDashoffset: 280 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - beat3), ease: 'none', lazy: false }, beat3 * 0.85);
-        tl.fromTo('#sp-check', { strokeDashoffset: 40 }, { strokeDashoffset: 0, duration: Math.max(0.25, dur - beat3), ease: 'power2.out' }, beat3);
+        tl.fromTo('#sp-seg1', { strokeDashoffset: 260 }, { strokeDashoffset: 0, duration: beat2, ease: 'none', lazy: false }, beat2 * 0.55);
+        tl.fromTo('#sp-n2', { scale: 0.82, transformOrigin: '360px 138px' }, { scale: 1.08, duration: Math.max(0.4, beat3 - beat2), ease: 'back.out(1.4)' }, beat2);
+        tl.fromTo('#sp-seg2', { strokeDashoffset: 280 }, { strokeDashoffset: 0, duration: Math.max(0.4, dur * 0.92 - beat3 * 0.8), ease: 'none', lazy: false }, beat3 * 0.8);
+        tl.fromTo('#sp-check', { strokeDashoffset: 40 }, { strokeDashoffset: 0, duration: Math.max(0.4, dur * 0.92 - beat3), ease: 'power2.out' }, beat3);
+        tl.fromTo('#sp-halo', { attr: { r: 36 }, opacity: 0.7 }, { attr: { r: 58 }, opacity: 0.12, duration: Math.max(0.4, dur * 0.94 - beat3), ease: 'none', lazy: false }, beat3);
       } else if (activeMotif === 'verified_seal') {
         tl.fromTo('#vs-l1', { strokeDashoffset: 150 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, 0);
         tl.fromTo('#vs-l2', { strokeDashoffset: 130 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, beat2);
@@ -1177,9 +1180,9 @@
         tl.fromTo('#vs-check', { strokeDashoffset: 68 }, { strokeDashoffset: 0, duration: Math.max(0.3, dur - beat3), ease: 'power2.out' }, beat3);
       } else if (activeMotif === 'radial_gauge') {
         const pctMatch = heroStat.match(/([\d.]+)\s*%/);
-        const targetPct = pctMatch ? Math.max(5, Math.min(100, parseFloat(pctMatch[1]))) : 82;
+        const targetPct = pctMatch ? Math.max(5, Math.min(100, parseFloat(pctMatch[1]))) : 76;
         const targetOffset = 578.0 * (1 - targetPct / 100);
-        tl.fromTo('#rg-arc', { strokeDashoffset: 490 }, { strokeDashoffset: targetOffset, duration: dur * 0.9, ease: 'none', lazy: false }, 0);
+        tl.fromTo('#rg-arc', { strokeDashoffset: 360 }, { strokeDashoffset: targetOffset, duration: dur * 0.9, ease: 'none', lazy: false }, 0);
         tl.fromTo('#rg-orbit', { rotation: 0, transformOrigin: '130px 130px' }, { rotation: 180, duration: dur, ease: 'none', lazy: false }, 0);
       } else if (activeMotif === 'myth_vs_fact') {
         tl.fromTo('#mf-left', { opacity: 0.92, scale: 1, transformOrigin: '198px 130px' }, { opacity: 0.55, scale: 0.94, duration: dur * 0.9, ease: 'none', lazy: false }, 0);
@@ -1204,7 +1207,7 @@
         tl.fromTo('#ff-t2', { opacity: 0.45 }, { opacity: 0.9, duration: beat2, ease: 'power2.out' }, beat2);
         tl.fromTo('#ff-t3', { opacity: 0.5 }, { opacity: 1, duration: Math.max(0.3, dur - beat3), ease: 'power2.out' }, beat3);
       } else if (activeMotif === 'cycle_loop') {
-        tl.fromTo('#cy-ring', { rotation: 0, transformOrigin: '360px 130px' }, { rotation: 240, duration: dur, ease: 'none', lazy: false }, 0);
+        // Direct exact SVG attribute rotation in window.__setTime(t) so (0,0) center NEVER drifts
       } else if (activeMotif === 'checklist_board') {
         tl.fromTo('#cb-c1', { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, 0);
         tl.fromTo('#cb-c2', { strokeDashoffset: 26 }, { strokeDashoffset: 0, duration: beat2, ease: 'power2.out' }, beat2);
@@ -1242,11 +1245,16 @@
         }
       }
 
+      const cyRingEl = activeMotif === 'cycle_loop' ? document.getElementById('cy-ring') : null;
       window.__DURATION_SEC = dur;
       window.__READY = false;
       window.__setTime = function (t) {
         const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
         tl.seek(clamped, false);
+        if (cyRingEl) {
+          const deg = dur > 0 ? (clamped / dur) * 240 : 0;
+          cyRingEl.setAttribute('transform', 'rotate(' + deg.toFixed(2) + ' 0 0)');
+        }
         if (progressFillEl) {
           const prog = dur > 0 ? Math.max(0, Math.min(1, clamped / dur)) : 1;
           progressFillEl.style.transform = 'scaleX(' + prog.toFixed(4) + ')';

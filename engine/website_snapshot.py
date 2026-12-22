@@ -141,6 +141,18 @@ def _dismiss_popups(page: Any, target_language: str = "en") -> None:
         pass
 
 
+def compute_fit_table_scale(scroll_width: int, viewport_width: int) -> float:
+    """Compute gentle fit-width scale (0.60–1.00) when desktop portal tables overflow horizontally."""
+    try:
+        sw = int(scroll_width or 0)
+        vw = int(viewport_width or 0)
+    except (TypeError, ValueError):
+        return 1.0
+    if vw <= 0 or sw <= vw + 24:
+        return 1.0
+    return round(max(0.60, min(1.0, vw / float(sw))), 3)
+
+
 def capture_website_snapshot(
     url: str,
     out_path: str,
@@ -244,6 +256,24 @@ def capture_website_snapshot(
                     )
                     page.wait_for_timeout(900)
                     _dismiss_popups(page, target_language=language)
+
+                # Fit horizontally overflowing desktop portal tables cleanly inside viewport width
+                if not is_mobile:
+                    try:
+                        scroll_w = int(page.evaluate("() => Math.max(document.documentElement.scrollWidth || 0, document.body.scrollWidth || 0)") or vw)
+                        fit_scale = compute_fit_table_scale(scroll_w, vw)
+                        if fit_scale < 0.99:
+                            page.evaluate(
+                                f"""() => {{
+                                    document.documentElement.style.overflowX = 'hidden';
+                                    document.body.style.overflowX = 'hidden';
+                                    document.body.style.zoom = '{fit_scale:.3f}';
+                                }}"""
+                            )
+                            page.wait_for_timeout(150)
+                            print(f"[WebsiteSnapshot] Applied fit-width zoom={fit_scale:.3f} (scroll_w={scroll_w}, vw={vw})", flush=True)
+                    except Exception:
+                        pass
 
                 scroll_h = int(page.evaluate("() => Math.max(document.body.scrollHeight || 0, document.documentElement.scrollHeight || 0)") or vh)
                 if clip_y >= scroll_h - 100:

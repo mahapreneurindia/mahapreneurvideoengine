@@ -355,6 +355,181 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                 self.assertEqual(mr_voice, "mr-IN-AarohiNeural")
                 self.assertIn(deva_pron, mr_text)
 
+    def test_tts_endash_sau_retry_and_voice_fallback(self) -> None:
+        import types
+        from scripts.tts_sarvam import normalize_text_for_tts, sanitize_tts_text, synthesize_marathi_tts
+
+        sanitized = sanitize_tts_text("ICAR–NAARM\u200b announced training for SAU.")
+        self.assertNotIn("–", sanitized)
+        self.assertNotIn("\u200b", sanitized)
+        norm_en = normalize_text_for_tts(sanitized, language="en-IN")
+        self.assertIn("S A U", norm_en)
+        self.assertIn("I C A R", norm_en)
+        self.assertIn("N A A R M", norm_en)
+
+        # Retry succeeds on attempt 2 after attempt 1 returns empty audio bytes
+        calls: list[str] = []
+
+        class _RetryComm:
+            def __init__(self, _text: str, voice: str):
+                calls.append(voice)
+                self.n = len(calls)
+
+            async def stream(self):
+                if self.n >= 2:
+                    yield {"type": "audio", "data": b"\xff\xfb\x90\x00" * 16}
+
+        def _fake_ff(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+            return types.SimpleNamespace(returncode=0)
+
+        with tempfile.TemporaryDirectory(prefix="tts_retry_") as td:
+            with patch.dict(sys.modules, {"edge_tts": types.SimpleNamespace(Communicate=_RetryComm)}), patch(
+                "scripts.tts_sarvam.subprocess.run", side_effect=_fake_ff
+            ), patch("time.sleep", return_value=None):
+                synthesize_marathi_tts(
+                    text="ICAR–NAARM SAU update.",
+                    output_path=os.path.join(td, "r.wav"),
+                    lang_code="en-IN",
+                    label="scene_0",
+                    tts_provider="edge-tts",
+                )
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0], "en-IN-PrabhatNeural")
+            self.assertEqual(calls[1], "en-IN-PrabhatNeural")
+
+        # Voice fallback: primary en-IN-PrabhatNeural fails 3x -> en-IN-NeerjaNeural succeeds
+        fb_calls: list[str] = []
+
+        class _FallbackComm:
+            def __init__(self, _text: str, voice: str):
+                self.voice = voice
+                fb_calls.append(voice)
+
+            async def stream(self):
+                if self.voice == "en-IN-NeerjaNeural":
+                    yield {"type": "audio", "data": b"\xff\xfb\x90\x00" * 16}
+
+        with tempfile.TemporaryDirectory(prefix="tts_fb_") as td:
+            with patch.dict(sys.modules, {"edge_tts": types.SimpleNamespace(Communicate=_FallbackComm)}), patch(
+                "scripts.tts_sarvam.subprocess.run", side_effect=_fake_ff
+            ), patch("time.sleep", return_value=None):
+                synthesize_marathi_tts(
+                    text="Participants will cover Android.",
+                    output_path=os.path.join(td, "fb.wav"),
+                    lang_code="en-IN",
+                    label="scene_3",
+                    tts_provider="edge-tts",
+                )
+            self.assertEqual(fb_calls.count("en-IN-PrabhatNeural"), 3)
+            self.assertIn("en-IN-NeerjaNeural", fb_calls)
+
+    def test_cycle_loop_bounds_nonpct_gauge_step_pathway_and_wide_table_fit(self) -> None:
+        from playwright.sync_api import sync_playwright
+        from engine.website_snapshot import compute_fit_table_scale
+
+        self.assertEqual(compute_fit_table_scale(1440, 1440), 1.0)
+        self.assertEqual(compute_fit_table_scale(1800, 1440), 0.8)
+        self.assertEqual(compute_fit_table_scale(3000, 1440), 0.6)
+
+        with tempfile.TemporaryDirectory(prefix="vj_dec22_") as td:
+            with sync_playwright() as pw:
+                browser = launch_chromium_browser(pw)
+                try:
+                    # 1. cycle_loop orbit stays strictly inside #vector-hero-stage across all timestamps + unique center label
+                    p_cy = validate_template_props(
+                        "visual_journalism",
+                        {
+                            "style_preset": "editorial_light",
+                            "language": "en",
+                            "aspect_ratio": "9:16",
+                            "duration_sec": 6.0,
+                            "scene_index": 4,
+                            "scene_total": 4,
+                            "visual_seed": 2026,
+                            "vector_motif": "cycle_loop",
+                            "kicker": "PROGRAM CONTENT",
+                            "headline": "Android Application Development",
+                            "bullets": ["Sensors", "Offline sync", "Field UI"],
+                        },
+                    )
+                    f_cy = Path(td) / "cy.html"
+                    f_cy.write_text(hydrate_template_html("visual_journalism", p_cy), encoding="utf-8")
+                    pg = browser.new_page(viewport={"width": 1080, "height": 1920})
+                    pg.goto(f_cy.as_uri(), wait_until="load", timeout=15000)
+                    pg.wait_for_function("window.__READY === true", timeout=15000)
+                    sr = pg.evaluate("() => { const r = document.getElementById('vector-hero-stage').getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom}; }")
+                    for ts in (0.0, 0.5, 1.5, 3.5, 5.5):
+                        pg.evaluate(f"window.__setTime({ts})")
+                        cr = pg.evaluate("() => { const r = document.getElementById('cy-ring').getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom}; }")
+                        self.assertGreaterEqual(cr["l"], sr["l"] - 2.0, msg=f"t={ts} left clipped: {cr} vs {sr}")
+                        self.assertLessEqual(cr["r"], sr["r"] + 2.0, msg=f"t={ts} right clipped: {cr} vs {sr}")
+                        self.assertGreaterEqual(cr["t"], sr["t"] - 2.0, msg=f"t={ts} top clipped: {cr} vs {sr}")
+                        self.assertLessEqual(cr["b"], sr["b"] + 2.0, msg=f"t={ts} bottom clipped: {cr} vs {sr}")
+                    lbl_center = str(pg.evaluate("document.getElementById('lbl-cy-c').textContent")).strip()
+                    lbl_pill = str(pg.evaluate("document.getElementById('status-pill-text').textContent")).strip()
+                    self.assertNotEqual(lbl_center.lower(), lbl_pill.lower(), msg=f"Duplicate label: {lbl_center!r}")
+                    pg.close()
+
+                    # 2. non-% radial_gauge (5900) fills ~76% arc clearly
+                    p_rg = validate_template_props(
+                        "visual_journalism",
+                        {
+                            "style_preset": "editorial_light",
+                            "language": "en",
+                            "aspect_ratio": "9:16",
+                            "duration_sec": 5.0,
+                            "scene_index": 3,
+                            "scene_total": 4,
+                            "hero_stat": "5900",
+                            "stat_unit": "COURSE FEE",
+                            "headline": "Registration Details",
+                        },
+                    )
+                    f_rg = Path(td) / "rg.html"
+                    f_rg.write_text(hydrate_template_html("visual_journalism", p_rg), encoding="utf-8")
+                    pr = browser.new_page(viewport={"width": 1080, "height": 1920})
+                    pr.goto(f_rg.as_uri(), wait_until="load", timeout=15000)
+                    pr.wait_for_function("window.__READY === true", timeout=15000)
+                    pr.evaluate("window.__setTime(4.8)")
+                    off_end = float(pr.evaluate("parseFloat(getComputedStyle(document.getElementById('rg-arc')).strokeDashoffset)"))
+                    self.assertLess(off_end, 160.0, msg=f"Non-% gauge arc too empty: strokeDashoffset={off_end}")
+                    pr.close()
+
+                    # 3. 10s step_pathway keeps moving through t=2.0 -> 5.0 -> 8.0s
+                    p_sp = validate_template_props(
+                        "visual_journalism",
+                        {
+                            "style_preset": "editorial_light",
+                            "language": "en",
+                            "aspect_ratio": "9:16",
+                            "duration_sec": 10.0,
+                            "scene_index": 2,
+                            "scene_total": 4,
+                            "vector_motif": "step_pathway",
+                            "headline": "Application Roadmap",
+                        },
+                    )
+                    f_sp = Path(td) / "sp.html"
+                    f_sp.write_text(hydrate_template_html("visual_journalism", p_sp), encoding="utf-8")
+                    ps = browser.new_page(viewport={"width": 1080, "height": 1920})
+                    ps.goto(f_sp.as_uri(), wait_until="load", timeout=15000)
+                    ps.wait_for_function("window.__READY === true", timeout=15000)
+                    sp_vals = []
+                    for ts in (2.0, 5.0, 8.0):
+                        ps.evaluate(f"window.__setTime({ts})")
+                        sp_vals.append(
+                            (
+                                float(ps.evaluate("parseFloat(getComputedStyle(document.getElementById('sp-seg1')).strokeDashoffset)")),
+                                float(ps.evaluate("parseFloat(getComputedStyle(document.getElementById('sp-seg2')).strokeDashoffset)")),
+                            )
+                        )
+                    self.assertNotEqual(sp_vals[0], sp_vals[1], msg=sp_vals)
+                    self.assertNotEqual(sp_vals[1], sp_vals[2], msg=sp_vals)
+                    ps.close()
+                finally:
+                    browser.close()
+
     def test_cross_video_visual_seed_variety_numeric_gauge_and_new_motifs(self) -> None:
         from playwright.sync_api import sync_playwright
         from engine.gsap_template_renderer import compute_visual_seed, is_numeric_hero_stat
@@ -448,7 +623,7 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                         ("balance_scale", "getComputedStyle(document.getElementById('bs-beam')).transform"),
                         ("donut_breakdown", "[getComputedStyle(document.getElementById('db-s1')).strokeDashoffset,getComputedStyle(document.getElementById('db-s2')).strokeDashoffset,getComputedStyle(document.getElementById('db-s3')).strokeDashoffset].join('|')"),
                         ("funnel_filter", "document.getElementById('ff-dot').getAttribute('cy')"),
-                        ("cycle_loop", "getComputedStyle(document.getElementById('cy-ring')).transform"),
+                        ("cycle_loop", "document.getElementById('cy-ring').getAttribute('transform')"),
                         ("timeline_clock", "getComputedStyle(document.getElementById('tc-hand')).transform"),
                     ]
                     for m_id, expr in new_checks:
@@ -550,7 +725,7 @@ class TestVisualJournalismUpgrade(unittest.TestCase):
                             if motif == "funnel_filter":
                                 return (float(page.evaluate("parseFloat(document.getElementById('ff-dot').getAttribute('cy'))")),)
                             if motif == "cycle_loop":
-                                return (str(page.evaluate("getComputedStyle(document.getElementById('cy-ring')).transform")),)
+                                return (str(page.evaluate("document.getElementById('cy-ring').getAttribute('transform')")),)
                             if motif == "checklist_board":
                                 return (
                                     str(page.evaluate("getComputedStyle(document.getElementById('cb-c1')).strokeDashoffset")),
