@@ -66,7 +66,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "apt-get attempt $attempt/3..."
             if sudo apt-get update -qq && \
-               sudo apt-get install -y -qq --fix-missing --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig fonts-inter libraqm0 libharfbuzz0b && \
+               sudo apt-get install -y -qq --fix-missing --no-install-recommends -o Acquire::Retries=3 fonts-lohit-deva fonts-dejavu-core fontconfig fonts-inter libraqm0 libharfbuzz0b libegl1 libgl1 libfontconfig1 libfreetype6 && \
                (sudo apt-get install -y -qq --fix-missing --no-install-recommends fonts-noto-devanagari || true); then
               break
             fi
@@ -80,6 +80,9 @@ jobs:
 
       - name: Install Python Packages
         run: pip install skia-python uharfbuzz edge-tts requests numpy Pillow
+
+      - name: Smoke Check Course Engine Native Imports
+        run: python3 -c "import skia, course_engine.slide_renderer; print('course_engine imports OK')"
 
       - name: Render Course Batch
         env:
