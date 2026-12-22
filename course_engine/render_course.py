@@ -193,29 +193,80 @@ def _upload_to_supabase(
     )
 
 
+_BATCH_FALLBACK_KEYS: tuple[str, ...] = (
+    "course_project_id",
+    "tenant_id",
+    "course_title",
+    "language",
+    "lessons",
+    "voice_provider",
+    "voice_id",
+    "callback_url",
+    "bg_music_enabled",
+    "storage_path",
+    "storage_prefix",
+)
+
+
+def extract_and_export_job_token(payload: dict | None) -> str:
+    """Extract jobToken/job_token from env or payload (incl. client_payload) and export JOB_TOKEN."""
+    cp = payload.get("client_payload") if isinstance(payload, dict) and isinstance(payload.get("client_payload"), dict) else {}
+    src = payload if isinstance(payload, dict) else {}
+    tok = str(
+        os.getenv("JOB_TOKEN")
+        or cp.get("jobToken")
+        or cp.get("job_token")
+        or src.get("jobToken")
+        or src.get("job_token")
+        or ""
+    ).strip()
+    if tok and not os.getenv("JOB_TOKEN"):
+        os.environ["JOB_TOKEN"] = tok
+    return tok
+
+
+def normalize_course_payload(payload: dict | None) -> dict:
+    """Unwrap client_payload/script_data and fall back to payload['batch'] for missing top-level keys."""
+    if not isinstance(payload, dict):
+        return {}
+    out = dict(payload)
+    if isinstance(out.get("client_payload"), dict):
+        out = dict(out["client_payload"])
+    if isinstance(out.get("script_data"), dict):
+        out = {**out, **out["script_data"]}
+    batch = out.get("batch")
+    if isinstance(batch, dict):
+        for key in _BATCH_FALLBACK_KEYS:
+            cur = out.get(key)
+            is_missing = cur is None or cur == "" or (key == "lessons" and not cur)
+            if is_missing and key in batch and batch[key] is not None:
+                out[key] = batch[key]
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Batch Course Video Renderer")
     parser.add_argument("--payload-file", default=None)
     args = parser.parse_args()
 
     payload = _load_payload(args.payload_file)
+    # Export JOB_TOKEN before calling /api/video/job-config (requires both x-webhook-secret + x-job-token)
+    extract_and_export_job_token(payload)
     from engine.job_config import hydrate_payload_from_job_config
     payload = hydrate_payload_from_job_config(payload)
-    if isinstance(payload.get("client_payload"), dict):
-        payload = payload["client_payload"]
-    if isinstance(payload.get("script_data"), dict):
-        payload = {**payload, **payload["script_data"]}
+    payload = normalize_course_payload(payload)
+    extract_and_export_job_token(payload)
+
     course_project_id = str(payload.get("course_project_id") or "")
     tenant_id = str(payload.get("tenant_id") or "")
-    job_token = str(os.getenv("JOB_TOKEN") or payload.get("job_token") or "").strip()
-    if job_token and not os.getenv("JOB_TOKEN"):
-        os.environ["JOB_TOKEN"] = job_token
     course_title = str(payload.get("course_title") or "Course")
     language = str(payload.get("language") or "en-IN")
     voice_provider = str(payload.get("voice_provider") or "sarvam")
     voice_id = payload.get("voice_id")
     bg_music_enabled = bool(payload.get("bg_music_enabled", False))
-    storage_prefix = str(payload.get("storage_prefix") or f"tenants/{tenant_id}").strip("/")
+    storage_prefix = str(
+        payload.get("storage_prefix") or payload.get("storage_path") or f"tenants/{tenant_id}"
+    ).strip("/")
     nextjs_app_url = (os.getenv("NEXTJS_APP_URL") or "").strip()
     callback_url = payload.get("callback_url") or (
         f"{nextjs_app_url.rstrip('/')}/api/course-studio/webhook"
@@ -233,6 +284,15 @@ def main() -> None:
         f"Starting course batch: project={course_project_id}, tenant={tenant_id}, "
         f"lang={language}, provider={voice_provider}, lessons={len(lessons)}"
     )
+    if not lessons:
+        print(
+            "ERROR: Course batch has 0 lessons after manifest/job-config hydration; exiting non-zero.",
+            flush=True,
+        )
+        sys.exit(1)
+
+    completed_count = 0
+    failed_count = 0
 
     for idx, lesson in enumerate(lessons):
         lesson_id = str(lesson.get("lesson_id") or f"lesson_{idx + 1}")
@@ -327,7 +387,9 @@ def main() -> None:
                 },
                 output_path=out_mp4,
             )
+            completed_count += 1
         except Exception as exc:
+            failed_count += 1
             print(f"ERROR rendering lesson {lesson_id}: {exc}")
             _post_webhook(
                 callback_url,
@@ -340,6 +402,13 @@ def main() -> None:
                     "error_message": str(exc),
                 },
             )
+
+    if completed_count == 0:
+        print(
+            f"ERROR: All {failed_count} course lesson(s) failed to render; exiting non-zero.",
+            flush=True,
+        )
+        sys.exit(1)
 
 
 if __name__ == "__main__":
