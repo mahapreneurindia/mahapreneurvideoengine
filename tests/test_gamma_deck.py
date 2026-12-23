@@ -28,6 +28,7 @@ from engine.gamma_deck import (
     extract_gamma_options,
     extract_key_metrics_verbatim,
     extract_verified_numeric_stat,
+    is_threshold_stat_value,
     resolve_logo_backdrop,
     search_gamma_explore_template,
     write_gamma_srt,
@@ -362,6 +363,68 @@ class TestGammaDeck(unittest.TestCase):
         self.assertEqual(tts_sarvam.LAST_TENANT_RULES_TOTAL, 2)
         self.assertEqual(tts_sarvam.LAST_RULES_TOTAL, 1)
         self.assertEqual(tts_sarvam.LAST_RULES_SKIPPED, 1)
+
+    def test_bookend_stitch_preserves_full_intro_body_outro_durations(self) -> None:
+        import subprocess
+        from engine.compositor import splice_course_slates_onto_video
+        from engine.doc_stitcher import _probe_duration
+
+        with tempfile.TemporaryDirectory() as td:
+            intro = os.path.join(td, "intro.mp4")
+            body = os.path.join(td, "body.mp4")
+            outro = os.path.join(td, "outro.mp4")
+            out = os.path.join(td, "final.mp4")
+            for p, dur, col, freq in ((intro, 2.5, "blue", 440), (body, 4.0, "green", 550), (outro, 2.5, "red", 660)):
+                subprocess.run(
+                    [
+                        "ffmpeg", "-y",
+                        "-f", "lavfi", "-i", f"color=c={col}:s=640x360:r=30:d={dur}",
+                        "-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=48000:duration={dur}",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", p,
+                    ],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            splice_course_slates_onto_video(body, intro, outro, 640, 360, out, td, fade_sec=0.25)
+            probe = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", out],
+                text=True,
+            )
+            durs = {line.split(",")[0]: float(line.split(",")[1]) for line in probe.strip().splitlines() if "," in line}
+            expected = 2.5 + 4.0 + 2.5 - 2 * 0.25
+            self.assertAlmostEqual(durs.get("video", 0.0), expected, delta=0.25)
+            self.assertAlmostEqual(durs.get("audio", 0.0), expected, delta=0.25)
+            self.assertAlmostEqual(_probe_duration(out), expected, delta=0.25)
+
+    def test_srt_keeps_1_day_atomic_and_threshold_disables_count_up(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "atomic.srt")
+            txt = "Consequently, fresh goods spoil in just 1 day at 22°C."
+            self.assertTrue(write_gamma_srt([{"duration": 4.0, "narration": txt}], srt_p, intro_offset_sec=0.0))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn("Consequently,", content)
+            self.assertIn("1 day", content)
+            for block in [b.strip() for b in content.strip().split("\n\n") if b.strip()]:
+                for line in block.splitlines()[2:]:
+                    self.assertLessEqual(len(line), 42)
+                    self.assertFalse(line.endswith(" 1"), f"Split '1' from 'day' in: {line!r}")
+
+        self.assertTrue(is_threshold_stat_value("pH above 4.6"))
+        self.assertTrue(is_threshold_stat_value("-18°C"))
+        self.assertTrue(is_threshold_stat_value("71.7°C"))
+        self.assertFalse(is_threshold_stat_value("42"))
+
+        deck_txt, _ = build_gamma_deck_input(
+            "Thermal Lesson",
+            [{"scene": "Pasteurization", "narration": "Check pasteurization temperatures carefully."}],
+            language="English",
+            language_code="en",
+            locked_facts=["Standard pasteurization target: 71.7°C for 15 seconds."],
+        )
+        self.assertIn("Standard pasteurization target: 71.7°C for 15 seconds.", deck_txt)
+        self.assertIn("Verified fact clauses", deck_txt)
 
 
 if __name__ == "__main__":

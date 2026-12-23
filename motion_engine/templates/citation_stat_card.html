@@ -304,7 +304,12 @@
         sourceFooter.style.display = 'none';
       }
 
-      const numMatch = rawStat.match(/^([^\d]*)([\d,]+(?:\.\d+)?)(.*)$/);
+      const isThresholdOrSigned = (
+        props.no_count_up === true ||
+        /^\s*-/.test(rawStat) ||
+        /(?:\bpH\b|°\s*[CF]|above|below|under|over|max|min|<=|>=|<|>|–)/i.test(rawStat)
+      );
+      const numMatch = isThresholdOrSigned ? null : rawStat.match(/^([^\d]*)([\d,]+(?:\.\d+)?)(.*)$/);
       let countConfig = null;
       if (numMatch) {
         const prefix = numMatch[1];

@@ -275,8 +275,9 @@ def build_gamma_deck_input(
     chapters: list[dict[str, Any]],
     language: str = "Marathi",
     language_code: str = "mr",
+    locked_facts: list[str] | None = None,
 ) -> tuple[str, int]:
-    """Build concise, non-redundant inputText with strict language, factual & clean-layout rules."""
+    """Build concise, non-redundant inputText with strict language, verbatim facts & clean-layout rules."""
     blocks: list[str] = []
     for idx, ch in enumerate(chapters):
         heading = str(ch.get("scene") or ch.get("title") or f"Slide {idx + 1}").strip()
@@ -304,6 +305,17 @@ def build_gamma_deck_input(
         part = f"## Section {idx + 1}: {heading}\n{directive}"
         if stat:
             part += f"\nKey Stat: {stat}"
+        card_facts = [str(f).strip() for f in (ch.get("locked_facts") or []) if str(f).strip()]
+        if not card_facts and locked_facts:
+            b_words = set(re.findall(r"[a-zA-Z0-9]{4,}", f"{heading} {narration}".lower()))
+            for lf in locked_facts:
+                lfs = str(lf or "").strip()
+                if lfs and (b_words & set(re.findall(r"[a-zA-Z0-9]{4,}", lfs.lower()))):
+                    card_facts.append(lfs)
+        if card_facts:
+            part += "\nVerified fact clauses (preserve exact label + value + duration/unit):\n" + "\n".join(
+                f"* {cf}" for cf in card_facts[:4]
+            )
         kpi_source = " ".join([heading, narration] + (raw_bullets or []))
         key_metrics = extract_key_metrics_verbatim(kpi_source, max_items=4)
         if key_metrics:
@@ -332,8 +344,9 @@ def build_gamma_deck_input(
             f"Do NOT write English headings or English body text.\n"
         )
     fact_rule = (
-        "FACTUAL INTEGRITY RULE: Preserve ALL decimal numbers, units, negatives, and ranges verbatim "
-        "(never round 4.6 to 4 or collapse 6-10 to 8). Visualize ONLY exact numbers explicitly supplied in the card text.\n"
+        "FACTUAL INTEGRITY RULE: Preserve ALL decimal numbers, units, negatives, ranges, process labels, and duration qualifiers verbatim "
+        "(e.g., never substitute a different process label, drop 'for 15 seconds', round 4.6 to 4, or collapse 6-10 to 8). "
+        "Visualize ONLY exact numbers explicitly supplied in the card text.\n"
     )
     visuals_policy = (
         "Visuals policy: strictly clean, bright, non-graphic, professional photography or flat diagrams only. "
@@ -763,6 +776,7 @@ def generate_gamma_deck_pngs(
     language: str = "English",
     language_code: str = "en",
     image_source: str = "pexels",
+    locked_facts: list[str] | None = None,
 ) -> list[str]:
     """Generate PNG slides via Gamma v1.0 (template-first or auto-theme, never both) or fallback."""
     width, height = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
@@ -781,7 +795,7 @@ def generate_gamma_deck_pngs(
             return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
     input_text, num_cards = build_gamma_deck_input(
-        video_title, chapters, language=language, language_code=language_code
+        video_title, chapters, language=language, language_code=language_code, locked_facts=locked_facts
     )
     fmt = "social" if aspect_ratio == "9:16" else "presentation"
     dims = "9x16" if aspect_ratio == "9:16" else "16x9"
@@ -999,10 +1013,11 @@ _LABEL_NUM_PAIR_RE = re.compile(r"\b(pH)\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
 
 
 def _group_atomic_tokens(text: str) -> list[str]:
-    """Group number+unit pairs (e.g. '1 day', 'pH 4.6', '2.5 minutes') so they never break across lines."""
-    protected = _NUM_UNIT_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", str(text or ""))
+    """Group number+unit pairs (e.g. '1 day', 'pH 4.6', '2.5 minutes') using explicit ASCII space split."""
+    normalized = " ".join(str(text or "").split())
+    protected = _NUM_UNIT_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", normalized)
     protected = _LABEL_NUM_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", protected)
-    return [tok for tok in protected.split() if tok]
+    return [tok for tok in protected.split(" ") if tok]
 
 
 def _wrap_srt_lines(text: str, max_chars: int = 42, max_lines: int = 2) -> list[str]:
@@ -1077,13 +1092,27 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
                 fine_clauses.extend(parts)
         for fc in fine_clauses:
             cues.extend(_chunk_tokens(fc))
-    return cues
+    # Merge tiny orphan trailing cues (<= 3 words) into neighbor when still fitting <= 82 chars
+    merged: list[str] = []
+    for c in cues:
+        if merged and len(c.split()) <= 3 and len(merged[-1]) + 1 + len(c) <= 82:
+            merged[-1] = f"{merged[-1]} {c}"
+        else:
+            merged.append(c)
+    return merged
+
+
+def is_threshold_stat_value(stat_val: str) -> bool:
+    """Return True when a stat is a threshold, pH, negative, temperature, or range (disable count-up)."""
+    s = str(stat_val or "").strip()
+    return bool(re.match(r"^\s*-", s) or re.search(r"(?:\bpH\b|°\s*[CF]|above|below|under|over|max|min|<=|>=|<|>|–)", s, re.IGNORECASE))
 
 
 def write_gamma_srt(
     timeline_items: list[dict[str, Any]],
     out_srt_path: str,
     intro_offset_sec: float = 0.0,
+    max_end_sec: float | None = None,
 ) -> bool:
     """Write monotonic UTF-8 SRT captions (<= 2 lines, <= 42 chars/line, punctuation intact, + intro offset)."""
     os.makedirs(os.path.dirname(os.path.abspath(out_srt_path)), exist_ok=True)
@@ -1117,6 +1146,8 @@ def write_gamma_srt(
             seg_end = (cursor + dur) if c_idx == len(cues) - 1 else min(cursor + dur - 0.04, seg_start + max(0.4, dur * frac))
             if seg_end <= seg_start:
                 seg_end = seg_start + 0.4
+            if max_end_sec is not None and seg_end > max_end_sec:
+                seg_end = max(seg_start + 0.1, float(max_end_sec))
             lines = _wrap_srt_lines(cue_txt, max_chars=42, max_lines=2)
             if lines:
                 blocks.append(
@@ -1328,6 +1359,7 @@ def render_gamma_deck_video(
                     )[:64]
                     ov_props = {
                         "hero_stat": stat_val,
+                        "no_count_up": is_threshold_stat_value(stat_val),
                         "claim_short": clean_claim,
                         "citation_label": badge_lbl,
                         "source_title": "" if badge_lbl != "SOURCE" else str(timeline_items[idx].get("source_title") or ""),

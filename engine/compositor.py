@@ -1095,6 +1095,19 @@ def splice_course_slates_onto_video(
         durations=durations,
     )
     subprocess.run(final_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    final_dur = _probe_duration(out_mp4)
+    expected_dur = sum(durations) - (fade_sec * max(0, len(durations) - 1))
+    print(
+        f"[CourseSlates] Stitched {len(durations)} segment(s): durations={[round(d, 2) for d in durations]} "
+        f"expected_dur={expected_dur:.2f}s final_dur={final_dur:.2f}s fade={fade_sec:.2f}s",
+        flush=True,
+    )
+    if expected_dur > 0 and final_dur < expected_dur - 0.35:
+        print(
+            f"WARNING: [CourseSlates] Truncated stitch detected! expected_dur={expected_dur:.2f}s "
+            f"final_dur={final_dur:.2f}s (diff={final_dur - expected_dur:.2f}s)",
+            flush=True,
+        )
     return out_mp4
 
 
