@@ -22,6 +22,7 @@ from engine.gamma_deck import (
     build_gamma_deck_input,
     build_ken_burns_vf,
     choose_effective_backdrop,
+    clean_slide_heading_label,
     condense_slide_brief,
     enforce_gamma_template_theme_exclusion,
     extract_gamma_options,
@@ -301,17 +302,44 @@ class TestGammaDeck(unittest.TestCase):
     def test_write_gamma_srt_monotonic_decimals_devanagari_and_intro_offset(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             srt_p = os.path.join(td, "captions.srt")
+            long_sent = (
+                "Most learners, practitioners, and buyers miss this rule: "
+                "standardize pH 4.6, heat to 71.7°C, cool to -18°C, and hold for 1 day "
+                "while logging 6–10 days shelf life accurately."
+            )
             items = [
-                {"duration": 4.0, "narration": "Maintain pH 4.6 and heat to 71.7°C. Verify log."},
+                {"duration": 10.0, "narration": long_sent},
                 {"duration": 3.0, "narration": "सुरुवात तपासणी पूर्ण झाली."},
             ]
-            ok = write_gamma_srt(items, srt_p, intro_offset_sec=2.8)
+            ok = write_gamma_srt(items, srt_p, intro_offset_sec=2.2)
             self.assertTrue(ok)
-            content = open(srt_p, "r", encoding="utf-8").read()
-            self.assertIn("00:00:02,800 -->", content)
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn("00:00:02,200 -->", content)
+            self.assertIn(",", content)
+            self.assertIn("rule:", content)
             self.assertIn("4.6", content)
             self.assertIn("71.7°C", content)
+            self.assertIn("-18°C", content)
+            self.assertIn("1 day", content)
             self.assertIn("सुरुवात तपासणी पूर्ण झाली.", content)
+            # Every caption line must strictly fit <= 42 chars and every cue <= 2 text lines
+            for block in [b.strip() for b in content.strip().split("\n\n") if b.strip()]:
+                lines = block.splitlines()
+                text_lines = lines[2:]
+                self.assertLessEqual(len(text_lines), 2, f"Cue has >2 lines: {block}")
+                for tl in text_lines:
+                    self.assertLessEqual(len(tl), 42, f"Line exceeds 42 chars ({len(tl)}): {tl!r}")
+                    self.assertFalse(tl.endswith(" 1"), f"Split number from unit at end of line: {tl!r}")
+
+            # Dynamic 0.0 offset starts right at 00:00:00,000
+            srt_zero = os.path.join(td, "zero.srt")
+            self.assertTrue(write_gamma_srt(items, srt_zero, intro_offset_sec=0.0))
+            with open(srt_zero, "r", encoding="utf-8") as fh:
+                self.assertIn("00:00:00,000 -->", fh.read())
+
+        self.assertEqual(clean_slide_heading_label("Beat 2 — Key Thermal Rules"), "Key Thermal Rules")
+        self.assertEqual(clean_slide_heading_label("Slide 3: Verification"), "Verification")
 
     def test_backdrop_aliases_course_meta_and_rules_total(self) -> None:
         self.assertEqual(resolve_logo_backdrop({"logo_backdrop": "light_pill"}, {"job_config": {"logo_backdrop": "dark_pill"}}), "light_pill")
@@ -327,9 +355,12 @@ class TestGammaDeck(unittest.TestCase):
         self.assertEqual(cm["next_lesson_title"], "Module Wrap")
 
         tts_sarvam.LAST_RULES_TOTAL = 0
+        tts_sarvam.LAST_TENANT_RULES_TOTAL = 0
         tts_sarvam.LAST_RULES_SKIPPED = 0
-        tts_sarvam._apply_word_map("Alpha Beta", {"Alpha": "अल्फा", "Beta": "Bayta"}, skip_indic=True)
-        self.assertEqual(tts_sarvam.LAST_RULES_TOTAL, 2)
+        tts_sarvam._apply_word_map("Alpha Beta", {"Alpha": "अल्फा", "Beta": "Bayta"}, skip_indic=True, is_tenant=True)
+        tts_sarvam._apply_word_map("Gamma", {"Gamma": "Gam-ma"}, skip_indic=True, is_tenant=False)
+        self.assertEqual(tts_sarvam.LAST_TENANT_RULES_TOTAL, 2)
+        self.assertEqual(tts_sarvam.LAST_RULES_TOTAL, 1)
         self.assertEqual(tts_sarvam.LAST_RULES_SKIPPED, 1)
 
 

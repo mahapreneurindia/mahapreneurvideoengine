@@ -230,13 +230,28 @@ def _render_slate_pillow_fallback(
     fill_w = max(24, int(inner_w * pct))
     draw.rounded_rectangle([inner_x, bar_y, inner_x + fill_w, bar_y + 16], radius=8, fill=(*accent, 255))
 
-    # Optional brand logo
+    # Optional brand logo with crisp luminance-safe pill backdrop (auto -> light_pill on dark slates)
     logo_path = (variables.get("brand_kit") or {}).get("logo_path") or ""
     if logo_path and os.path.isfile(logo_path):
         try:
+            bk = variables.get("brand_kit") or {}
+            bd_mode = str(bk.get("logo_backdrop") or bk.get("logoBackdrop") or "auto").strip().lower().replace(" ", "_")
+            if bd_mode in ("auto", "", "none"):
+                bd_mode = "light_pill"
             logo = Image.open(logo_path).convert("RGBA")
-            logo.thumbnail((120, 64), Image.Resampling.LANCZOS)
-            img.alpha_composite(logo, (width - inner_x - logo.width, pad_y + 36))
+            logo.thumbnail((168, 66), Image.Resampling.LANCZOS)
+            pad_x, pad_y = 18, 10
+            pw = logo.width + pad_x * 2
+            ph = logo.height + pad_y * 2
+            px2 = width - inner_x
+            px1 = max(inner_x, px2 - pw)
+            py1 = pad_y + 28
+            py2 = py1 + ph
+            if bd_mode == "light_pill":
+                draw.rounded_rectangle([px1, py1, px2, py2], radius=ph // 2, fill=(255, 255, 255, 240), outline=(15, 23, 42, 46), width=2)
+            elif bd_mode == "dark_pill":
+                draw.rounded_rectangle([px1, py1, px2, py2], radius=ph // 2, fill=(15, 23, 42, 230), outline=(255, 255, 255, 58), width=2)
+            img.alpha_composite(logo, (px1 + pad_x, py1 + pad_y))
         except Exception:
             pass
 

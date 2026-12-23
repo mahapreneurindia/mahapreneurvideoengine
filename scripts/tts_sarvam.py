@@ -79,6 +79,7 @@ def resolve_edge_voice(
 sarvam_quota_exhausted: bool = False
 LAST_SARVAM_REASON: str = "none"
 LAST_RULES_TOTAL: int = 0
+LAST_TENANT_RULES_TOTAL: int = 0
 LAST_RULES_SKIPPED: int = 0
 
 
@@ -210,9 +211,9 @@ def transliterate_marathi_text(text: str) -> str:
 _INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
 
 
-def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = False) -> str:
+def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = False, is_tenant: bool = False) -> str:
     """Apply longest-first, word-boundary-safe replacements for ASCII and Unicode tokens."""
-    global LAST_RULES_TOTAL, LAST_RULES_SKIPPED
+    global LAST_RULES_TOTAL, LAST_TENANT_RULES_TOTAL, LAST_RULES_SKIPPED
     if not mapping:
         return text
     out = text
@@ -233,7 +234,10 @@ def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = Fa
             out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
         else:
             out = out.replace(src, dst)
-    LAST_RULES_TOTAL += total_non_empty
+    if is_tenant:
+        LAST_TENANT_RULES_TOTAL += total_non_empty
+    else:
+        LAST_RULES_TOTAL += total_non_empty
     if skipped > 0:
         LAST_RULES_SKIPPED += skipped
         print(f"[TTS-RuleSkipped] lang=en skipped_non_latin={skipped}", flush=True)
@@ -314,7 +318,7 @@ def normalize_text_for_tts(
             out = apply_pronunciation_rules(out, custom_overrides, language=language)
         except Exception:
             if isinstance(custom_overrides, dict):
-                out = _apply_word_map(out, custom_overrides, skip_indic=is_english)
+                out = _apply_word_map(out, custom_overrides, skip_indic=is_english, is_tenant=True)
 
     # 2b. Optional brand_pronunciation or automatic CamelCase spacing (skip Indic overrides on English voices)
     b_name = str(brand_name or "").strip()

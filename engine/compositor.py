@@ -1098,8 +1098,23 @@ def splice_course_slates_onto_video(
     return out_mp4
 
 
-def composite_vp9_alpha_overlay(base_mp4: str, overlay_webm: str, out_mp4: str) -> str:
-    """Overlay a transparent VP9 WebM onto base_mp4, explicitly decoding with libvpx-vp9."""
+def composite_vp9_alpha_overlay(
+    base_mp4: str,
+    overlay_webm: str,
+    out_mp4: str,
+    *,
+    scale_factor: float = 1.0,
+    corner_margin: int = 36,
+) -> str:
+    """Overlay a transparent VP9 WebM onto base_mp4; optionally scale down to a bottom-right corner badge."""
+    sf = max(0.3, min(1.0, float(scale_factor or 1.0)))
+    if sf < 0.999:
+        fc = (
+            f"[1:v]scale=iw*{sf:.3f}:ih*{sf:.3f}[ov];"
+            f"[0:v][ov]overlay=W-w-{int(corner_margin)}:H-h-{int(corner_margin)}:shortest=1[vout]"
+        )
+    else:
+        fc = "[0:v][1:v]overlay=0:0:shortest=1[vout]"
     cmd = [
         "ffmpeg",
         "-y",
@@ -1110,7 +1125,7 @@ def composite_vp9_alpha_overlay(base_mp4: str, overlay_webm: str, out_mp4: str) 
         "-i",
         overlay_webm,
         "-filter_complex",
-        "[0:v][1:v]overlay=0:0:shortest=1[vout]",
+        fc,
         "-map",
         "[vout]",
         "-map",

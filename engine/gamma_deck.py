@@ -979,25 +979,105 @@ def _format_srt_timestamp(seconds: float) -> str:
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
 
 
+_SLIDE_PREFIX_RE = re.compile(
+    r"^\s*(?:beat|slide|step|section|part|chapter)\s*\d+\s*(?:[—–\-:]\s*)+",
+    re.IGNORECASE,
+)
+
+
+def clean_slide_heading_label(heading: str) -> str:
+    """Strip internal Beat/Slide/Step prefixes before rendering viewer-facing overlay text."""
+    s = str(heading or "").strip()
+    return _SLIDE_PREFIX_RE.sub("", s).strip()
+
+
+_NUM_UNIT_PAIR_RE = re.compile(
+    r"(-?\d+(?:[.,–-]\d+)*)\s+(days?|hrs?|hours?|mins?|minutes?|secs?|seconds?|weeks?|months?|years?|cm/hr|cm|mm|m/s|mg/kg|g/L|kg|mg|g|L|pH|percent|%)\b",
+    re.IGNORECASE,
+)
+_LABEL_NUM_PAIR_RE = re.compile(r"\b(pH)\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
+
+
+def _group_atomic_tokens(text: str) -> list[str]:
+    """Group number+unit pairs (e.g. '1 day', 'pH 4.6', '2.5 minutes') so they never break across lines."""
+    protected = _NUM_UNIT_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", str(text or ""))
+    protected = _LABEL_NUM_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", protected)
+    return [tok for tok in protected.split() if tok]
+
+
 def _wrap_srt_lines(text: str, max_chars: int = 42, max_lines: int = 2) -> list[str]:
-    words = [w for w in str(text or "").split() if w]
-    if not words:
+    """Wrap cue text strictly within max_chars per line (never dumping overflow onto line 2)."""
+    tokens = _group_atomic_tokens(text)
+    if not tokens:
         return []
     lines: list[str] = []
-    cur = words[0]
-    for w in words[1:]:
-        if len(cur) + 1 + len(w) <= max_chars:
-            cur = f"{cur} {w}"
+    cur = tokens[0].replace("\u00A0", " ")
+    for tok in tokens[1:]:
+        plain = tok.replace("\u00A0", " ")
+        if len(cur) + 1 + len(plain) <= max_chars:
+            cur = f"{cur} {plain}"
         else:
             lines.append(cur)
-            cur = w
-            if len(lines) >= max_lines - 1:
-                break
-    remaining_idx = sum(len(ln.split()) for ln in lines)
-    tail = " ".join(words[remaining_idx:]).strip()
-    if tail:
-        lines.append(tail)
+            cur = plain
+            if len(lines) >= max_lines:
+                return lines
+    lines.append(cur)
     return lines[:max_lines]
+
+
+def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
+    """Split long sentences at natural phrase/clause boundaries so every SRT cue stays <= 2 lines x 42 chars."""
+    sentences = _split_sentences_decimal_safe(text)
+    if not sentences:
+        return []
+
+    def _chunk_tokens(phrase: str) -> list[str]:
+        tokens = _group_atomic_tokens(phrase)
+        chunks: list[str] = []
+        buf: list[str] = []
+        line1_len = 0
+        line_num = 1
+        for tok in tokens:
+            plain = tok.replace("\u00A0", " ")
+            if not buf:
+                buf.append(plain)
+                line1_len = len(plain)
+                continue
+            cand_len = line1_len + 1 + len(plain)
+            if cand_len <= 42:
+                buf.append(plain)
+                line1_len = cand_len
+            elif line_num == 1 and len(plain) <= 42:
+                buf.append(plain)
+                line_num = 2
+                line1_len = len(plain)
+            else:
+                chunks.append(" ".join(buf))
+                buf = [plain]
+                line_num = 1
+                line1_len = len(plain)
+        if buf:
+            chunks.append(" ".join(buf))
+        return chunks
+
+    cues: list[str] = []
+    for sent in sentences:
+        if len(sent) <= max_cue_chars:
+            cues.extend(_chunk_tokens(sent))
+            continue
+        # First split on natural punctuation clauses (preserving punctuation on the left clause)
+        raw_clauses = [c.strip() for c in re.split(r"(?<=[,;:])\s+", sent) if c.strip()]
+        # Further split any clause still too long on natural conjunctions
+        fine_clauses: list[str] = []
+        for cl in raw_clauses:
+            if len(cl) <= max_cue_chars:
+                fine_clauses.append(cl)
+            else:
+                parts = [p.strip() for p in re.split(r"\s+(?=(?:while|whereas|because|and|but|or|so)\b)", cl, flags=re.IGNORECASE) if p.strip()]
+                fine_clauses.extend(parts)
+        for fc in fine_clauses:
+            cues.extend(_chunk_tokens(fc))
+    return cues
 
 
 def write_gamma_srt(
@@ -1005,29 +1085,39 @@ def write_gamma_srt(
     out_srt_path: str,
     intro_offset_sec: float = 0.0,
 ) -> bool:
-    """Write monotonic UTF-8 SRT captions aligned to each slide's audio duration (+ intro offset)."""
+    """Write monotonic UTF-8 SRT captions (<= 2 lines, <= 42 chars/line, punctuation intact, + intro offset)."""
     os.makedirs(os.path.dirname(os.path.abspath(out_srt_path)), exist_ok=True)
     cursor = max(0.0, float(intro_offset_sec))
     cue_idx = 1
     blocks: list[str] = []
     for item in timeline_items or []:
         dur = max(0.5, float(item.get("duration") or (float(item.get("end_sec") or 0.0) - float(item.get("start_sec") or 0.0)) or 4.0))
-        raw_txt = str(item.get("caption_text") or item.get("display_text") or item.get("narration") or item.get("marathi_narration") or item.get("script") or "").strip()
+        # Prefer original un-normalized narration so commas, colons, hyphens, and decimals remain intact
+        raw_txt = str(
+            item.get("display_narration")
+            or item.get("raw_narration")
+            or item.get("caption_text")
+            or item.get("display_text")
+            or item.get("narration")
+            or item.get("marathi_narration")
+            or item.get("script")
+            or ""
+        ).strip()
         if not raw_txt:
             cursor += dur
             continue
-        sentences = _split_sentences_decimal_safe(raw_txt)
-        if not sentences:
+        cues = _split_caption_clauses(raw_txt, max_cue_chars=80)
+        if not cues:
             cursor += dur
             continue
-        total_chars = max(1, sum(len(s) for s in sentences))
+        total_weight = max(1, sum(len(c) for c in cues))
         seg_start = cursor
-        for s_idx, sent in enumerate(sentences):
-            frac = len(sent) / float(total_chars)
-            seg_end = (cursor + dur) if s_idx == len(sentences) - 1 else min(cursor + dur - 0.05, seg_start + max(0.4, dur * frac))
+        for c_idx, cue_txt in enumerate(cues):
+            frac = len(cue_txt) / float(total_weight)
+            seg_end = (cursor + dur) if c_idx == len(cues) - 1 else min(cursor + dur - 0.04, seg_start + max(0.4, dur * frac))
             if seg_end <= seg_start:
                 seg_end = seg_start + 0.4
-            lines = _wrap_srt_lines(sent, max_chars=42, max_lines=2)
+            lines = _wrap_srt_lines(cue_txt, max_chars=42, max_lines=2)
             if lines:
                 blocks.append(
                     f"{cue_idx}\n"
@@ -1229,9 +1319,18 @@ def render_gamma_deck_video(
 
                     ov_webm = os.path.join(work_dir, f"gamma_stat_ov_{idx:03d}.webm")
                     bk = brand_kit if isinstance(brand_kit, dict) else {}
+                    badge_lbl = (
+                        "KEY FACT" if stat_src == "locked_fact"
+                        else ("KEY METRIC" if stat_src == "beat_metric" else "SOURCE")
+                    )
+                    clean_claim = clean_slide_heading_label(
+                        str(timeline_items[idx].get("scene") or timeline_items[idx].get("title") or "")
+                    )[:64]
                     ov_props = {
                         "hero_stat": stat_val,
-                        "claim_short": str(timeline_items[idx].get("scene") or timeline_items[idx].get("title") or "")[:64],
+                        "claim_short": clean_claim,
+                        "citation_label": badge_lbl,
+                        "source_title": "" if badge_lbl != "SOURCE" else str(timeline_items[idx].get("source_title") or ""),
                         "duration_sec": min(4.5, max(2.0, dur * 0.55)),
                         "brand_name": str(bk.get("brand_name") or "").strip(),
                         "primary_color": str(bk.get("primary_color") or bk.get("primary_hex") or "#0F766E"),
@@ -1246,7 +1345,7 @@ def render_gamma_deck_video(
                     )
                     if os.path.isfile(ov_webm):
                         ov_out = os.path.join(work_dir, f"gamma_card_anim_ov_{idx:03d}.mp4")
-                        composite_vp9_alpha_overlay(mp4_p, ov_webm, ov_out)
+                        composite_vp9_alpha_overlay(mp4_p, ov_webm, ov_out, scale_factor=0.62, corner_margin=36)
                         mp4_p = ov_out
                         overlays_applied += 1
                         last_overlay_idx = idx

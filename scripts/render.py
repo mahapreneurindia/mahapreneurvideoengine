@@ -2985,25 +2985,47 @@ def main() -> None:
                 locked_facts=gamma_locked_facts,
                 intro_offset_sec=intro_offset_sec,
             )
-        srt_out = str(result_gamma.get("srt_path") or "").strip()
-        if srt_out and os.path.isfile(srt_out):
-            try:
-                meta_p = os.path.join(WORK_DIR, "render_meta.json")
-                meta_d = json.load(open(meta_p, "r", encoding="utf-8")) if os.path.isfile(meta_p) else {}
-                meta_d["srt_path"] = srt_out
-                with open(meta_p, "w", encoding="utf-8") as mf:
-                    json.dump(meta_d, mf, indent=2)
-            except Exception:
-                pass
         print(f"[GammaDeck] Bookends: intro={b_intro} outro={b_outro} reason={b_reason}", flush=True)
         _finalize_with_course_slates(args.output)
+        # Re-measure actual rendered intro slate & final.mp4 durations so SRT matches bookends exactly
+        actual_intro_offset = 0.0
+        final_video_dur = float(result_gamma.get("total_duration") or 0.0)
+        try:
+            from engine.doc_stitcher import _probe_duration
+            if os.path.isfile(args.output):
+                final_video_dur = _probe_duration(args.output)
+            intro_slate_p = os.path.join(WORK_DIR, "course_norm_0.mp4")
+            if b_intro and os.path.isfile(intro_slate_p):
+                # Subtract the 0.25s xfade overlap so Beat 1 cue lands right when intro audio ends
+                actual_intro_offset = max(0.0, _probe_duration(intro_slate_p) - 0.25)
+        except Exception:
+            actual_intro_offset = max(0.0, intro_offset_sec - 0.25) if b_intro else 0.0
+        srt_out = os.path.join(WORK_DIR, "captions.srt")
+        srt_written = False
+        try:
+            from engine.gamma_deck import write_gamma_srt
+            srt_written = write_gamma_srt(timeline_items, srt_out, intro_offset_sec=actual_intro_offset)
+        except Exception as srt_exc:
+            print(f"[GammaDeck] SRT rewrite skipped ({type(srt_exc).__name__})")
+        try:
+            meta_p = os.path.join(WORK_DIR, "render_meta.json")
+            meta_d = json.load(open(meta_p, "r", encoding="utf-8")) if os.path.isfile(meta_p) else {}
+            if srt_written and os.path.isfile(srt_out):
+                meta_d["srt_path"] = srt_out
+            if final_video_dur > 0:
+                meta_d["total_duration"] = round(final_video_dur, 2)
+            with open(meta_p, "w", encoding="utf-8") as mf:
+                json.dump(meta_d, mf, indent=2)
+        except Exception:
+            pass
         try:
             import tts_sarvam as _ts_mod
             _s_reason = getattr(_ts_mod, "LAST_SARVAM_REASON", "none")
-            _r_total = int(getattr(_ts_mod, "LAST_RULES_TOTAL", 0))
+            _r_tenant = int(getattr(_ts_mod, "LAST_TENANT_RULES_TOTAL", 0))
+            _r_dict = int(getattr(_ts_mod, "LAST_RULES_TOTAL", 0))
             _r_skipped = int(getattr(_ts_mod, "LAST_RULES_SKIPPED", 0))
         except Exception:
-            _s_reason, _r_total, _r_skipped = "none", 0, 0
+            _s_reason, _r_tenant, _r_dict, _r_skipped = "none", 0, 0, 0
         _tpl_status = f"workspace_template_id={gamma_opts['gamma_template_id']}" if gamma_opts.get("gamma_template_id") else "no_template_configured"
         _cfg_bd = result_gamma.get("logo_backdrop", gamma_backdrop)
         _app_bd = result_gamma.get("logo_backdrop_applied", _cfg_bd)
@@ -3014,10 +3036,11 @@ def main() -> None:
         print(
             f"[RenderQA] path=gamma_deck lang={gamma_opts['language_code']} "
             f"tts_provider={str(data.get('tts_provider') or script_data.get('tts_provider') or 'edge-tts')} "
-            f"sarvam_reason={_s_reason} rules_total={_r_total} rules_skipped={_r_skipped} "
+            f"sarvam_reason={_s_reason} rules_total={_r_tenant}(dict={_r_dict}) rules_skipped={_r_skipped} "
             f"logo_backdrop={_cfg_bd}(applied={_app_bd}) "
             f"watermark={result_gamma.get('watermark', False)} gamma_condensed=True "
-            f"template_status={_tpl_status} srt_written={bool(result_gamma.get('srt_written', False))} "
+            f"template_status={_tpl_status} srt_written={srt_written} "
+            f"intro_offset={actual_intro_offset:.2f} final_duration={final_video_dur:.2f} "
             f"overlays={result_gamma.get('overlays_applied', 0)} intro={b_intro} outro={b_outro}",
             flush=True,
         )
