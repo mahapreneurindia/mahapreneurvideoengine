@@ -717,6 +717,51 @@ def _draw_blueprint_or_diagram(
     canvas.drawRRect(rrect, skia.Paint(Color=skia.ColorSetRGB(56, 189, 248), Style=skia.Paint.kStroke_Style, StrokeWidth=3.0, AntiAlias=True))
 
 
+def resolve_skia_logo_backdrop(mode: str | None) -> str:
+    """Normalize logo_backdrop enum for Skia brand pill rendering."""
+    val = str(mode or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if val in ("light_pill", "dark_pill", "transparent", "auto"):
+        return val
+    return "auto"
+
+
+def draw_brand_pill_skia(
+    canvas: skia.Canvas,
+    brand_name: str,
+    logo_backdrop: str,
+    right_x: float,
+    top_y: float,
+    measure_text,
+    draw_text,
+) -> None:
+    """Draw a legible top-right brand pill obeying light_pill / dark_pill / auto / transparent."""
+    if not brand_name:
+        return
+    eff = resolve_skia_logo_backdrop(logo_backdrop)
+    if eff == "auto":
+        # Slide header canvas is dark slate (#0F172A -> luma ~20), so auto picks crisp light_pill
+        eff = "light_pill"
+    tw = measure_text(brand_name, 22.0)
+    pw = tw + 36.0
+    ph = 44.0
+    px = right_x - pw
+    if eff == "light_pill":
+        canvas.drawRRect(
+            skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(px, top_y, pw, ph), 22.0, 22.0),
+            skia.Paint(Color=skia.ColorSetARGB(235, 255, 255, 255), AntiAlias=True),
+        )
+        txt_col = skia.ColorSetRGB(15, 23, 42)
+    elif eff == "dark_pill":
+        canvas.drawRRect(
+            skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(px, top_y, pw, ph), 22.0, 22.0),
+            skia.Paint(Color=skia.ColorSetARGB(220, 15, 23, 42), AntiAlias=True),
+        )
+        txt_col = skia.ColorSetRGB(248, 250, 252)
+    else:
+        txt_col = skia.ColorSetRGB(203, 213, 225)
+    draw_text(canvas, brand_name, px + 18.0, top_y + 29.0, 22.0, skia.Paint(Color=txt_col, AntiAlias=True))
+
+
 def render_lesson_video(
     lesson_meta: dict,
     timeline: list[dict],
@@ -740,6 +785,7 @@ def render_lesson_video(
     primary_rgb = parse_hex_rgb(lesson_meta.get("primary_color"), (15, 118, 110))
     accent_rgb = parse_hex_rgb(lesson_meta.get("accent_color"), (245, 158, 11))
     brand_name = str(lesson_meta.get("brand_name") or "").strip()
+    logo_backdrop = resolve_skia_logo_backdrop(lesson_meta.get("logo_backdrop"))
     visual_seed = int(lesson_meta.get("visual_seed") or 0)
     include_intro = bool(lesson_meta.get("include_intro", False))
     include_outro = bool(lesson_meta.get("include_outro", False))
@@ -916,8 +962,7 @@ def render_lesson_video(
                     if hlines:
                         _draw_text(canvas, hlines[0], 96.0, 102.0, hsize, skia.Paint(Color=skia.ColorSetRGB(248, 250, 252), AntiAlias=True), latin_path, deva_path)
                 if brand_name:
-                    bw = _m(brand_name, 22.0)
-                    _dt(canvas, brand_name, WIDTH - 260.0 - bw, 96.0, 22.0, skia.Paint(Color=skia.ColorSetRGB(148, 163, 184), AntiAlias=True))
+                    draw_brand_pill_skia(canvas, brand_name, logo_backdrop, WIDTH - 236.0, 64.0, _m, _dt)
 
                 chap_pill = f"{active['index'] + 1:02d} / {len(timeline):02d}"
                 cw = _measure_text(chap_pill, 26.0, latin_path, deva_path)

@@ -2950,6 +2950,8 @@ def main() -> None:
             raw_logo = str(brand_kit.get("logo_path") or brand_kit.get("logo_url") or "").strip()
             if raw_logo and os.path.isfile(raw_logo):
                 gamma_logo_path = raw_logo
+        from engine.gamma_deck import resolve_logo_backdrop
+        gamma_backdrop = resolve_logo_backdrop(brand_kit if isinstance(brand_kit, dict) else {}, payload)
         with telemetry_stage("render_ms", WORK_DIR):
             result_gamma = render_gamma_deck_video(
                 png_cards=png_cards,
@@ -2965,8 +2967,28 @@ def main() -> None:
                 pacing_preset=pacing_preset,
                 brand_logo_path=gamma_logo_path,
                 brand_kit=brand_kit if isinstance(brand_kit, dict) else {},
+                logo_backdrop=gamma_backdrop,
             )
+        b_intro = bool(course_meta.get("include_intro_slate")) if course_meta else False
+        b_outro = bool(course_meta.get("include_outro_bridge")) if course_meta else False
+        b_reason = "ok" if course_meta else "no_course_meta_or_flags"
+        print(f"[GammaDeck] Bookends: intro={b_intro} outro={b_outro} reason={b_reason}", flush=True)
         _finalize_with_course_slates(args.output)
+        try:
+            import tts_sarvam as _ts_mod
+            _s_reason = getattr(_ts_mod, "LAST_SARVAM_REASON", "none")
+            _r_skipped = int(getattr(_ts_mod, "LAST_RULES_SKIPPED", 0))
+        except Exception:
+            _s_reason, _r_skipped = "none", 0
+        print(
+            f"[RenderQA] path=gamma_deck lang={gamma_opts['language_code']} "
+            f"tts_provider={str(data.get('tts_provider') or script_data.get('tts_provider') or 'edge-tts')} "
+            f"sarvam_reason={_s_reason} rules_skipped={_r_skipped} "
+            f"logo_backdrop={result_gamma.get('logo_backdrop', gamma_backdrop)} "
+            f"watermark={result_gamma.get('watermark', False)} gamma_condensed=True "
+            f"overlays={result_gamma.get('overlays_applied', 0)} intro={b_intro} outro={b_outro}",
+            flush=True,
+        )
         print(f"Final gamma_deck video saved to {args.output}: {result_gamma}", flush=True)
         return
 

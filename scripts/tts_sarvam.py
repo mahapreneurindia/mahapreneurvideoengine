@@ -77,6 +77,8 @@ def resolve_edge_voice(
     return _EDGE_VOICES[short][g]
 
 sarvam_quota_exhausted: bool = False
+LAST_SARVAM_REASON: str = "none"
+LAST_RULES_SKIPPED: int = 0
 
 
 def is_sarvam_quota_exhausted() -> bool:
@@ -209,9 +211,11 @@ _INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
 
 def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = False) -> str:
     """Apply longest-first, word-boundary-safe replacements for ASCII and Unicode tokens."""
+    global LAST_RULES_SKIPPED
     if not mapping:
         return text
     out = text
+    skipped = 0
     for src in sorted(mapping.keys(), key=len, reverse=True):
         raw_dst = mapping[src]
         if raw_dst is None:
@@ -220,11 +224,15 @@ def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = Fa
         if not src or not dst.strip():
             continue
         if skip_indic and _INDIC_SCRIPT_RE.search(dst):
+            skipped += 1
             continue
         if re.fullmatch(r"[A-Za-z0-9_.-]+", src):
             out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
         else:
             out = out.replace(src, dst)
+    if skipped > 0:
+        LAST_RULES_SKIPPED += skipped
+        print(f"[TTS-RuleSkipped] lang=en skipped_non_latin={skipped}", flush=True)
     return out
 
 
@@ -690,6 +698,8 @@ def _request_sarvam_chunks(
                     continue
                 print(f"Sarvam API 200 response missing 'audios': {response.text}")
             elif response.status_code == 402 or "insufficient_quota_error" in response.text:
+                global LAST_SARVAM_REASON
+                LAST_SARVAM_REASON = "http_402"
                 mark_sarvam_quota_exhausted(f"TTS HTTP {response.status_code}")
             else:
                 print(f"Sarvam API error ({response.status_code}) for {label}: {response.text}")
@@ -792,11 +802,13 @@ def synthesize_marathi_tts(
         tts_model=tts_model, speaker=effective_speaker, lang_code=target_lang
     )
 
+    global LAST_SARVAM_REASON
     if provider == "sarvam":
         if key and not is_sarvam_quota_exhausted():
             chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)
 
             if _request_sarvam_chunks(chunks, output_path, key, target_lang, resolved_speaker, model, label):
+                LAST_SARVAM_REASON = "ok"
                 try:
                     from engine.telemetry import set_tts_provider
                     set_tts_provider("sarvam")
@@ -809,18 +821,24 @@ def synthesize_marathi_tts(
                 fb_speaker = resolved_speaker if resolved_speaker.lower() in CLASSIC_V3_SPEAKERS else "shubh"
                 print(f"Falling back from {model} to {DEFAULT_SARVAM_MODEL} (speaker={fb_speaker}) for {label}...")
                 if _request_sarvam_chunks(chunks, output_path, key, target_lang, fb_speaker, DEFAULT_SARVAM_MODEL, label):
+                    LAST_SARVAM_REASON = "ok_v3_fallback"
                     try:
                         from engine.telemetry import set_tts_provider
                         set_tts_provider("sarvam")
                     except Exception:
                         pass
                     return output_path
-            print(f"[TTS] Sarvam synthesis failed for {label} (quota_exhausted={is_sarvam_quota_exhausted()}); falling back to edge-tts.", flush=True)
+            if LAST_SARVAM_REASON in ("none", "ok"):
+                LAST_SARVAM_REASON = "quota_exhausted" if is_sarvam_quota_exhausted() else "sarvam_failed"
+            print(f"[TTS] Sarvam synthesis failed for {label} [reason={LAST_SARVAM_REASON}]; falling back to edge-tts.", flush=True)
         elif is_sarvam_quota_exhausted():
-            print(f"[SarvamCircuitBreaker] Skipping opt-in Sarvam TTS for {label}; using edge-tts directly.")
+            LAST_SARVAM_REASON = "quota_exhausted"
+            print(f"[SarvamCircuitBreaker] Skipping opt-in Sarvam TTS for {label} [reason=quota_exhausted]; using edge-tts directly.")
         else:
-            print(f"WARNING: SARVAM_API_KEY is missing for opt-in Sarvam {label}; using edge-tts.")
+            LAST_SARVAM_REASON = "missing_key"
+            print(f"WARNING: SARVAM_API_KEY is missing for opt-in Sarvam {label} [reason=missing_key]; using edge-tts.")
     else:
+        LAST_SARVAM_REASON = "budget_degraded" if is_budget_degraded else "provider_edge_tts"
         reason = "budget_degraded=True" if is_budget_degraded else f"tts_provider={provider}"
         print(f"[TTS] Skipping Sarvam for {label} ({reason}); using edge-tts.", flush=True)
 

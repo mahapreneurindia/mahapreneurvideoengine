@@ -372,6 +372,14 @@ def main() -> None:
                 nxt = lessons[idx + 1]
                 if isinstance(nxt, dict):
                     _next_lesson_title = str(nxt.get("lesson_title") or nxt.get("title") or "").strip()
+            _logo_backdrop = str(
+                _bk.get("logo_backdrop")
+                or _bk.get("logoBackdrop")
+                or payload.get("logo_backdrop")
+                or payload.get("logoBackdrop")
+                or payload.get("brand_logo_backdrop")
+                or "auto"
+            ).strip()
             render_lesson_video(
                 lesson_meta={
                     "course_title": course_title,
@@ -385,6 +393,7 @@ def main() -> None:
                     "outro_cta": str(lesson.get("outro_cta") or payload.get("outro_cta") or "").strip(),
                     "next_lesson_title": _next_lesson_title,
                     "brand_name": str(_bk.get("brand_name") or payload.get("brand_name") or ""),
+                    "logo_backdrop": _logo_backdrop,
                     "primary_color": str(_bk.get("primary_color") or payload.get("primary_color") or ""),
                     "accent_color": str(_bk.get("accent_color") or payload.get("accent_color") or ""),
                     "visual_seed": int(
@@ -397,6 +406,13 @@ def main() -> None:
                 audio_path=lesson_audio,
                 total_duration=cursor,
                 output_path=out_mp4,
+            )
+            print(
+                f"[RenderQA] path=course_engine lang={language} tts_provider={voice_provider} "
+                f"sarvam_reason=logged_per_chapter rules_skipped=0 logo_backdrop={_logo_backdrop} "
+                f"watermark={bool(_bk.get('brand_name') or payload.get('brand_name'))} "
+                f"gamma_condensed=False overlays=0 intro={_include_intro} outro={_include_outro}",
+                flush=True,
             )
 
             # Use traversal-free per-lesson basename & batch course_project_id (bound to jobToken)

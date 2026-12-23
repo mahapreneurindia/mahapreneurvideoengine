@@ -18,29 +18,53 @@ ASSETS_SFX_DIR = REPO_ROOT / "assets" / "sfx"
 
 
 def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Parse optional course_meta from payload or payload.metadata; return None if absent/empty."""
+    """Parse course_meta from nested dict OR top-level/script_data include_intro/include_outro flags."""
     if not isinstance(payload, dict):
         return None
     meta_obj = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
     data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    script_data = payload.get("script_data") if isinstance(payload.get("script_data"), dict) else {}
     raw = None
-    for src in (payload, meta_obj, data_obj):
+    for src in (payload, meta_obj, data_obj, script_data):
         if isinstance(src, dict) and isinstance(src.get("course_meta"), dict) and src["course_meta"]:
             raw = src["course_meta"]
             break
-    if not raw:
+
+    def _pick_any(*keys: str) -> Any:
+        for src in (raw or {}, script_data, data_obj, meta_obj, payload):
+            if isinstance(src, dict):
+                for k in keys:
+                    if k in src and src[k] is not None and src[k] != "":
+                        return src[k]
         return None
 
-    lesson_num = max(1, int(raw.get("lesson_number") or 1))
-    total_lessons = max(lesson_num, int(raw.get("total_lessons") or lesson_num))
+    if not raw:
+        has_inc_intro = _pick_any("include_intro", "includeIntro", "include_intro_slate")
+        has_inc_outro = _pick_any("include_outro", "includeOutro", "include_outro_bridge")
+        if has_inc_intro is None and has_inc_outro is None:
+            return None
+        if not bool(has_inc_intro) and not bool(has_inc_outro):
+            return None
+        raw = {}
+
+    lesson_num = max(1, int(_pick_any("lesson_number", "lesson_index", "lessonIndex") or 1))
+    total_lessons = max(lesson_num, int(_pick_any("total_lessons", "totalLessons") or lesson_num))
     return {
-        "course_title": str(raw.get("course_title") or "").strip(),
+        "course_title": str(_pick_any("course_title", "courseTitle") or "").strip(),
         "lesson_number": lesson_num,
         "total_lessons": total_lessons,
-        "lesson_title": str(raw.get("lesson_title") or "").strip(),
-        "next_lesson_title": str(raw.get("next_lesson_title") or "").strip(),
-        "include_intro_slate": bool(raw.get("include_intro_slate", True)),
-        "include_outro_bridge": bool(raw.get("include_outro_bridge", True)),
+        "lesson_title": str(_pick_any("lesson_title", "lessonTitle", "title") or "").strip(),
+        "next_lesson_title": str(_pick_any("next_lesson_title", "nextLessonTitle") or "").strip(),
+        "include_intro_slate": bool(
+            _pick_any("include_intro_slate", "include_intro", "includeIntro")
+            if _pick_any("include_intro_slate", "include_intro", "includeIntro") is not None
+            else True
+        ),
+        "include_outro_bridge": bool(
+            _pick_any("include_outro_bridge", "include_outro", "includeOutro")
+            if _pick_any("include_outro_bridge", "include_outro", "includeOutro") is not None
+            else True
+        ),
     }
 
 

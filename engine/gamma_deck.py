@@ -76,17 +76,182 @@ def resolve_gamma_api_key(payload: dict[str, Any] | None = None) -> str:
     return key
 
 
+_FILLER_LEAD_RE = re.compile(
+    r"^(?:in this (?:section|lesson|module|slide|video|part),?\s*|"
+    r"it is important to (?:note|remember|understand) that\s+|"
+    r"as we (?:can see|discussed|know),?\s*|"
+    r"let'?s (?:look at|explore|examine|review)\s+)",
+    re.IGNORECASE,
+)
+
+
+def _split_sentences_decimal_safe(text: str) -> list[str]:
+    """Split text into sentences while protecting decimals (4.6, 3.3) and common abbreviations."""
+    cleaned = re.sub(r"\s+", " ", str(text or "").strip())
+    if not cleaned:
+        return []
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x00", cleaned)
+    protected = re.sub(
+        r"\b(e\.g|i\.e|Dr|Mr|Mrs|Ms|Prof|vs|No|Rs|U\.S|U\.K|etc)\.",
+        lambda m: m.group(0).replace(".", "\x00"),
+        protected,
+        flags=re.IGNORECASE,
+    )
+    return [s.replace("\x00", ".").strip() for s in re.split(r"(?<=[।.!?])\s+", protected) if s.strip()]
+
+
+def _trim_words_clean(text: str, max_words: int) -> str:
+    """Trim cleanly at a word boundary without mid-word truncation."""
+    words = [w for w in str(text or "").split() if w]
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[: max(1, max_words)]).rstrip(",;:-—–")
+
+
+def condense_slide_brief(
+    heading: str,
+    narration_or_bullets: str | list[str],
+    max_bullets: int = 4,
+    max_words_per_bullet: int = 12,
+    max_card_words: int = 45,
+) -> list[str]:
+    """Condense verbatim narration into crisp non-redundant bullets while keeping decimals intact."""
+    if isinstance(narration_or_bullets, list):
+        raw_items = [str(x or "").strip() for x in narration_or_bullets if str(x or "").strip()]
+    else:
+        raw_items = _split_sentences_decimal_safe(str(narration_or_bullets or ""))
+
+    bullets: list[str] = []
+    used_words = len(str(heading or "").split())
+    seen: set[str] = set()
+    for item in raw_items:
+        if len(bullets) >= max_bullets:
+            break
+        cleaned = _FILLER_LEAD_RE.sub("", item).strip(" -•*\t")
+        if not cleaned:
+            continue
+        remaining = max_card_words - used_words
+        if remaining < 3:
+            break
+        cap = min(max_words_per_bullet, remaining)
+        brief = _trim_words_clean(cleaned, cap)
+        sig = re.sub(r"\W+", "", brief.lower())
+        if not brief or sig in seen:
+            continue
+        seen.add(sig)
+        bullets.append(brief)
+        used_words += len(brief.split())
+    return bullets
+
+
+def enforce_gamma_template_theme_exclusion(req_body: dict[str, Any]) -> dict[str, Any]:
+    """Guarantee templateId and themeId are never both sent in the same Gamma v1.0 POST body."""
+    body = dict(req_body or {})
+    if body.get("templateId") and body.get("themeId"):
+        print("[GammaDeck] Mutual exclusion guard: dropping themeId because templateId is set.")
+        body.pop("themeId", None)
+    return body
+
+
+_ALLOWED_LOGO_BACKDROPS = ("light_pill", "dark_pill", "transparent", "auto")
+
+
+def resolve_logo_backdrop(brand_kit: dict[str, Any] | None, payload: dict[str, Any] | None = None) -> str:
+    """Resolve logo_backdrop enum from brand_kit or payload (default 'auto' for cross-tenant legibility)."""
+    sources: list[dict[str, Any]] = []
+    if isinstance(brand_kit, dict):
+        sources.append(brand_kit)
+    if isinstance(payload, dict):
+        for nested in ("script_data", "data"):
+            sub = payload.get(nested)
+            if isinstance(sub, dict):
+                sources.append(sub)
+        sources.append(payload)
+    for src in sources:
+        for key in ("logo_backdrop", "logoBackdrop", "brand_logo_backdrop"):
+            val = str(src.get(key) or "").strip().lower().replace(" ", "_").replace("-", "_")
+            if val in _ALLOWED_LOGO_BACKDROPS:
+                return val
+    return "auto"
+
+
+def choose_effective_backdrop(mode: str, mean_luma: float) -> str:
+    """Choose effective pill style given requested mode and top-right ROI mean luminance (0..255)."""
+    norm = mode if mode in _ALLOWED_LOGO_BACKDROPS else "auto"
+    if norm == "auto":
+        return "light_pill" if float(mean_luma) < 155.0 else "transparent"
+    return norm
+
+
+def apply_logo_watermark_pil(
+    card_png: str,
+    logo_path: str,
+    dst_png: str | None = None,
+    backdrop_mode: str = "auto",
+) -> str:
+    """Composite a top-right Brand Kit logo watermark with luminance-safe pill backdrop."""
+    out_path = dst_png or card_png
+    with Image.open(card_png) as base_im, Image.open(logo_path) as logo_im:
+        canvas = base_im.convert("RGBA")
+        cw, ch = canvas.size
+        logo_rgba = logo_im.convert("RGBA")
+        target_h = max(32, int(ch * 0.048))
+        ratio = target_h / max(1.0, float(logo_rgba.height))
+        target_w = min(int(cw * 0.16), max(24, int(round(logo_rgba.width * ratio))))
+        if logo_rgba.width > target_w:
+            logo_rgba = ImageOps.contain(logo_rgba, (target_w, target_h), method=Image.Resampling.LANCZOS)
+        else:
+            logo_rgba = logo_rgba.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+        pad_x, pad_y = 16, 10
+        pill_w = logo_rgba.width + pad_x * 2
+        pill_h = logo_rgba.height + pad_y * 2
+        px2 = cw - 32
+        px1 = max(12, px2 - pill_w)
+        py1 = 24
+        py2 = py1 + pill_h
+
+        roi = canvas.crop((px1, py1, px2, py2)).convert("L")
+        hist = roi.histogram()
+        total_px = max(1, sum(hist))
+        mean_luma = sum(val * cnt for val, cnt in enumerate(hist)) / float(total_px)
+        eff_mode = choose_effective_backdrop(backdrop_mode, mean_luma)
+
+        overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(overlay, "RGBA")
+        radius = max(10, pill_h // 2)
+        if eff_mode == "light_pill":
+            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(255, 255, 255, 232), outline=(15, 23, 42, 42), width=2)
+        elif eff_mode == "dark_pill":
+            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(15, 23, 42, 215), outline=(255, 255, 255, 48), width=2)
+
+        lx = px1 + (pill_w - logo_rgba.width) // 2
+        ly = py1 + (pill_h - logo_rgba.height) // 2
+        overlay.paste(logo_rgba, (lx, ly), logo_rgba)
+        composed = Image.alpha_composite(canvas, overlay).convert("RGB")
+        composed.save(out_path, "PNG")
+    return out_path
+
+
 def build_gamma_deck_input(
     video_title: str,
     chapters: list[dict[str, Any]],
     language: str = "Marathi",
     language_code: str = "mr",
 ) -> tuple[str, int]:
-    """Build structured inputText with strict language rule and per-card visual directives."""
+    """Build concise, non-redundant inputText with strict language, factual & clean-layout rules."""
     blocks: list[str] = []
     for idx, ch in enumerate(chapters):
         heading = str(ch.get("scene") or ch.get("title") or f"Slide {idx + 1}").strip()
         narration = str(ch.get("marathi_narration") or ch.get("narration") or ch.get("script") or "").strip()
+        raw_bullets = ch.get("bullets") if isinstance(ch.get("bullets"), list) else None
+        concise_bullets = condense_slide_brief(
+            heading,
+            raw_bullets if raw_bullets else narration,
+            max_bullets=4,
+            max_words_per_bullet=12,
+            max_card_words=45,
+        )
         stat = str(ch.get("highlight_stat") or "").strip()
         low = f"{heading} {narration}".lower()
 
@@ -102,8 +267,8 @@ def build_gamma_deck_input(
         part = f"# {heading}\n{directive}"
         if stat:
             part += f"\nKey Stat: {stat}"
-        if narration:
-            part += f"\n{narration}"
+        if concise_bullets:
+            part += "\n" + "\n".join(f"- {b}" for b in concise_bullets)
         blocks.append(part)
 
     if not blocks:
@@ -127,9 +292,9 @@ def build_gamma_deck_input(
         "Do NOT invent intermediate chart points, fabricate trends, or collapse numeric ranges (e.g. keep '6-10' as '6-10', never '8').\n"
     )
     layout_rule = (
-        "CLEAN LAYOUT RULE: Use widescreen 16:9 presentation layout, high-contrast typography, short concise bullets, "
-        "large readable text, and neutral professional photography. Avoid graphic/harsh imagery and avoid dense "
-        "dark-box fishbone or mindmap text diagrams.\n\n"
+        "CLEAN LAYOUT RULE: Concise bullets only (never verbatim paragraphs), widescreen 16:9 presentation layout, "
+        "balanced canvas usage, high-contrast typography, large readable text, and crisp neutral photography "
+        "(no glossy glare, harsh reflections, graphic imagery, or dense dark-box fishbone/mindmap text diagrams).\n\n"
     )
     input_text = lang_rule + fact_rule + layout_rule + "\n---\n".join(blocks)
     num_cards = max(4, min(40, len(chapters) or 4))
@@ -632,13 +797,13 @@ def generate_gamma_deck_pngs(
                 )
             req_body: dict[str, Any] = {
                 "inputText": input_text,
-                "textMode": "condense" if len(input_text) > 2500 else "preserve",
+                "textMode": "condense",
                 "format": fmt,
                 "numCards": num_cards,
                 "cardOptions": {"dimensions": dims},
                 "textOptions": {
                     "language": language_code,
-                    "amount": "medium",
+                    "amount": "brief",
                     "tone": "authoritative, engaging",
                 },
                 "imageOptions": image_options,
@@ -647,6 +812,7 @@ def generate_gamma_deck_pngs(
             }
             if matched_theme_id:
                 req_body["themeId"] = matched_theme_id
+            req_body = enforce_gamma_template_theme_exclusion(req_body)
             print(f"[GammaDeck] Path B: POST /v1.0/generations (numCards={num_cards}, lang={language_code}, themeId={matched_theme_id})...")
             resp = _gamma_request_with_backoff(
                 "POST", f"{GAMMA_API_BASE}/generations", headers=headers, json_body=req_body, timeout=30
@@ -716,15 +882,15 @@ def extract_verified_numeric_stat(item: dict[str, Any]) -> str | None:
 
 
 def build_ken_burns_vf(width: int, height: int, frames: int, index: int, fps: int = 30) -> str:
-    """Build smooth alternating Ken Burns zoompan filter expression (1.00 <-> 1.04)."""
+    """Build 2x Lanczos-supersampled smooth alternating Ken Burns filter (1.00 <-> 1.025, anti-shimmer)."""
     if index % 2 == 0:
-        z_expr = "min(zoom+0.0004,1.04)"
+        z_expr = "min(zoom+0.00025,1.025)"
         x_expr = "iw/2-(iw/zoom/2)"
     else:
-        z_expr = "max(1.04-on*0.00035,1.00)"
-        x_expr = "iw/2-(iw/zoom/2)+on*0.20"
+        z_expr = "max(1.025-on*0.00022,1.00)"
+        x_expr = "iw/2-(iw/zoom/2)+on*0.12"
     return (
-        f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,"
+        f"scale={width * 2}:{height * 2}:flags=lanczos:force_original_aspect_ratio=increase,"
         f"crop={width * 2}:{height * 2},"
         f"zoompan=z='{z_expr}':x='{x_expr}':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps},"
         f"setsar=1,format=yuv420p"
@@ -739,31 +905,27 @@ def _animate_card_ken_burns(
     duration: float,
     index: int,
     brand_logo_path: str | None = None,
+    logo_backdrop: str = "auto",
 ) -> str:
-    """Animate a single PNG card with subtle alternating Ken Burns motion (1.00 <-> 1.04) & optional logo."""
+    """Animate a single PNG card with anti-shimmer Ken Burns motion & luminance-safe logo pill."""
     dur = max(1.5, float(duration))
     fps = 30
     frames = max(45, int(round(dur * fps)))
+    src_png = card_png
+    if brand_logo_path and os.path.isfile(brand_logo_path):
+        stamped = f"{out_mp4}.logo.png"
+        try:
+            apply_logo_watermark_pil(card_png, brand_logo_path, dst_png=stamped, backdrop_mode=logo_backdrop)
+            src_png = stamped
+        except Exception as wm_exc:
+            print(f"[GammaDeck] Logo watermark skipped for card {index} ({wm_exc})")
+
     vf = build_ken_burns_vf(width, height, frames, index, fps=fps)
-
-    cmd = ["ffmpeg", "-y", "-loop", "1", "-i", card_png]
-    use_logo = bool(brand_logo_path and os.path.isfile(brand_logo_path))
-    if use_logo:
-        cmd.extend(["-i", brand_logo_path])
-        logo_h = max(36, int(height * 0.055))
-        fc = (
-            f"[0:v]{vf}[bg];"
-            f"[1:v]scale=-1:{logo_h},format=rgba,colorchannelmixer=aa=0.82[lg];"
-            f"[bg][lg]overlay=W-w-36:28,format=yuv420p[vout]"
-        )
-        cmd.extend(["-t", f"{dur:.3f}", "-filter_complex", fc, "-map", "[vout]"])
-    else:
-        cmd.extend(["-t", f"{dur:.3f}", "-vf", vf])
-
-    cmd.extend([
-        "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+    cmd = [
+        "ffmpeg", "-y", "-loop", "1", "-i", src_png, "-t", f"{dur:.3f}",
+        "-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "21",
         "-pix_fmt", "yuv420p", "-an", out_mp4,
-    ])
+    ]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"Gamma card Ken Burns FFmpeg failed (card {index}): {proc.stderr[-400:]}")
@@ -785,8 +947,9 @@ def render_gamma_deck_video(
     brand_logo_path: str | None = None,
     brand_kit: dict[str, Any] | None = None,
     enable_stat_overlays: bool = True,
+    logo_backdrop: str = "auto",
 ) -> dict[str, Any]:
-    """Animate PNG cards with Ken Burns motion, optional logo watermark, 0.3s cross-dissolves, and safe overlays."""
+    """Animate PNG cards with anti-shimmer Ken Burns, logo pill watermark, cross-dissolves & diagnostics."""
     if not png_cards:
         raise ValueError("render_gamma_deck_video requires at least 1 PNG card")
 
@@ -807,10 +970,20 @@ def render_gamma_deck_video(
     planned_shots: list[dict[str, Any]] = []
     cursor = 0.0
     overlays_applied = 0
+    overlays_skipped = 0
+    overlay_reason = "none"
+    eff_backdrop = resolve_logo_backdrop(brand_kit, None) if logo_backdrop == "auto" else logo_backdrop
     for idx, (card_png, dur) in enumerate(zip(png_cards, durations)):
         mp4_p = os.path.join(work_dir, f"gamma_card_anim_{idx:03d}.mp4")
         _animate_card_ken_burns(
-            card_png, mp4_p, canvas_w, canvas_h, dur, index=idx, brand_logo_path=brand_logo_path
+            card_png,
+            mp4_p,
+            canvas_w,
+            canvas_h,
+            dur,
+            index=idx,
+            brand_logo_path=brand_logo_path,
+            logo_backdrop=eff_backdrop,
         )
         # Optional compact corner citation_stat_card VP9-alpha overlay (max 2 per lesson, fail-soft)
         if enable_stat_overlays and overlays_applied < 2 and idx < len(timeline_items):
@@ -842,11 +1015,28 @@ def render_gamma_deck_video(
                         composite_vp9_alpha_overlay(mp4_p, ov_webm, ov_out)
                         mp4_p = ov_out
                         overlays_applied += 1
+                    else:
+                        overlays_skipped += 1
+                        overlay_reason = "webm_not_created"
                 except Exception as ov_exc:
-                    print(f"[GammaDeck] Stat alpha overlay skipped for card {idx} ({ov_exc})")
+                    overlays_skipped += 1
+                    overlay_reason = f"exception_{type(ov_exc).__name__}"
+                    print(f"[GammaDeck] Stat alpha overlay skipped for card {idx} ({type(ov_exc).__name__})")
+            else:
+                overlays_skipped += 1
+                if overlay_reason == "none":
+                    overlay_reason = "no_verified_numeric_stat"
+        elif not enable_stat_overlays:
+            overlays_skipped += 1
+            overlay_reason = "disabled"
         scene_mp4s.append(mp4_p)
         planned_shots.append({"start_sec": round(cursor, 3), "end_sec": round(cursor + dur, 3), "shot_type": "gamma_deck"})
         cursor += dur
+
+    print(
+        f"[GammaDeck] Overlays: applied={overlays_applied} skipped={overlays_skipped} reason={overlay_reason}",
+        flush=True,
+    )
 
     mixed_audio = os.path.join(work_dir, "master_gamma_deck_mixed.wav")
     final_audio = mix_2d_audio_with_micro_sfx(
@@ -872,4 +1062,9 @@ def render_gamma_deck_video(
         "output_mp4": output_mp4,
         "cards": n_cards,
         "total_duration": round(total_audio_dur, 2),
+        "overlays_applied": overlays_applied,
+        "overlays_skipped": overlays_skipped,
+        "overlay_reason": overlay_reason,
+        "logo_backdrop": eff_backdrop,
+        "watermark": bool(brand_logo_path and os.path.isfile(brand_logo_path)),
     }
