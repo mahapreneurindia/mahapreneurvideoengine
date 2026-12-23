@@ -78,6 +78,7 @@ def resolve_edge_voice(
 
 sarvam_quota_exhausted: bool = False
 LAST_SARVAM_REASON: str = "none"
+LAST_RULES_TOTAL: int = 0
 LAST_RULES_SKIPPED: int = 0
 
 
@@ -211,11 +212,12 @@ _INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u0D7F]")
 
 def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = False) -> str:
     """Apply longest-first, word-boundary-safe replacements for ASCII and Unicode tokens."""
-    global LAST_RULES_SKIPPED
+    global LAST_RULES_TOTAL, LAST_RULES_SKIPPED
     if not mapping:
         return text
     out = text
     skipped = 0
+    total_non_empty = 0
     for src in sorted(mapping.keys(), key=len, reverse=True):
         raw_dst = mapping[src]
         if raw_dst is None:
@@ -223,6 +225,7 @@ def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = Fa
         dst = str(raw_dst)
         if not src or not dst.strip():
             continue
+        total_non_empty += 1
         if skip_indic and _INDIC_SCRIPT_RE.search(dst):
             skipped += 1
             continue
@@ -230,6 +233,7 @@ def _apply_word_map(text: str, mapping: dict[str, str], *, skip_indic: bool = Fa
             out = re.sub(rf"\b{re.escape(src)}\b", dst, out, flags=re.IGNORECASE)
         else:
             out = out.replace(src, dst)
+    LAST_RULES_TOTAL += total_non_empty
     if skipped > 0:
         LAST_RULES_SKIPPED += skipped
         print(f"[TTS-RuleSkipped] lang=en skipped_non_latin={skipped}", flush=True)

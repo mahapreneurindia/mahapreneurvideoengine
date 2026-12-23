@@ -29,6 +29,7 @@ from engine.gamma_deck import (
     extract_verified_numeric_stat,
     resolve_logo_backdrop,
     search_gamma_explore_template,
+    write_gamma_srt,
 )
 
 _SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts")
@@ -271,6 +272,65 @@ class TestGammaDeck(unittest.TestCase):
         self.assertIn("can leed to", l_verb.lower())
         l_noun = tts_sarvam.normalize_text_for_tts("Inspect the lead pipe carefully.", language="en")
         self.assertNotIn("leed", l_noun.lower())
+
+    def test_locked_facts_stat_extraction_and_false_positive_guards(self) -> None:
+        # Rejects slide/beat/lesson labels and bare acronyms
+        for bad in ("Beat 2", "Slide 3", "Lesson 1 of 5", "TQM", "ROI", "2026"):
+            self.assertIsNone(extract_verified_numeric_stat({"highlight_stat": bad}))
+
+        # Extracts from top-level locked_facts[] matched by shared keyword
+        val, src = extract_verified_numeric_stat(
+            {"scene": "Thermal Safety", "narration": "Check thermal target during pasteurization."},
+            locked_facts=["Thermal target must reach 71.7°C for compliance."],
+            return_source=True,
+        )
+        self.assertEqual(val, "71.7°C")
+        self.assertEqual(src, "locked_fact")
+
+        # Falls back to beat_metric when no hero_stat/locked_fact present
+        for phrase, expected in (
+            ("Keep pH above 4.6 daily.", "4.6"),
+            ("Store frozen at -18°C.", "-18°C"),
+            ("Retort at 121°C.", "121°C"),
+            ("Shelf life 6–10 days.", "6–10 days"),
+        ):
+            v2, s2 = extract_verified_numeric_stat({"narration": phrase}, return_source=True)
+            self.assertEqual(s2, "beat_metric")
+            self.assertIn(expected, str(v2))
+
+    def test_write_gamma_srt_monotonic_decimals_devanagari_and_intro_offset(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "captions.srt")
+            items = [
+                {"duration": 4.0, "narration": "Maintain pH 4.6 and heat to 71.7°C. Verify log."},
+                {"duration": 3.0, "narration": "सुरुवात तपासणी पूर्ण झाली."},
+            ]
+            ok = write_gamma_srt(items, srt_p, intro_offset_sec=2.8)
+            self.assertTrue(ok)
+            content = open(srt_p, "r", encoding="utf-8").read()
+            self.assertIn("00:00:02,800 -->", content)
+            self.assertIn("4.6", content)
+            self.assertIn("71.7°C", content)
+            self.assertIn("सुरुवात तपासणी पूर्ण झाली.", content)
+
+    def test_backdrop_aliases_course_meta_and_rules_total(self) -> None:
+        self.assertEqual(resolve_logo_backdrop({"logo_backdrop": "light_pill"}, {"job_config": {"logo_backdrop": "dark_pill"}}), "light_pill")
+        self.assertEqual(resolve_logo_backdrop({}, {"job_config": {"logo_backdrop": "dark_pill"}}), "dark_pill")
+
+        cm = parse_course_meta({
+            "client_payload": {"include_intro": True, "include_outro": True},
+            "job_config": {"next_lesson_title": "Module Wrap"},
+        })
+        self.assertIsNotNone(cm)
+        self.assertTrue(cm["include_intro_slate"])
+        self.assertTrue(cm["include_outro_bridge"])
+        self.assertEqual(cm["next_lesson_title"], "Module Wrap")
+
+        tts_sarvam.LAST_RULES_TOTAL = 0
+        tts_sarvam.LAST_RULES_SKIPPED = 0
+        tts_sarvam._apply_word_map("Alpha Beta", {"Alpha": "अल्फा", "Beta": "Bayta"}, skip_indic=True)
+        self.assertEqual(tts_sarvam.LAST_RULES_TOTAL, 2)
+        self.assertEqual(tts_sarvam.LAST_RULES_SKIPPED, 1)
 
 
 if __name__ == "__main__":

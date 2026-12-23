@@ -2952,6 +2952,20 @@ def main() -> None:
                 gamma_logo_path = raw_logo
         from engine.gamma_deck import resolve_logo_backdrop
         gamma_backdrop = resolve_logo_backdrop(brand_kit if isinstance(brand_kit, dict) else {}, payload)
+        gamma_locked_facts = (
+            script_data.get("locked_facts")
+            or data.get("locked_facts")
+            or payload.get("locked_facts")
+            or []
+        )
+        if not isinstance(gamma_locked_facts, list):
+            gamma_locked_facts = []
+        b_intro = bool(course_meta.get("include_intro_slate")) if course_meta else False
+        b_outro = bool(course_meta.get("include_outro_bridge")) if course_meta else False
+        b_reason = "ok" if course_meta else "no_course_meta_or_flags"
+        if course_meta and not b_intro and not b_outro:
+            b_reason = "intro_and_outro_disabled_by_flag"
+        intro_offset_sec = 2.8 if b_intro else 0.0
         with telemetry_stage("render_ms", WORK_DIR):
             result_gamma = render_gamma_deck_video(
                 png_cards=png_cards,
@@ -2968,24 +2982,42 @@ def main() -> None:
                 brand_logo_path=gamma_logo_path,
                 brand_kit=brand_kit if isinstance(brand_kit, dict) else {},
                 logo_backdrop=gamma_backdrop,
+                locked_facts=gamma_locked_facts,
+                intro_offset_sec=intro_offset_sec,
             )
-        b_intro = bool(course_meta.get("include_intro_slate")) if course_meta else False
-        b_outro = bool(course_meta.get("include_outro_bridge")) if course_meta else False
-        b_reason = "ok" if course_meta else "no_course_meta_or_flags"
+        srt_out = str(result_gamma.get("srt_path") or "").strip()
+        if srt_out and os.path.isfile(srt_out):
+            try:
+                meta_p = os.path.join(WORK_DIR, "render_meta.json")
+                meta_d = json.load(open(meta_p, "r", encoding="utf-8")) if os.path.isfile(meta_p) else {}
+                meta_d["srt_path"] = srt_out
+                with open(meta_p, "w", encoding="utf-8") as mf:
+                    json.dump(meta_d, mf, indent=2)
+            except Exception:
+                pass
         print(f"[GammaDeck] Bookends: intro={b_intro} outro={b_outro} reason={b_reason}", flush=True)
         _finalize_with_course_slates(args.output)
         try:
             import tts_sarvam as _ts_mod
             _s_reason = getattr(_ts_mod, "LAST_SARVAM_REASON", "none")
+            _r_total = int(getattr(_ts_mod, "LAST_RULES_TOTAL", 0))
             _r_skipped = int(getattr(_ts_mod, "LAST_RULES_SKIPPED", 0))
         except Exception:
-            _s_reason, _r_skipped = "none", 0
+            _s_reason, _r_total, _r_skipped = "none", 0, 0
+        _tpl_status = f"workspace_template_id={gamma_opts['gamma_template_id']}" if gamma_opts.get("gamma_template_id") else "no_template_configured"
+        _cfg_bd = result_gamma.get("logo_backdrop", gamma_backdrop)
+        _app_bd = result_gamma.get("logo_backdrop_applied", _cfg_bd)
+        print(
+            f"[GammaDeck] Template: {_tpl_status}",
+            flush=True,
+        )
         print(
             f"[RenderQA] path=gamma_deck lang={gamma_opts['language_code']} "
             f"tts_provider={str(data.get('tts_provider') or script_data.get('tts_provider') or 'edge-tts')} "
-            f"sarvam_reason={_s_reason} rules_skipped={_r_skipped} "
-            f"logo_backdrop={result_gamma.get('logo_backdrop', gamma_backdrop)} "
+            f"sarvam_reason={_s_reason} rules_total={_r_total} rules_skipped={_r_skipped} "
+            f"logo_backdrop={_cfg_bd}(applied={_app_bd}) "
             f"watermark={result_gamma.get('watermark', False)} gamma_condensed=True "
+            f"template_status={_tpl_status} srt_written={bool(result_gamma.get('srt_written', False))} "
             f"overlays={result_gamma.get('overlays_applied', 0)} intro={b_intro} outro={b_outro}",
             flush=True,
         )

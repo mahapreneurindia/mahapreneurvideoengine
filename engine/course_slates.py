@@ -23,15 +23,17 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     meta_obj = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
     data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    job_cfg = payload.get("job_config") if isinstance(payload.get("job_config"), dict) else {}
+    cp_obj = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else {}
     script_data = payload.get("script_data") if isinstance(payload.get("script_data"), dict) else {}
     raw = None
-    for src in (payload, meta_obj, data_obj, script_data):
+    for src in (payload, cp_obj, job_cfg, meta_obj, data_obj, script_data):
         if isinstance(src, dict) and isinstance(src.get("course_meta"), dict) and src["course_meta"]:
             raw = src["course_meta"]
             break
 
     def _pick_any(*keys: str) -> Any:
-        for src in (raw or {}, script_data, data_obj, meta_obj, payload):
+        for src in (raw or {}, script_data, data_obj, job_cfg, meta_obj, cp_obj, payload):
             if isinstance(src, dict):
                 for k in keys:
                     if k in src and src[k] is not None and src[k] != "":

@@ -182,7 +182,7 @@ def enforce_gamma_template_theme_exclusion(req_body: dict[str, Any]) -> dict[str
     """Guarantee templateId and themeId are never both sent in the same Gamma v1.0 POST body."""
     body = dict(req_body or {})
     if body.get("templateId") and body.get("themeId"):
-        print("[GammaDeck] Mutual exclusion guard: dropping themeId because templateId is set.")
+        print("[GammaDeck] Template: template_excluded_theme_id=True (dropping themeId because templateId is set).")
         body.pop("themeId", None)
     return body
 
@@ -191,12 +191,12 @@ _ALLOWED_LOGO_BACKDROPS = ("light_pill", "dark_pill", "transparent", "auto")
 
 
 def resolve_logo_backdrop(brand_kit: dict[str, Any] | None, payload: dict[str, Any] | None = None) -> str:
-    """Resolve logo_backdrop enum from brand_kit or payload (default 'auto' for cross-tenant legibility)."""
+    """Resolve logo_backdrop enum across brand_kit, job_config, script_data, data, and top-level payload."""
     sources: list[dict[str, Any]] = []
     if isinstance(brand_kit, dict):
         sources.append(brand_kit)
     if isinstance(payload, dict):
-        for nested in ("script_data", "data"):
+        for nested in ("job_config", "script_data", "data"):
             sub = payload.get(nested)
             if isinstance(sub, dict):
                 sources.append(sub)
@@ -960,12 +960,151 @@ def generate_gamma_deck_pngs(
         return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
 
-def extract_verified_numeric_stat(item: dict[str, Any]) -> str | None:
-    """Return a short numeric stat callout only when containing an actual digit (blocks TQM/ROI)."""
-    cand = str(item.get("highlight_stat") or item.get("hero_stat") or "").strip()
-    if not cand or not re.search(r"\d", cand) or len(cand) > 24:
-        return None
-    return cand
+_BAD_STAT_CTX_RE = re.compile(
+    r"^\s*(?:slide|beat|lesson|step|section|part|chapter|card)\s*\d+(?:\s+of\s+\d+)?\s*$|"
+    r"^\s*\d+\s*(?:of|/)\s*\d+\s*$|"
+    r"^\s*(?:19|20)\d{2}\s*$",
+    re.IGNORECASE,
+)
+
+
+def _format_srt_timestamp(seconds: float) -> str:
+    ms_total = max(0, int(round(float(seconds) * 1000.0)))
+    hrs = ms_total // 3_600_000
+    rem = ms_total % 3_600_000
+    mins = rem // 60_000
+    rem %= 60_000
+    secs = rem // 1000
+    ms = rem % 1000
+    return f"{hrs:02d}:{mins:02d}:{secs:02d},{ms:03d}"
+
+
+def _wrap_srt_lines(text: str, max_chars: int = 42, max_lines: int = 2) -> list[str]:
+    words = [w for w in str(text or "").split() if w]
+    if not words:
+        return []
+    lines: list[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        if len(cur) + 1 + len(w) <= max_chars:
+            cur = f"{cur} {w}"
+        else:
+            lines.append(cur)
+            cur = w
+            if len(lines) >= max_lines - 1:
+                break
+    remaining_idx = sum(len(ln.split()) for ln in lines)
+    tail = " ".join(words[remaining_idx:]).strip()
+    if tail:
+        lines.append(tail)
+    return lines[:max_lines]
+
+
+def write_gamma_srt(
+    timeline_items: list[dict[str, Any]],
+    out_srt_path: str,
+    intro_offset_sec: float = 0.0,
+) -> bool:
+    """Write monotonic UTF-8 SRT captions aligned to each slide's audio duration (+ intro offset)."""
+    os.makedirs(os.path.dirname(os.path.abspath(out_srt_path)), exist_ok=True)
+    cursor = max(0.0, float(intro_offset_sec))
+    cue_idx = 1
+    blocks: list[str] = []
+    for item in timeline_items or []:
+        dur = max(0.5, float(item.get("duration") or (float(item.get("end_sec") or 0.0) - float(item.get("start_sec") or 0.0)) or 4.0))
+        raw_txt = str(item.get("caption_text") or item.get("display_text") or item.get("narration") or item.get("marathi_narration") or item.get("script") or "").strip()
+        if not raw_txt:
+            cursor += dur
+            continue
+        sentences = _split_sentences_decimal_safe(raw_txt)
+        if not sentences:
+            cursor += dur
+            continue
+        total_chars = max(1, sum(len(s) for s in sentences))
+        seg_start = cursor
+        for s_idx, sent in enumerate(sentences):
+            frac = len(sent) / float(total_chars)
+            seg_end = (cursor + dur) if s_idx == len(sentences) - 1 else min(cursor + dur - 0.05, seg_start + max(0.4, dur * frac))
+            if seg_end <= seg_start:
+                seg_end = seg_start + 0.4
+            lines = _wrap_srt_lines(sent, max_chars=42, max_lines=2)
+            if lines:
+                blocks.append(
+                    f"{cue_idx}\n"
+                    f"{_format_srt_timestamp(seg_start)} --> {_format_srt_timestamp(seg_end)}\n"
+                    + "\n".join(lines)
+                )
+                cue_idx += 1
+            seg_start = seg_end + 0.02
+        cursor += dur
+    if not blocks:
+        return False
+    with open(out_srt_path, "w", encoding="utf-8") as fh:
+        fh.write("\n\n".join(blocks) + "\n")
+    return True
+
+
+def _is_valid_stat_candidate(cand: str) -> bool:
+    s = str(cand or "").strip()
+    if not s or len(s) > 28 or not re.search(r"\d", s):
+        return False
+    if _BAD_STAT_CTX_RE.match(s):
+        return False
+    return True
+
+
+def extract_verified_numeric_stat(
+    item: dict[str, Any],
+    locked_facts: list[str] | None = None,
+    *,
+    return_source: bool = False,
+) -> str | tuple[str, str] | None:
+    """Extract verified numeric KPI (priority: hero_stat/citation -> locked_facts -> beat_metric)."""
+    def _wrap(val: str, src: str) -> str | tuple[str, str]:
+        return (val, src) if return_source else val
+
+    # 1. Explicit hero_stat / highlight_stat / citations[]
+    for key, src_lbl in (("highlight_stat", "hero_stat"), ("hero_stat", "hero_stat")):
+        cand = str(item.get(key) or "").strip()
+        if _is_valid_stat_candidate(cand):
+            return _wrap(cand, src_lbl)
+
+    cits = item.get("citations") if isinstance(item.get("citations"), list) else []
+    for cit in cits:
+        ctext = str(cit.get("label") or cit.get("value") or "") if isinstance(cit, dict) else str(cit or "")
+        for tok in extract_key_metrics_verbatim(ctext, max_items=2):
+            if _is_valid_stat_candidate(tok):
+                return _wrap(tok, "citation")
+
+    # 2. Grounded locked_facts[] (per-card first, then top-level matched by shared keyword)
+    card_facts = [str(f).strip() for f in (item.get("locked_facts") or []) if str(f).strip()]
+    for cf in card_facts:
+        for tok in extract_key_metrics_verbatim(cf, max_items=2):
+            if _is_valid_stat_candidate(tok):
+                return _wrap(tok, "locked_fact")
+
+    beat_blob = " ".join([
+        str(item.get("scene") or item.get("title") or ""),
+        str(item.get("narration") or item.get("marathi_narration") or item.get("script") or ""),
+        " ".join(str(b) for b in (item.get("bullets") or [])),
+    ])
+    beat_words = {w for w in re.findall(r"[a-zA-Z0-9]{4,}", beat_blob.lower())}
+    for lf in (locked_facts or []):
+        lfs = str(lf or "").strip()
+        if not lfs:
+            continue
+        lf_words = {w for w in re.findall(r"[a-zA-Z0-9]{4,}", lfs.lower())}
+        if beat_words and lf_words and (beat_words & lf_words):
+            for tok in extract_key_metrics_verbatim(lfs, max_items=2):
+                if _is_valid_stat_candidate(tok):
+                    return _wrap(tok, "locked_fact")
+
+    # 3. Verbatim numeric metric extracted from beat narration/bullets
+    for tok in extract_key_metrics_verbatim(beat_blob, max_items=2):
+        if _is_valid_stat_candidate(tok):
+            return _wrap(tok, "beat_metric")
+
+    return (None, "none") if return_source else None
 
 
 def build_ken_burns_vf(width: int, height: int, frames: int, index: int, fps: int = 30) -> str:
@@ -1035,8 +1174,10 @@ def render_gamma_deck_video(
     brand_kit: dict[str, Any] | None = None,
     enable_stat_overlays: bool = True,
     logo_backdrop: str = "auto",
+    locked_facts: list[str] | None = None,
+    intro_offset_sec: float = 0.0,
 ) -> dict[str, Any]:
-    """Animate PNG cards with anti-shimmer Ken Burns, logo pill watermark, cross-dissolves & diagnostics."""
+    """Animate PNG cards with anti-shimmer Ken Burns, logo pill watermark, cross-dissolves, SRT & diagnostics."""
     if not png_cards:
         raise ValueError("render_gamma_deck_video requires at least 1 PNG card")
 
@@ -1058,8 +1199,11 @@ def render_gamma_deck_video(
     cursor = 0.0
     overlays_applied = 0
     overlays_skipped = 0
+    overlay_sources: list[str] = []
     overlay_reason = "none"
-    eff_backdrop = resolve_logo_backdrop(brand_kit, None) if logo_backdrop == "auto" else logo_backdrop
+    last_overlay_idx = -99
+    configured_backdrop = logo_backdrop if logo_backdrop in _ALLOWED_LOGO_BACKDROPS else resolve_logo_backdrop(brand_kit, None)
+    eff_backdrop = configured_backdrop
     for idx, (card_png, dur) in enumerate(zip(png_cards, durations)):
         mp4_p = os.path.join(work_dir, f"gamma_card_anim_{idx:03d}.mp4")
         _animate_card_ken_burns(
@@ -1070,11 +1214,14 @@ def render_gamma_deck_video(
             dur,
             index=idx,
             brand_logo_path=brand_logo_path,
-            logo_backdrop=eff_backdrop,
+            logo_backdrop=configured_backdrop,
         )
-        # Optional compact corner citation_stat_card VP9-alpha overlay (max 2 per lesson, fail-soft)
-        if enable_stat_overlays and overlays_applied < 2 and idx < len(timeline_items):
-            stat_val = extract_verified_numeric_stat(timeline_items[idx])
+        # Optional compact corner citation_stat_card VP9-alpha overlay (max 2, non-adjacent, avoid Slide 1 if possible)
+        avoid_first = n_cards > 2 and idx == 0
+        non_adj_ok = (idx - last_overlay_idx) >= 2
+        if enable_stat_overlays and overlays_applied < 2 and idx < len(timeline_items) and not avoid_first and non_adj_ok:
+            stat_res = extract_verified_numeric_stat(timeline_items[idx], locked_facts=locked_facts, return_source=True)
+            stat_val, stat_src = stat_res if isinstance(stat_res, tuple) else (stat_res, "none")
             if stat_val:
                 try:
                     from engine.compositor import composite_vp9_alpha_overlay
@@ -1102,9 +1249,13 @@ def render_gamma_deck_video(
                         composite_vp9_alpha_overlay(mp4_p, ov_webm, ov_out)
                         mp4_p = ov_out
                         overlays_applied += 1
+                        last_overlay_idx = idx
+                        overlay_sources.append(stat_src)
+                        overlay_reason = "ok"
                     else:
                         overlays_skipped += 1
-                        overlay_reason = "webm_not_created"
+                        if overlay_reason == "none":
+                            overlay_reason = "webm_not_created"
                 except Exception as ov_exc:
                     overlays_skipped += 1
                     overlay_reason = f"exception_{type(ov_exc).__name__}"
@@ -1116,12 +1267,15 @@ def render_gamma_deck_video(
         elif not enable_stat_overlays:
             overlays_skipped += 1
             overlay_reason = "disabled"
+        else:
+            overlays_skipped += 1
         scene_mp4s.append(mp4_p)
         planned_shots.append({"start_sec": round(cursor, 3), "end_sec": round(cursor + dur, 3), "shot_type": "gamma_deck"})
         cursor += dur
 
     print(
-        f"[GammaDeck] Overlays: applied={overlays_applied} skipped={overlays_skipped} reason={overlay_reason}",
+        f"[GammaDeck] Overlays: applied={overlays_applied} skipped={overlays_skipped} "
+        f"sources={','.join(overlay_sources) or 'none'} reason={overlay_reason}",
         flush=True,
     )
 
@@ -1145,13 +1299,24 @@ def render_gamma_deck_video(
         fade_sec=fade_sec,
     )
 
+    srt_path = os.path.join(work_dir, "captions.srt")
+    srt_written = False
+    try:
+        srt_written = write_gamma_srt(timeline_items, srt_path, intro_offset_sec=intro_offset_sec)
+    except Exception as srt_exc:
+        print(f"[GammaDeck] SRT generation skipped ({type(srt_exc).__name__})")
+
     return {
         "output_mp4": output_mp4,
         "cards": n_cards,
         "total_duration": round(total_audio_dur, 2),
         "overlays_applied": overlays_applied,
         "overlays_skipped": overlays_skipped,
+        "overlay_sources": overlay_sources,
         "overlay_reason": overlay_reason,
-        "logo_backdrop": eff_backdrop,
+        "logo_backdrop": configured_backdrop,
+        "logo_backdrop_applied": eff_backdrop,
         "watermark": bool(brand_logo_path and os.path.isfile(brand_logo_path)),
+        "srt_path": srt_path if srt_written else "",
+        "srt_written": srt_written,
     }
