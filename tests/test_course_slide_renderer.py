@@ -207,6 +207,59 @@ class TestCourseSlideRenderer(unittest.TestCase):
             self.assertEqual(info.get("width"), "1920")
             self.assertEqual(info.get("height"), "1080")
 
+    def test_intro_and_outro_bookend_slates_1080p(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            wav_path = create_silence_wav(os.path.join(td, "body.wav"), seconds=1.0)
+            out_mp4 = os.path.join(td, "bookends.mp4")
+            timeline = [
+                {
+                    "index": 0,
+                    "graphic_type": "checklist",
+                    "title": "Core Concept",
+                    "narration": "Keep metrics verifiable.",
+                    "start_sec": 0.0,
+                    "end_sec": 1.0,
+                }
+            ]
+            render_lesson_video(
+                lesson_meta={
+                    "course_title": "Systems 101",
+                    "lesson_title": "Core Metrics",
+                    "module_number": 1,
+                    "lesson_number": 1,
+                    "lesson_index": 1,
+                    "total_lessons": 4,
+                    "include_intro": True,
+                    "include_outro": True,
+                    "next_lesson_title": "Applied Review",
+                    "outro_cta": "Continue to the next lesson.",
+                    "brand_name": "Acme Learning",
+                    "primary_color": "#0F766E",
+                    "accent_color": "#F59E0B",
+                },
+                timeline=timeline,
+                audio_path=wav_path,
+                total_duration=1.0,
+                output_path=out_mp4,
+            )
+            probe = subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration:stream=codec_name,sample_aspect_ratio,sample_rate",
+                    "-of",
+                    "default=noprint_wrappers=1",
+                    out_mp4,
+                ],
+                text=True,
+            )
+            self.assertIn("sample_aspect_ratio=1:1", probe)
+            self.assertIn("sample_rate=48000", probe)
+            dur_line = [ln for ln in probe.splitlines() if ln.startswith("duration=")][0]
+            self.assertGreaterEqual(float(dur_line.split("=", 1)[1]), 5.8)
+
 
 if __name__ == "__main__":
     unittest.main()

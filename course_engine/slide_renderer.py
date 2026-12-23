@@ -741,6 +741,21 @@ def render_lesson_video(
     accent_rgb = parse_hex_rgb(lesson_meta.get("accent_color"), (245, 158, 11))
     brand_name = str(lesson_meta.get("brand_name") or "").strip()
     visual_seed = int(lesson_meta.get("visual_seed") or 0)
+    include_intro = bool(lesson_meta.get("include_intro", False))
+    include_outro = bool(lesson_meta.get("include_outro", False))
+    intro_sec = 2.5 if include_intro else 0.0
+    outro_sec = 2.5 if include_outro else 0.0
+    course_title = str(lesson_meta.get("course_title") or "").strip()
+    lesson_title = str(lesson_meta.get("lesson_title") or "").strip()
+    lesson_index = int(lesson_meta.get("lesson_index") or lesson_meta.get("lesson_number") or 1)
+    total_lessons = int(lesson_meta.get("total_lessons") or 0)
+    next_lesson_title = str(lesson_meta.get("next_lesson_title") or "").strip()
+    outro_cta = str(lesson_meta.get("outro_cta") or "").strip()
+
+    body_frames = max(1, int(round(total_duration * FPS)))
+    intro_frames = int(round(intro_sec * FPS))
+    outro_frames = int(round(outro_sec * FPS))
+    total_frames = intro_frames + body_frames + outro_frames
 
     bg_paint = skia.Paint(
         Shader=skia.GradientShader.MakeLinear(
@@ -772,6 +787,12 @@ def render_lesson_video(
         prev_motif = chosen_motif
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    af_parts: list[str] = ["aresample=48000", "aformat=sample_rates=48000:channel_layouts=stereo"]
+    if intro_sec > 0:
+        delay_ms = int(round(intro_sec * 1000))
+        af_parts.append(f"adelay={delay_ms}|{delay_ms}")
+    if outro_sec > 0:
+        af_parts.append(f"apad=pad_dur={outro_sec:.3f}")
     ffmpeg_cmd = [
         "ffmpeg",
         "-f", "rawvideo",
@@ -781,6 +802,7 @@ def render_lesson_video(
         "-i", "-",
         "-i", audio_path,
         "-vf", "setsar=1",
+        "-af", ",".join(af_parts),
         "-c:v", "libx264",
         "-preset", "medium",
         "-crf", "26",
@@ -789,6 +811,8 @@ def render_lesson_video(
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "128k",
+        "-ar", "48000",
+        "-ac", "2",
         "-movflags", "+faststart",
         "-shortest",
         "-y",
@@ -812,7 +836,61 @@ def render_lesson_video(
 
     try:
         for frame_idx in range(total_frames):
-            t_sec = frame_idx / float(FPS)
+            t_abs = frame_idx / float(FPS)
+            canvas = surface.getCanvas()
+            canvas.drawRect(skia.Rect.MakeWH(WIDTH, HEIGHT), bg_paint)
+
+            if frame_idx < intro_frames:
+                prog_s = frame_idx / max(1.0, float(max(1, intro_frames - 1)))
+                canvas.drawRect(skia.Rect.MakeXYWH(0, HEIGHT - 10, WIDTH * prog_s, 10), skia.Paint(Color=skia.ColorSetRGB(*accent_rgb), AntiAlias=True))
+                badge_txt = f"LESSON {lesson_index} OF {total_lessons}" if total_lessons > 0 else f"LESSON {lesson_index}"
+                if brand_name:
+                    badge_txt = f"{brand_name.upper()}  ·  {badge_txt}"
+                bw_pill = max(320.0, _m(badge_txt, 26.0) + 64.0)
+                canvas.drawRRect(
+                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH((WIDTH - bw_pill) * 0.5, 260.0, bw_pill, 58.0), 29, 29),
+                    skia.Paint(Color=skia.ColorSetRGB(*accent_rgb), AntiAlias=True),
+                )
+                tw_p = _m(badge_txt, 26.0)
+                _dt(canvas, badge_txt, (WIDTH - tw_p) * 0.5, 298.0, 26.0, skia.Paint(Color=skia.ColorSetRGB(15, 23, 42), AntiAlias=True))
+                fs_t, lines_t = _fl(lesson_title or course_title or "Lesson Overview", 74.0, 42.0, WIDTH - 260.0, 2)
+                for li, ln in enumerate(lines_t):
+                    lw = _m(ln, fs_t)
+                    _dt(canvas, ln, (WIDTH - lw) * 0.5, 450.0 + li * (fs_t + 16.0), fs_t, skia.Paint(Color=skia.ColorWHITE, AntiAlias=True))
+                if course_title and course_title != lesson_title:
+                    cw_t = _m(course_title, 34.0)
+                    _dt(canvas, course_title, (WIDTH - cw_t) * 0.5, 650.0, 34.0, skia.Paint(Color=skia.ColorSetRGB(203, 213, 225), AntiAlias=True))
+                canvas.drawRRect(
+                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH((WIDTH - 220.0) * 0.5, 720.0, 220.0 * min(1.0, 0.3 + prog_s * 0.7), 6.0), 3, 3),
+                    skia.Paint(Color=skia.ColorSetRGB(*primary_rgb), AntiAlias=True),
+                )
+                proc.stdin.write(surface.toarray().tobytes())
+                continue
+
+            if frame_idx >= intro_frames + body_frames:
+                o_idx = frame_idx - (intro_frames + body_frames)
+                prog_o = o_idx / max(1.0, float(max(1, outro_frames - 1)))
+                canvas.drawRect(skia.Rect.MakeXYWH(0, HEIGHT - 10, WIDTH * prog_o, 10), skia.Paint(Color=skia.ColorSetRGB(*accent_rgb), AntiAlias=True))
+                o_badge = "UP NEXT" if next_lesson_title else (brand_name.upper() if brand_name else "LESSON COMPLETE")
+                bw_o = max(240.0, _m(o_badge, 26.0) + 64.0)
+                canvas.drawRRect(
+                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH((WIDTH - bw_o) * 0.5, 290.0, bw_o, 58.0), 29, 29),
+                    skia.Paint(Color=skia.ColorSetRGB(*accent_rgb), AntiAlias=True),
+                )
+                tw_o = _m(o_badge, 26.0)
+                _dt(canvas, o_badge, (WIDTH - tw_o) * 0.5, 328.0, 26.0, skia.Paint(Color=skia.ColorSetRGB(15, 23, 42), AntiAlias=True))
+                main_o = next_lesson_title or outro_cta or (f"Continue learning with {brand_name}" if brand_name else "Thanks for watching")
+                fs_o, lines_o = _fl(main_o, 66.0, 38.0, WIDTH - 260.0, 2)
+                for li, ln in enumerate(lines_o):
+                    lw = _m(ln, fs_o)
+                    _dt(canvas, ln, (WIDTH - lw) * 0.5, 480.0 + li * (fs_o + 14.0), fs_o, skia.Paint(Color=skia.ColorWHITE, AntiAlias=True))
+                if next_lesson_title and outro_cta:
+                    cw_o = _m(outro_cta, 32.0)
+                    _dt(canvas, outro_cta, (WIDTH - cw_o) * 0.5, 670.0, 32.0, skia.Paint(Color=skia.ColorSetRGB(203, 213, 225), AntiAlias=True))
+                proc.stdin.write(surface.toarray().tobytes())
+                continue
+
+            t_sec = t_abs - intro_sec
             active = timeline[-1]
             for item in timeline:
                 if item["start_sec"] <= t_sec < item["end_sec"]:
@@ -822,9 +900,6 @@ def render_lesson_video(
             dur = max(0.01, active["end_sec"] - active["start_sec"])
             local_t = max(0.0, min(1.0, (t_sec - active["start_sec"]) / dur))
             anim_t = max(0.0, min(1.0, (t_sec - active["start_sec"]) / min(4.0, max(0.8, dur * 0.75))))
-
-            canvas = surface.getCanvas()
-            canvas.drawRect(skia.Rect.MakeWH(WIDTH, HEIGHT), bg_paint)
 
             gtype = str(active.get("graphic_type") or "whiteboard").strip().lower()
             if gtype == "title_intro":

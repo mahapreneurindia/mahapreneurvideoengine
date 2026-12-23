@@ -2937,6 +2937,7 @@ def main() -> None:
                 theme=theme,
                 brand_kit=brand_kit,
                 gamma_template_id=gamma_opts["gamma_template_id"],
+                gamma_theme_id=gamma_opts.get("gamma_theme_id", ""),
                 gamma_theme_hint=gamma_opts["gamma_theme_hint"],
                 detected_subject=gamma_opts["detected_subject"],
                 gamma_subject_config=gamma_opts["gamma_subject_config"],
@@ -2944,6 +2945,11 @@ def main() -> None:
                 language_code=gamma_opts["language_code"],
                 image_source=gamma_opts["image_source"],
             )
+        gamma_logo_path = None
+        if isinstance(brand_kit, dict):
+            raw_logo = str(brand_kit.get("logo_path") or brand_kit.get("logo_url") or "").strip()
+            if raw_logo and os.path.isfile(raw_logo):
+                gamma_logo_path = raw_logo
         with telemetry_stage("render_ms", WORK_DIR):
             result_gamma = render_gamma_deck_video(
                 png_cards=png_cards,
@@ -2957,6 +2963,8 @@ def main() -> None:
                 output_mp4=args.output,
                 bgm_enabled=bgm_enabled,
                 pacing_preset=pacing_preset,
+                brand_logo_path=gamma_logo_path,
+                brand_kit=brand_kit if isinstance(brand_kit, dict) else {},
             )
         _finalize_with_course_slates(args.output)
         print(f"Final gamma_deck video saved to {args.output}: {result_gamma}", flush=True)

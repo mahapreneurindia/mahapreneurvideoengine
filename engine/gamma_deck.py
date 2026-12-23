@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -114,24 +114,57 @@ def build_gamma_deck_input(
     if language_code == "en":
         lang_rule = (
             "CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
-            "and body text strictly in English (en). Do NOT write Marathi or Hindi text.\n\n"
+            "and body text strictly in English (en). Do NOT write Marathi or Hindi text.\n"
         )
     else:
         lang_rule = (
             f"CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
             f"and body text strictly in {language} ({language_code}). "
-            f"Do NOT write English headings or English body text.\n\n"
+            f"Do NOT write English headings or English body text.\n"
         )
-    input_text = lang_rule + "\n---\n".join(blocks)
+    fact_rule = (
+        "FACTUAL INTEGRITY RULE: Visualize ONLY exact numbers and facts explicitly supplied in the card text. "
+        "Do NOT invent intermediate chart points, fabricate trends, or collapse numeric ranges (e.g. keep '6-10' as '6-10', never '8').\n"
+    )
+    layout_rule = (
+        "CLEAN LAYOUT RULE: Use widescreen 16:9 presentation layout, high-contrast typography, short concise bullets, "
+        "large readable text, and neutral professional photography. Avoid graphic/harsh imagery and avoid dense "
+        "dark-box fishbone or mindmap text diagrams.\n\n"
+    )
+    input_text = lang_rule + fact_rule + layout_rule + "\n---\n".join(blocks)
     num_cards = max(4, min(40, len(chapters) or 4))
     return input_text, num_cards
 
 
-def _resize_pad_card(src_png: str, dst_png: str, width: int, height: int, bg_rgb: tuple[int, int, int]) -> str:
+def _resize_pad_card(
+    src_png: str,
+    dst_png: str,
+    width: int,
+    height: int,
+    bg_rgb: tuple[int, int, int],
+) -> str:
     with Image.open(src_png) as im:
         im_rgb = im.convert("RGB")
-        fitted = ImageOps.pad(im_rgb, (width, height), method=Image.Resampling.LANCZOS, color=bg_rgb)
-        fitted.save(dst_png, "PNG")
+        sw, sh = im_rgb.size
+        src_ratio = sw / max(1.0, float(sh))
+        if width > height and src_ratio < 1.35:
+            print(
+                f"[GammaDeck] Portrait/square card detected ({sw}x{sh}, ratio={src_ratio:.2f}); "
+                f"applying blurred-background fill ({width}x{height})."
+            )
+            bg = ImageOps.fit(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
+            bg = bg.filter(ImageFilter.GaussianBlur(radius=28))
+            # Slightly darken backdrop for crisp foreground separation
+            dim = Image.new("RGBA", (width, height), (10, 16, 28, 120))
+            canvas = Image.alpha_composite(bg.convert("RGBA"), dim)
+            fg = ImageOps.contain(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
+            fx = (width - fg.width) // 2
+            fy = (height - fg.height) // 2
+            canvas.paste(fg.convert("RGBA"), (fx, fy))
+            canvas.convert("RGB").save(dst_png, "PNG")
+        else:
+            fitted = ImageOps.pad(im_rgb, (width, height), method=Image.Resampling.LANCZOS, color=bg_rgb)
+            fitted.save(dst_png, "PNG")
     return dst_png
 
 
@@ -204,31 +237,49 @@ def extract_gamma_template_id(raw: str | None) -> str:
     return val
 
 
-def _normalize_language(raw_lang: str, raw_code: str, chapters: list[dict[str, Any]] | None = None, title: str = "") -> tuple[str, str]:
-    """Normalize (language, language_code) to ('Marathi'|'Hindi'|'English', 'mr'|'hi'|'en')."""
-    blob = f"{raw_lang} {raw_code}".strip().lower()
-    if any(k in blob for k in ("mr", "marathi", "मराठी")):
-        return "Marathi", "mr"
-    if any(k in blob for k in ("hi", "hindi", "हिंदी", "हिन्दी")):
-        return "Hindi", "hi"
-    if any(k in blob for k in ("en", "english")):
+def _parse_explicit_lang_token(raw: str) -> tuple[str, str] | None:
+    """Parse an explicit language code/name strictly (strips region tags like en-IN -> en)."""
+    tok = str(raw or "").strip().lower()
+    if not tok:
+        return None
+    primary = re.split(r"[-_\s/]", tok)[0]
+    if primary in ("en", "eng", "english"):
         return "English", "en"
-    sample = f"{title} " + " ".join(str(ch.get("marathi_narration") or ch.get("narration") or "") for ch in (chapters or [])[:2])
+    if primary in ("hi", "hin", "hindi") or "हिंदी" in tok or "हिन्दी" in tok:
+        return "Hindi", "hi"
+    if primary in ("mr", "mar", "marathi") or "मराठी" in tok:
+        return "Marathi", "mr"
+    return None
+
+
+def _normalize_language(raw_lang: str, raw_code: str, chapters: list[dict[str, Any]] | None = None, title: str = "") -> tuple[str, str]:
+    """Normalize (language, language_code) with explicit language winning and safe 'en' default for Latin."""
+    for candidate in (raw_lang, raw_code):
+        parsed = _parse_explicit_lang_token(candidate)
+        if parsed is not None:
+            return parsed
+
+    sample = f"{title} " + " ".join(
+        str(ch.get("narration") or ch.get("marathi_narration") or ch.get("script") or "")
+        for ch in (chapters or [])[:3]
+    )
     if any("\u0900" <= ch <= "\u097F" for ch in sample):
         return "Marathi", "mr"
-    return "Marathi", "mr"
+    return "English", "en"
 
 
 def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
-    """Extract gamma_template_id, theme_hint, detected_subject, subject_config, and language."""
+    """Extract gamma_template_id, gamma_theme_id, theme_hint, detected_subject, subject_config, and language."""
     if not isinstance(payload, dict):
         return {
             "gamma_template_id": "",
+            "gamma_theme_id": "",
             "gamma_theme_hint": "",
             "detected_subject": "",
             "gamma_subject_config": {},
-            "language": "Marathi",
-            "language_code": "mr",
+            "language": "English",
+            "language_code": "en",
+            "image_source": "pexels",
         }
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     script_data = payload.get("script_data") if isinstance(payload.get("script_data"), dict) else {}
@@ -247,14 +298,15 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
             break
 
     lang_name, lang_code = _normalize_language(
-        _pick("gammaLanguage") or _pick("language"),
-        _pick("language_code") or _pick("ttsLanguageCode"),
+        _pick("gammaLanguage") or _pick("language") or _pick("lang"),
+        _pick("language_code") or _pick("ttsLanguageCode") or _pick("tts_language_code"),
         script_data.get("scenes") or script.get("scenes") or data.get("chapters"),
         _pick("title"),
     )
 
     return {
         "gamma_template_id": extract_gamma_template_id(_pick("gamma_template_id")),
+        "gamma_theme_id": _pick("gamma_theme_id") or _pick("gammaThemeId") or _pick("theme_id"),
         "gamma_theme_hint": _pick("gamma_theme_hint"),
         "detected_subject": _pick("detected_subject"),
         "gamma_subject_config": subj_cfg,
@@ -436,9 +488,11 @@ def search_gamma_explore_template(
             if score > best_score:
                 best_score = score
                 best_id = tid
-        if best_id:
+        if best_id and best_score > 0:
             print(f"[GammaDeck] Selected exploreTemplateId={best_id} (score={best_score})")
-        return best_id
+            return best_id
+        print(f"[GammaDeck] Skipping Path A (best_score={max(0, best_score)})")
+        return None
     except Exception as exc:
         print(f"[GammaDeck] templates/search skipped ({exc})")
         return None
@@ -453,11 +507,12 @@ def generate_gamma_deck_pngs(
     theme: dict[str, Any],
     brand_kit: dict[str, Any],
     gamma_template_id: str = "",
+    gamma_theme_id: str = "",
     gamma_theme_hint: str = "",
     detected_subject: str = "",
     gamma_subject_config: dict[str, Any] | None = None,
-    language: str = "Marathi",
-    language_code: str = "mr",
+    language: str = "English",
+    language_code: str = "en",
     image_source: str = "pexels",
 ) -> list[str]:
     """Generate PNG slides via Gamma v1.0 (template-first or auto-theme, never both) or fallback."""
@@ -496,20 +551,23 @@ def generate_gamma_deck_pngs(
         f"VISUAL CONSISTENCY & NO-TEXT IMAGE RULE: Maintain one uniform background color palette and "
         f"typography style across EVERY slide in this deck—do NOT alternate between dark navy slides "
         f"and white slides. Never generate text, labels, or signboards inside AI illustrations. "
-        f"Use clean native Gamma tables, donut/bar charts, big stat callouts, and 3-step cards for all "
-        f"text and numbers instead of tiny narrow chevron bars. Write 100% of slide headings, chart labels, and body copy strictly in "
+        f"Use clean native Gamma tables, bar charts, big stat callouts, and 3-step cards for all "
+        f"text and numbers instead of tiny narrow chevron bars or dark-box fishbone diagrams. "
+        f"Visualize ONLY exact numbers provided—never invent intermediate chart points or collapse ranges. "
+        f"Write 100% of slide headings, chart labels, and body copy strictly in "
         f"{language} ({language_code}) {lang_exclusion}"
     )
 
     try:
         export_url = ""
-        matched_theme_id: str | None = None
+        matched_theme_id: str | None = str(gamma_theme_id or "").strip() or None
 
-        # If no explicit templateId: check custom workspace themes first, else search exploreTemplates
+        # If no explicit templateId: check configured/matched workspace theme first, else search exploreTemplates
         if not clean_tpl:
-            matched_theme_id = match_gamma_theme_id(
-                gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject
-            )
+            if not matched_theme_id:
+                matched_theme_id = match_gamma_theme_id(
+                    gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject
+                )
             if not matched_theme_id:
                 clean_tpl = (
                     search_gamma_explore_template(
@@ -649,6 +707,30 @@ def generate_gamma_deck_pngs(
         return _render_editorial_fallback_cards(video_title, chapters, width, height, cards_dir, theme, brand_kit)
 
 
+def extract_verified_numeric_stat(item: dict[str, Any]) -> str | None:
+    """Return a short numeric stat callout only when containing an actual digit (blocks TQM/ROI)."""
+    cand = str(item.get("highlight_stat") or item.get("hero_stat") or "").strip()
+    if not cand or not re.search(r"\d", cand) or len(cand) > 24:
+        return None
+    return cand
+
+
+def build_ken_burns_vf(width: int, height: int, frames: int, index: int, fps: int = 30) -> str:
+    """Build smooth alternating Ken Burns zoompan filter expression (1.00 <-> 1.04)."""
+    if index % 2 == 0:
+        z_expr = "min(zoom+0.0004,1.04)"
+        x_expr = "iw/2-(iw/zoom/2)"
+    else:
+        z_expr = "max(1.04-on*0.00035,1.00)"
+        x_expr = "iw/2-(iw/zoom/2)+on*0.20"
+    return (
+        f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,"
+        f"crop={width * 2}:{height * 2},"
+        f"zoompan=z='{z_expr}':x='{x_expr}':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps},"
+        f"setsar=1,format=yuv420p"
+    )
+
+
 def _animate_card_ken_burns(
     card_png: str,
     out_mp4: str,
@@ -656,33 +738,33 @@ def _animate_card_ken_burns(
     height: int,
     duration: float,
     index: int,
+    brand_logo_path: str | None = None,
 ) -> str:
-    """Animate a single PNG card with alternating Ken Burns motion (1.00 <-> 1.05)."""
+    """Animate a single PNG card with subtle alternating Ken Burns motion (1.00 <-> 1.04) & optional logo."""
     dur = max(1.5, float(duration))
     fps = 30
     frames = max(45, int(round(dur * fps)))
-    if index % 2 == 0:
-        z_expr = "min(zoom+0.0005,1.05)"
-        x_expr = "iw/2-(iw/zoom/2)"
-    else:
-        z_expr = "max(1.05-on*0.0004,1.00)"
-        x_expr = "iw/2-(iw/zoom/2)+on*0.25"
+    vf = build_ken_burns_vf(width, height, frames, index, fps=fps)
 
-    vf = (
-        f"scale={width * 2}:{height * 2}:force_original_aspect_ratio=increase,"
-        f"crop={width * 2}:{height * 2},"
-        f"zoompan=z='{z_expr}':x='{x_expr}':y='ih/2-(ih/zoom/2)':d={frames}:s={width}x{height}:fps={fps},"
-        f"format=yuv420p"
-    )
-    proc = subprocess.run(
-        [
-            "ffmpeg", "-y", "-loop", "1", "-i", card_png, "-t", f"{dur:.3f}",
-            "-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "21",
-            "-pix_fmt", "yuv420p", "-an", out_mp4,
-        ],
-        capture_output=True,
-        text=True,
-    )
+    cmd = ["ffmpeg", "-y", "-loop", "1", "-i", card_png]
+    use_logo = bool(brand_logo_path and os.path.isfile(brand_logo_path))
+    if use_logo:
+        cmd.extend(["-i", brand_logo_path])
+        logo_h = max(36, int(height * 0.055))
+        fc = (
+            f"[0:v]{vf}[bg];"
+            f"[1:v]scale=-1:{logo_h},format=rgba,colorchannelmixer=aa=0.82[lg];"
+            f"[bg][lg]overlay=W-w-36:28,format=yuv420p[vout]"
+        )
+        cmd.extend(["-t", f"{dur:.3f}", "-filter_complex", fc, "-map", "[vout]"])
+    else:
+        cmd.extend(["-t", f"{dur:.3f}", "-vf", vf])
+
+    cmd.extend([
+        "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+        "-pix_fmt", "yuv420p", "-an", out_mp4,
+    ])
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"Gamma card Ken Burns FFmpeg failed (card {index}): {proc.stderr[-400:]}")
     return out_mp4
@@ -700,8 +782,11 @@ def render_gamma_deck_video(
     output_mp4: str,
     bgm_enabled: bool = True,
     pacing_preset: str = "standard",
+    brand_logo_path: str | None = None,
+    brand_kit: dict[str, Any] | None = None,
+    enable_stat_overlays: bool = True,
 ) -> dict[str, Any]:
-    """Animate PNG cards with Ken Burns motion, 0.3s cross-dissolves, and safe BGM ducking."""
+    """Animate PNG cards with Ken Burns motion, optional logo watermark, 0.3s cross-dissolves, and safe overlays."""
     if not png_cards:
         raise ValueError("render_gamma_deck_video requires at least 1 PNG card")
 
@@ -721,9 +806,44 @@ def render_gamma_deck_video(
     scene_mp4s: list[str] = []
     planned_shots: list[dict[str, Any]] = []
     cursor = 0.0
+    overlays_applied = 0
     for idx, (card_png, dur) in enumerate(zip(png_cards, durations)):
         mp4_p = os.path.join(work_dir, f"gamma_card_anim_{idx:03d}.mp4")
-        _animate_card_ken_burns(card_png, mp4_p, canvas_w, canvas_h, dur, index=idx)
+        _animate_card_ken_burns(
+            card_png, mp4_p, canvas_w, canvas_h, dur, index=idx, brand_logo_path=brand_logo_path
+        )
+        # Optional compact corner citation_stat_card VP9-alpha overlay (max 2 per lesson, fail-soft)
+        if enable_stat_overlays and overlays_applied < 2 and idx < len(timeline_items):
+            stat_val = extract_verified_numeric_stat(timeline_items[idx])
+            if stat_val:
+                try:
+                    from engine.compositor import composite_vp9_alpha_overlay
+                    from engine.gsap_template_renderer import render_gsap_alpha_webm
+
+                    ov_webm = os.path.join(work_dir, f"gamma_stat_ov_{idx:03d}.webm")
+                    bk = brand_kit if isinstance(brand_kit, dict) else {}
+                    ov_props = {
+                        "hero_stat": stat_val,
+                        "claim_short": str(timeline_items[idx].get("scene") or timeline_items[idx].get("title") or "")[:64],
+                        "duration_sec": min(4.5, max(2.0, dur * 0.55)),
+                        "brand_name": str(bk.get("brand_name") or "").strip(),
+                        "primary_color": str(bk.get("primary_color") or bk.get("primary_hex") or "#0F766E"),
+                        "accent_color": str(bk.get("accent_color") or bk.get("accent_hex") or "#F59E0B"),
+                    }
+                    render_gsap_alpha_webm(
+                        "citation_stat_card",
+                        ov_props,
+                        ov_webm,
+                        width=canvas_w,
+                        height=canvas_h,
+                    )
+                    if os.path.isfile(ov_webm):
+                        ov_out = os.path.join(work_dir, f"gamma_card_anim_ov_{idx:03d}.mp4")
+                        composite_vp9_alpha_overlay(mp4_p, ov_webm, ov_out)
+                        mp4_p = ov_out
+                        overlays_applied += 1
+                except Exception as ov_exc:
+                    print(f"[GammaDeck] Stat alpha overlay skipped for card {idx} ({ov_exc})")
         scene_mp4s.append(mp4_p)
         planned_shots.append({"start_sec": round(cursor, 3), "end_sec": round(cursor + dur, 3), "shot_type": "gamma_deck"})
         cursor += dur

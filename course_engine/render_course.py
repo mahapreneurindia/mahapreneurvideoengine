@@ -357,12 +357,33 @@ def main() -> None:
             out_mp4 = os.path.join(lesson_dir, f"lesson_{mod_num}_{les_num}.mp4")
 
             _bk = payload.get("brand_kit") if isinstance(payload.get("brand_kit"), dict) else {}
+            _include_intro = bool(
+                lesson["include_intro"]
+                if "include_intro" in lesson
+                else payload.get("include_intro", False)
+            )
+            _include_outro = bool(
+                lesson["include_outro"]
+                if "include_outro" in lesson
+                else payload.get("include_outro", False)
+            )
+            _next_lesson_title = str(lesson.get("next_lesson_title") or "").strip()
+            if not _next_lesson_title and idx + 1 < len(lessons):
+                nxt = lessons[idx + 1]
+                if isinstance(nxt, dict):
+                    _next_lesson_title = str(nxt.get("lesson_title") or nxt.get("title") or "").strip()
             render_lesson_video(
                 lesson_meta={
                     "course_title": course_title,
                     "lesson_title": lesson_title,
                     "module_number": mod_num,
                     "lesson_number": les_num,
+                    "lesson_index": int(lesson.get("lesson_index") or (idx + 1)),
+                    "total_lessons": int(lesson.get("total_lessons") or payload.get("total_lessons") or len(lessons)),
+                    "include_intro": _include_intro,
+                    "include_outro": _include_outro,
+                    "outro_cta": str(lesson.get("outro_cta") or payload.get("outro_cta") or "").strip(),
+                    "next_lesson_title": _next_lesson_title,
                     "brand_name": str(_bk.get("brand_name") or payload.get("brand_name") or ""),
                     "primary_color": str(_bk.get("primary_color") or payload.get("primary_color") or ""),
                     "accent_color": str(_bk.get("accent_color") or payload.get("accent_color") or ""),
