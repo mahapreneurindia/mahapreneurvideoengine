@@ -3036,7 +3036,11 @@ def main() -> None:
             _r_skipped = int(getattr(_ts_mod, "LAST_RULES_SKIPPED", 0))
         except Exception:
             _s_reason, _r_tenant, _r_dict, _r_skipped = "none", 0, 0, 0
-        _tpl_status = f"workspace_template_id={gamma_opts['gamma_template_id']}" if gamma_opts.get("gamma_template_id") else "no_template_configured"
+        _tpl_status = (
+            f"workspace_template_id={gamma_opts['gamma_template_id']} template_excluded_theme_id=True"
+            if gamma_opts.get("gamma_template_id")
+            else "no_template_configured"
+        )
         _cfg_bd = result_gamma.get("logo_backdrop", gamma_backdrop)
         _app_bd = result_gamma.get("logo_backdrop_applied", _cfg_bd)
         print(

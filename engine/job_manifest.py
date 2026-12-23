@@ -175,8 +175,20 @@ def load_manifest(
                 "reuse_visuals",
                 "source_visual_assets",
                 "locked_terms",
+                "locked_facts",
                 "parent_job_id",
                 "motion_template",
+                "logo_backdrop",
+                "logoBackdrop",
+                "brand_logo_backdrop",
+                "gamma_template_id",
+                "gamma_template_url",
+                "gamma_theme_id",
+                "detected_subject",
+                "include_intro",
+                "include_outro",
+                "includeIntro",
+                "includeOutro",
             ):
                 if opt_key in sanitized_manifest and opt_key not in script_section:
                     script_section[opt_key] = sanitized_manifest[opt_key]

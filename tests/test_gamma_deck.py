@@ -426,6 +426,39 @@ class TestGammaDeck(unittest.TestCase):
         self.assertIn("Standard pasteurization target: 71.7°C for 15 seconds.", deck_txt)
         self.assertIn("Verified fact clauses", deck_txt)
 
+    def test_client_payload_preserves_logo_backdrop_and_workspace_template(self) -> None:
+        # Explicit 'light_pill' in client_payload/brand_kit must never be clobbered by 'auto' default
+        bd = resolve_logo_backdrop(
+            {"logo_backdrop": "auto"},
+            {
+                "client_payload": {
+                    "logo_backdrop": "light_pill",
+                    "brand_kit": {"logo_backdrop": "light_pill"},
+                    "job_config": {"logo_backdrop": "auto"},
+                }
+            },
+        )
+        self.assertEqual(bd, "light_pill")
+
+        # Workspace gamma_template_url inside client_payload resolves exact template ID with empty theme_id
+        opts = extract_gamma_options({
+            "client_payload": {
+                "gamma_template_url": "https://gamma.app/docs/SampleTemplate-abc123",
+                "gamma_theme_id": None,
+                "language": "en",
+                "detected_subject": "education_course",
+            }
+        })
+        self.assertEqual(opts["gamma_template_id"], "abc123")
+        self.assertEqual(opts["gamma_theme_id"], "")
+        self.assertEqual(opts["language_code"], "en")
+
+        # CamelCase gammaTemplateId inside client_payload also resolves
+        opts2 = extract_gamma_options({
+            "client_payload": {"script_data": {"gammaTemplateId": "tpl_ws_99", "gamma_theme_id": ""}}
+        })
+        self.assertEqual(opts2["gamma_template_id"], "tpl_ws_99")
+
 
 if __name__ == "__main__":
     unittest.main()

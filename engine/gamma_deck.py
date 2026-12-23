@@ -191,22 +191,35 @@ _ALLOWED_LOGO_BACKDROPS = ("light_pill", "dark_pill", "transparent", "auto")
 
 
 def resolve_logo_backdrop(brand_kit: dict[str, Any] | None, payload: dict[str, Any] | None = None) -> str:
-    """Resolve logo_backdrop enum across brand_kit, job_config, script_data, data, and top-level payload."""
+    """Resolve logo_backdrop enum across brand_kit, client_payload, job_config, script_data, data, and payload.
+
+    Explicit values ('light_pill' | 'dark_pill' | 'transparent') always beat default 'auto'.
+    """
     sources: list[dict[str, Any]] = []
     if isinstance(brand_kit, dict):
         sources.append(brand_kit)
     if isinstance(payload, dict):
-        for nested in ("job_config", "script_data", "data"):
+        cp = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else None
+        if cp:
+            for nested in ("brand_kit", "job_config", "script_data", "data"):
+                sub = cp.get(nested)
+                if isinstance(sub, dict):
+                    sources.append(sub)
+            sources.append(cp)
+        for nested in ("brand_kit", "job_config", "script_data", "data"):
             sub = payload.get(nested)
             if isinstance(sub, dict):
                 sources.append(sub)
         sources.append(payload)
+    saw_auto = False
     for src in sources:
         for key in ("logo_backdrop", "logoBackdrop", "brand_logo_backdrop"):
             val = str(src.get(key) or "").strip().lower().replace(" ", "_").replace("-", "_")
-            if val in _ALLOWED_LOGO_BACKDROPS:
+            if val in ("light_pill", "dark_pill", "transparent"):
                 return val
-    return "auto"
+            if val == "auto":
+                saw_auto = True
+    return "auto" if saw_auto else "auto"
 
 
 def choose_effective_backdrop(mode: str, mean_luma: float, luma_std: float = 0.0) -> str:
@@ -543,18 +556,23 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
             "language_code": "en",
             "image_source": "pexels",
         }
+    cp = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else {}
+    cp_data = cp.get("data") if isinstance(cp.get("data"), dict) else {}
+    cp_sd = cp.get("script_data") if isinstance(cp.get("script_data"), dict) else {}
+    cp_script = cp.get("script") if isinstance(cp.get("script"), dict) else {}
     data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
     script_data = payload.get("script_data") if isinstance(payload.get("script_data"), dict) else {}
     script = payload.get("script") if isinstance(payload.get("script"), dict) else {}
+    search_order = (cp_sd, cp_script, cp_data, cp, script_data, script, data, payload)
 
     def _pick(key: str) -> str:
-        for src in (script_data, script, data, payload):
+        for src in search_order:
             if isinstance(src, dict) and src.get(key):
                 return str(src[key]).strip()
         return ""
 
     subj_cfg = {}
-    for src in (script_data, script, data, payload):
+    for src in search_order:
         if isinstance(src, dict) and isinstance(src.get("gamma_subject_config"), dict):
             subj_cfg = src["gamma_subject_config"]
             break
@@ -562,12 +580,19 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
     lang_name, lang_code = _normalize_language(
         _pick("gammaLanguage") or _pick("language") or _pick("lang"),
         _pick("language_code") or _pick("ttsLanguageCode") or _pick("tts_language_code"),
-        script_data.get("scenes") or script.get("scenes") or data.get("chapters"),
+        cp_sd.get("scenes") or script_data.get("scenes") or script.get("scenes") or cp_data.get("chapters") or data.get("chapters"),
         _pick("title"),
     )
 
+    raw_tpl = (
+        _pick("gamma_template_id")
+        or _pick("gammaTemplateId")
+        or _pick("gamma_template_url")
+        or _pick("gammaTemplateUrl")
+        or _pick("template_id")
+    )
     return {
-        "gamma_template_id": extract_gamma_template_id(_pick("gamma_template_id")),
+        "gamma_template_id": extract_gamma_template_id(raw_tpl),
         "gamma_theme_id": _pick("gamma_theme_id") or _pick("gammaThemeId") or _pick("theme_id"),
         "gamma_theme_hint": _pick("gamma_theme_hint"),
         "detected_subject": _pick("detected_subject"),
@@ -844,6 +869,12 @@ def generate_gamma_deck_pngs(
 
         # Path A: Template generation (never send themeId alongside templateId)
         if clean_tpl:
+            if matched_theme_id:
+                matched_theme_id = None
+            print(
+                f"[GammaDeck] Template: workspace_template_id={clean_tpl} template_excluded_theme_id=True",
+                flush=True,
+            )
             try:
                 print(f"[GammaDeck] Path A1: POST /v1.0/agent/generations (templateId={clean_tpl}, lang={language_code})...")
                 a_resp = _gamma_request_with_backoff(
