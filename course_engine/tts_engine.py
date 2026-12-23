@@ -88,10 +88,11 @@ def create_silence_wav(output_path: str, seconds: float = 3.0) -> str:
 
 
 def normalize_pause_punctuation(text: str) -> str:
-    """Replace em/double-dashes with pause-friendly commas so TTS voices breathe naturally."""
+    """Replace clause colons/semicolons/em-dashes with commas (preserving 10:30) for natural TTS pauses."""
     cleaned = " ".join((text or "").split())
     if not cleaned:
         return ""
+    cleaned = re.sub(r"(?<!\d)\s*[:;]\s*(?!\d)", ", ", cleaned)
     cleaned = cleaned.replace("—", ", ").replace("--", ", ").replace("–", " ")
     cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
     cleaned = re.sub(r"\s+,", ",", cleaned)

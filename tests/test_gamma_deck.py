@@ -17,6 +17,7 @@ from course_engine.slide_renderer import draw_brand_pill_skia
 from engine.course_slates import parse_course_meta
 from engine.gamma_deck import (
     _resize_pad_card,
+    align_gamma_card_count,
     apply_logo_watermark_pil,
     build_gamma_deck_input,
     build_ken_burns_vf,
@@ -24,6 +25,7 @@ from engine.gamma_deck import (
     condense_slide_brief,
     enforce_gamma_template_theme_exclusion,
     extract_gamma_options,
+    extract_key_metrics_verbatim,
     extract_verified_numeric_stat,
     resolve_logo_backdrop,
     search_gamma_explore_template,
@@ -78,9 +80,9 @@ class TestGammaDeck(unittest.TestCase):
             language="English",
             language_code="en",
         )
-        self.assertEqual(n, 4)
+        self.assertEqual(n, 1)
         self.assertIn("strictly in English (en)", txt)
-        self.assertIn("Do NOT invent intermediate chart points", txt)
+        self.assertIn("Preserve ALL decimal numbers", txt)
         self.assertIn("widescreen 16:9 presentation layout", txt)
         self.assertIn("fishbone", txt)
 
@@ -198,6 +200,77 @@ class TestGammaDeck(unittest.TestCase):
 
         res_mr = tts_sarvam._apply_word_map("Hello AcmeBrand!", {"AcmeBrand": "अ‍ॅक्मे"}, skip_indic=False)
         self.assertIn("अ‍ॅक्मे", res_mr)
+
+    def test_decimals_metrics_and_one_to_one_card_alignment(self) -> None:
+        sample = (
+            "Maintain pH value above 4.6, heat to 71.7°C for 2.5 min, chill to -18°C, "
+            "airflow 1.3 m/s, shelf life 6–10 days, yield 12.5%."
+        )
+        metrics = extract_key_metrics_verbatim(sample, max_items=8)
+        for expected in ("4.6", "71.7°C", "2.5 min", "-18°C", "1.3 m/s", "6–10 days", "12.5%"):
+            self.assertTrue(any(expected in m for m in metrics), f"Missing {expected} in {metrics}")
+
+        txt, num = build_gamma_deck_input(
+            "Ops Lesson",
+            [
+                {"scene": "Beat One", "narration": sample},
+                {"scene": "Beat Two", "narration": "Verify equipment and packaging."},
+            ],
+            language="English",
+            language_code="en",
+        )
+        self.assertEqual(num, 2)
+        self.assertIn("EXACTLY 2 cards", txt)
+        self.assertIn("Do NOT prepend an extra standalone Cover/Title card", txt)
+        self.assertIn("non-graphic", txt)
+        self.assertIn("Key figures to display verbatim:", txt)
+
+        # Unrequested leading cover slide (M == N + 1) gets dropped cleanly
+        aligned = align_gamma_card_count(["cover.png", "s1.png", "s2.png"], expected_count=2)
+        self.assertEqual(aligned, ["s1.png", "s2.png"])
+
+    def test_strip_solid_sidebars_and_noisy_auto_logo_pill(self) -> None:
+        import numpy as np
+
+        self.assertEqual(choose_effective_backdrop("auto", mean_luma=200.0, luma_std=35.0), "light_pill")
+        with tempfile.TemporaryDirectory() as td:
+            # 16:9 image with thick solid brand-blue sidebars (150px each side) and warm center
+            arr = np.zeros((1080, 1920, 3), dtype=np.uint8)
+            arr[:, :, :] = (230, 160, 110)
+            arr[:, :150, :] = (11, 31, 58)
+            arr[:, 1770:, :] = (11, 31, 58)
+            src = os.path.join(td, "bars.png")
+            dst = os.path.join(td, "nobars.png")
+            Image.fromarray(arr, "RGB").save(src, "PNG")
+            _resize_pad_card(src, dst, 1920, 1080, (11, 31, 58))
+            with Image.open(dst) as out:
+                self.assertEqual(out.size, (1920, 1080))
+                edge_px = out.getpixel((10, 540))
+                self.assertGreater(edge_px[0], edge_px[2], f"Expected sidebar stripped, got {edge_px}")
+
+            # 1.56-aspect card triggers blurred fill (not solid navy pad)
+            src156 = os.path.join(td, "r156.png")
+            dst156 = os.path.join(td, "r156_out.png")
+            Image.new("RGB", (1560, 1000), (210, 140, 90)).save(src156, "PNG")
+            _resize_pad_card(src156, dst156, 1920, 1080, (11, 31, 58))
+            with Image.open(dst156) as out2:
+                self.assertEqual(out2.size, (1920, 1080))
+                self.assertGreater(out2.getpixel((10, 540))[0], out2.getpixel((10, 540))[2])
+
+    def test_tts_clause_pauses_and_english_homographs(self) -> None:
+        paused = tts_sarvam.normalize_text_for_tts("In one line: standardize at 10:30 daily.", language="en")
+        self.assertIn("In one line, standardize", paused)
+        self.assertIn("10:30", paused)
+
+        m_adj = tts_sarvam.normalize_text_for_tts("Avoid minute crystals during cooling.", language="en")
+        self.assertIn("my newt crystals", m_adj.lower())
+        m_time = tts_sarvam.normalize_text_for_tts("Set a 30 minute timer now.", language="en")
+        self.assertNotIn("my newt", m_time.lower())
+
+        l_verb = tts_sarvam.normalize_text_for_tts("This can lead to failures.", language="en")
+        self.assertIn("can leed to", l_verb.lower())
+        l_noun = tts_sarvam.normalize_text_for_tts("Inspect the lead pipe carefully.", language="en")
+        self.assertNotIn("leed", l_noun.lower())
 
 
 if __name__ == "__main__":

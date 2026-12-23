@@ -252,7 +252,12 @@ def normalize_text_for_tts(
     lang_cfg = pdict.get(lang) if isinstance(pdict.get(lang), dict) else {}
 
     out = text
-    # 0. Normalize financial/academic year ranges (e.g. "2011-12" -> "2011 to 12") so TTS never speaks "dash"
+    # 0. Clause pause normalization (protect time like 10:30, keep em-dash/colon/semicolon breath pauses)
+    out = re.sub(r"(?<!\d)\s*[:;]\s*(?!\d)", ", ", out)
+    out = out.replace("—", ", ").replace("--", ", ")
+    out = re.sub(r"\s*,\s*,+", ", ", out)
+    out = re.sub(r"\s+,", ",", out)
+    # 0b. Normalize financial/academic year ranges (e.g. "2011-12" -> "2011 to 12") so TTS never speaks "dash"
     out = re.sub(
         r"\b((?:19|20)\d{2})\s*[-–—]\s*(\d{2}|\d{4})\b",
         r"\1 to \2" if is_english else r"\1 \2",
@@ -284,6 +289,19 @@ def normalize_text_for_tts(
         out = re.sub(r"\bFSSAI\b", "F S S A I", out)
         # Pronounce letter "A" as "Ay" in Vit/Grade/Class/Type contexts (leaves normal article "a" untouched)
         out = re.sub(r"\b(Vitamins?|Grade|Class|Type)\s+A\b", r"\1 Ay", out)
+        # Context-gated English homographs (strictly narrow; leaves '30 minute timer' and 'lead pipe' untouched)
+        out = re.sub(
+            r"\bminute\s+(?=(?:crystals?|particles?|traces?|amounts?|details?|cracks?|pores?|bubbles?|fragments?|quantities|fractions?|changes?|errors?|differences?|gaps?|drops?|specks?|scales?|organisms?|defects?)\b)",
+            "my newt ",
+            out,
+            flags=re.IGNORECASE,
+        )
+        out = re.sub(
+            r"\b(can|will|may|could|would|might|should|to)\s+lead(?=\s+(?:to|a|an|the|into|in|your|our|their)\b)",
+            r"\1 leed",
+            out,
+            flags=re.IGNORECASE,
+        )
 
     # 2. Per-tenant custom overrides take highest precedence over default dictionary
     if custom_overrides:

@@ -100,12 +100,46 @@ def _split_sentences_decimal_safe(text: str) -> list[str]:
     return [s.replace("\x00", ".").strip() for s in re.split(r"(?<=[।.!?])\s+", protected) if s.strip()]
 
 
+_KPI_TOKEN_RE = re.compile(
+    r"(?:[₹$€£]\s*-?\d+(?:\.\d+)?(?:\s*[KMBkmb])?|"
+    r"-?\d+(?:\.\d+)?\s*[–-]\s*-?\d+(?:\.\d+)?\s*(?:%|°[CF]|cm/hr|m/s|mg/kg|g/L|mins?|hrs?|days?|weeks?|months?|years?)?|"
+    r"-?\d+(?:\.\d+)?\s*(?:%|°[CF]|cm/hr|m/s|mg/kg|g/L|pH|x|X|mins?|hrs?|days?|secs?|kg|g|mg|L)|"
+    r"\bpH(?:\s+value)?\s*(?:of|above|below|<|>|<=|>=)?\s*\d+(?:\.\d+)?|"
+    r"-?\d+\.\d+)",
+    re.IGNORECASE,
+)
+
+
+def extract_key_metrics_verbatim(text: str, max_items: int = 4) -> list[str]:
+    """Extract up to max_items exact numeric KPI tokens (decimals, negatives, ranges, units)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in _KPI_TOKEN_RE.finditer(str(text or "")):
+        tok = re.sub(r"\s+", " ", m.group(0)).strip(" ,.;:")
+        # Skip bare 4-digit years or single standalone integers with no unit/decimal
+        if re.fullmatch(r"(?:19|20)\d{2}", tok):
+            continue
+        if re.fullmatch(r"\d+", tok):
+            continue
+        key = tok.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(tok)
+            if len(out) >= max_items:
+                break
+    return out
+
+
 def _trim_words_clean(text: str, max_words: int) -> str:
-    """Trim cleanly at a word boundary without mid-word truncation."""
+    """Trim cleanly at a word boundary without mid-word or decimal/unit truncation."""
     words = [w for w in str(text or "").split() if w]
     if len(words) <= max_words:
         return " ".join(words)
-    return " ".join(words[: max(1, max_words)]).rstrip(",;:-—–")
+    cut = max(1, max_words)
+    # Never end a trimmed bullet right on a bare number when its unit follows immediately
+    if cut < len(words) and re.search(r"\d(?:\.\d+)?$", words[cut - 1]) and len(words[cut]) <= 8:
+        cut += 1
+    return " ".join(words[:cut]).rstrip(",;:-—–")
 
 
 def condense_slide_brief(
@@ -175,11 +209,12 @@ def resolve_logo_backdrop(brand_kit: dict[str, Any] | None, payload: dict[str, A
     return "auto"
 
 
-def choose_effective_backdrop(mode: str, mean_luma: float) -> str:
-    """Choose effective pill style given requested mode and top-right ROI mean luminance (0..255)."""
+def choose_effective_backdrop(mode: str, mean_luma: float, luma_std: float = 0.0) -> str:
+    """Choose effective pill style from mode + top-right ROI luminance AND texture/edge variance."""
     norm = mode if mode in _ALLOWED_LOGO_BACKDROPS else "auto"
     if norm == "auto":
-        return "light_pill" if float(mean_luma) < 155.0 else "transparent"
+        # Pick crisp light_pill when background is dark OR busy/textured (e.g., ceiling hardware, photos)
+        return "light_pill" if (float(mean_luma) < 165.0 or float(luma_std) > 22.0) else "transparent"
     return norm
 
 
@@ -189,7 +224,7 @@ def apply_logo_watermark_pil(
     dst_png: str | None = None,
     backdrop_mode: str = "auto",
 ) -> str:
-    """Composite a top-right Brand Kit logo watermark with luminance-safe pill backdrop."""
+    """Composite a top-right Brand Kit logo watermark with high-opacity inset pill backdrop."""
     out_path = dst_png or card_png
     with Image.open(card_png) as base_im, Image.open(logo_path) as logo_im:
         canvas = base_im.convert("RGBA")
@@ -203,27 +238,29 @@ def apply_logo_watermark_pil(
         else:
             logo_rgba = logo_rgba.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
-        pad_x, pad_y = 16, 10
+        pad_x, pad_y = 18, 10
         pill_w = logo_rgba.width + pad_x * 2
         pill_h = logo_rgba.height + pad_y * 2
-        px2 = cw - 32
+        px2 = cw - max(32, int(cw * 0.02))
         px1 = max(12, px2 - pill_w)
-        py1 = 24
+        py1 = max(24, int(ch * 0.024))
         py2 = py1 + pill_h
 
         roi = canvas.crop((px1, py1, px2, py2)).convert("L")
         hist = roi.histogram()
         total_px = max(1, sum(hist))
         mean_luma = sum(val * cnt for val, cnt in enumerate(hist)) / float(total_px)
-        eff_mode = choose_effective_backdrop(backdrop_mode, mean_luma)
+        var = sum(((val - mean_luma) ** 2) * cnt for val, cnt in enumerate(hist)) / float(total_px)
+        luma_std = var ** 0.5
+        eff_mode = choose_effective_backdrop(backdrop_mode, mean_luma, luma_std)
 
         overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay, "RGBA")
         radius = max(10, pill_h // 2)
         if eff_mode == "light_pill":
-            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(255, 255, 255, 232), outline=(15, 23, 42, 42), width=2)
+            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(255, 255, 255, 240), outline=(15, 23, 42, 46), width=2)
         elif eff_mode == "dark_pill":
-            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(15, 23, 42, 215), outline=(255, 255, 255, 48), width=2)
+            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(15, 23, 42, 230), outline=(255, 255, 255, 58), width=2)
 
         lx = px1 + (pill_w - logo_rgba.width) // 2
         ly = py1 + (pill_h - logo_rgba.height) // 2
@@ -264,18 +301,25 @@ def build_gamma_deck_input(
         else:
             directive = "[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]"
 
-        part = f"# {heading}\n{directive}"
+        part = f"## Section {idx + 1}: {heading}\n{directive}"
         if stat:
             part += f"\nKey Stat: {stat}"
+        kpi_source = " ".join([heading, narration] + (raw_bullets or []))
+        key_metrics = extract_key_metrics_verbatim(kpi_source, max_items=4)
+        if key_metrics:
+            part += "\nKey figures to display verbatim: " + ", ".join(key_metrics)
         if concise_bullets:
             part += "\n" + "\n".join(f"- {b}" for b in concise_bullets)
         blocks.append(part)
 
     if not blocks:
-        blocks.append(f"# {video_title or 'Overview'}\n[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]")
-    elif video_title:
-        blocks[0] = f"# {video_title}\n" + blocks[0]
+        blocks.append(f"## Section 1: {video_title or 'Overview'}\n[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]")
 
+    n_sections = len(blocks)
+    alignment_rule = (
+        f"CRITICAL: Generate EXACTLY {n_sections} cards matching the {n_sections} labeled sections below 1-to-1. "
+        f"Do NOT prepend an extra standalone Cover/Title card — Card 1 MUST illustrate Section 1 directly.\n"
+    )
     if language_code == "en":
         lang_rule = (
             "CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
@@ -288,17 +332,44 @@ def build_gamma_deck_input(
             f"Do NOT write English headings or English body text.\n"
         )
     fact_rule = (
-        "FACTUAL INTEGRITY RULE: Visualize ONLY exact numbers and facts explicitly supplied in the card text. "
-        "Do NOT invent intermediate chart points, fabricate trends, or collapse numeric ranges (e.g. keep '6-10' as '6-10', never '8').\n"
+        "FACTUAL INTEGRITY RULE: Preserve ALL decimal numbers, units, negatives, and ranges verbatim "
+        "(never round 4.6 to 4 or collapse 6-10 to 8). Visualize ONLY exact numbers explicitly supplied in the card text.\n"
+    )
+    visuals_policy = (
+        "Visuals policy: strictly clean, bright, non-graphic, professional photography or flat diagrams only. "
+        "Avoid graphic raw meat/animal carcasses, slaughterhouse hooks, medical surgery, gore, or disturbing/harsh imagery. "
+        "Prefer clean packaged products, stainless equipment, diagrams, charts, or neutral workspace scenes relevant to the exact card.\n"
     )
     layout_rule = (
         "CLEAN LAYOUT RULE: Concise bullets only (never verbatim paragraphs), widescreen 16:9 presentation layout, "
-        "balanced canvas usage, high-contrast typography, large readable text, and crisp neutral photography "
-        "(no glossy glare, harsh reflections, graphic imagery, or dense dark-box fishbone/mindmap text diagrams).\n\n"
+        "balanced canvas usage, high-contrast typography, large readable text, and zero dense dark-box fishbone/mindmap text diagrams.\n\n"
     )
-    input_text = lang_rule + fact_rule + layout_rule + "\n---\n".join(blocks)
-    num_cards = max(4, min(40, len(chapters) or 4))
+    input_text = alignment_rule + lang_rule + fact_rule + visuals_policy + layout_rule + "\n---\n".join(blocks)
+    num_cards = max(1, min(40, n_sections))
     return input_text, num_cards
+
+
+def _strip_solid_side_bars(im_rgb: Image.Image, bar_min_ratio: float = 0.04) -> Image.Image:
+    """Detect and crop symmetric solid uniform left/right pillarbox bars before scaling."""
+    import numpy as np
+    arr = np.asarray(im_rgb)
+    h, w, _ = arr.shape
+    if w < 100 or h < 100:
+        return im_rgb
+    col_std = arr.std(axis=0).max(axis=1)
+    col_mean = arr.mean(axis=0)
+    # Count flat low-variance uniform columns on left and right matching outer edge color
+    left = 0
+    while left < int(w * 0.22) and col_std[left] < 6.0 and np.abs(col_mean[left] - col_mean[0]).max() < 10.0:
+        left += 1
+    right = 0
+    while right < int(w * 0.22) and col_std[w - 1 - right] < 6.0 and np.abs(col_mean[w - 1 - right] - col_mean[w - 1]).max() < 10.0:
+        right += 1
+    min_px = int(w * bar_min_ratio)
+    if left >= min_px and right >= min_px and (w - left - right) >= int(w * 0.5):
+        print(f"[GammaDeck] Stripped solid pillarbox bars (left={left}px, right={right}px).")
+        return im_rgb.crop((left, 0, w - right, h))
+    return im_rgb
 
 
 def _resize_pad_card(
@@ -309,18 +380,20 @@ def _resize_pad_card(
     bg_rgb: tuple[int, int, int],
 ) -> str:
     with Image.open(src_png) as im:
-        im_rgb = im.convert("RGB")
+        im_rgb = _strip_solid_side_bars(im.convert("RGB"))
         sw, sh = im_rgb.size
         src_ratio = sw / max(1.0, float(sh))
-        if width > height and src_ratio < 1.35:
+        target_ratio = width / max(1.0, float(height))
+        is_off_ratio = abs(src_ratio - target_ratio) > 0.08
+        if width > height and is_off_ratio:
             print(
-                f"[GammaDeck] Portrait/square card detected ({sw}x{sh}, ratio={src_ratio:.2f}); "
+                f"[GammaDeck] Off-ratio card detected ({sw}x{sh}, ratio={src_ratio:.2f}, target={target_ratio:.2f}); "
                 f"applying blurred-background fill ({width}x{height})."
             )
             bg = ImageOps.fit(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
             bg = bg.filter(ImageFilter.GaussianBlur(radius=28))
             # Slightly darken backdrop for crisp foreground separation
-            dim = Image.new("RGBA", (width, height), (10, 16, 28, 120))
+            dim = Image.new("RGBA", (width, height), (10, 16, 28, 110))
             canvas = Image.alpha_composite(bg.convert("RGBA"), dim)
             fg = ImageOps.contain(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
             fx = (width - fg.width) // 2
@@ -328,9 +401,20 @@ def _resize_pad_card(
             canvas.paste(fg.convert("RGBA"), (fx, fy))
             canvas.convert("RGB").save(dst_png, "PNG")
         else:
-            fitted = ImageOps.pad(im_rgb, (width, height), method=Image.Resampling.LANCZOS, color=bg_rgb)
+            fitted = ImageOps.fit(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
             fitted.save(dst_png, "PNG")
     return dst_png
+
+
+def align_gamma_card_count(raw_pngs: list[str], expected_count: int) -> list[str]:
+    """Log card count mismatch and drop an unrequested leading cover slide if M == N + 1."""
+    got = len(raw_pngs)
+    if expected_count > 0 and got != expected_count:
+        print(f"[GammaDeck] Card count mismatch: expected={expected_count} got={got}", flush=True)
+        if got == expected_count + 1:
+            print("[GammaDeck] Dropping unrequested leading Cover card to restore 1-to-1 beat alignment.", flush=True)
+            return raw_pngs[1:]
+    return raw_pngs
 
 
 def _render_editorial_fallback_cards(
@@ -798,12 +882,13 @@ def generate_gamma_deck_pngs(
             req_body: dict[str, Any] = {
                 "inputText": input_text,
                 "textMode": "condense",
+                "cardSplit": "inputTextBreaks",
                 "format": fmt,
                 "numCards": num_cards,
                 "cardOptions": {"dimensions": dims},
                 "textOptions": {
                     "language": language_code,
-                    "amount": "brief",
+                    "amount": "medium",
                     "tone": "authoritative, engaging",
                 },
                 "imageOptions": image_options,
@@ -851,6 +936,8 @@ def generate_gamma_deck_pngs(
 
         if not raw_pngs:
             raise RuntimeError("Gamma export contained zero PNG files")
+
+        raw_pngs = align_gamma_card_count(raw_pngs, len(chapters) if chapters else num_cards)
 
         normalized: list[str] = []
         for idx, rp in enumerate(raw_pngs):
