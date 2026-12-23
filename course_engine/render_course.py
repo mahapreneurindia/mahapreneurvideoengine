@@ -259,6 +259,7 @@ def main() -> None:
 
     course_project_id = str(payload.get("course_project_id") or "")
     tenant_id = str(payload.get("tenant_id") or "")
+    active_job_token = extract_and_export_job_token(payload)
     course_title = str(payload.get("course_title") or "Course")
     language = str(payload.get("language") or "en-IN")
     voice_provider = str(payload.get("voice_provider") or "sarvam")
@@ -310,6 +311,7 @@ def main() -> None:
                 "tenant_id": tenant_id,
                 "status": "rendering",
             },
+            job_token=active_job_token,
         )
 
         try:
@@ -385,6 +387,7 @@ def main() -> None:
                     "status": "completed",
                     "video_url": video_url,
                 },
+                job_token=active_job_token,
                 output_path=out_mp4,
             )
             completed_count += 1
@@ -401,6 +404,7 @@ def main() -> None:
                     "status": "failed",
                     "error_message": str(exc),
                 },
+                job_token=active_job_token,
             )
 
     if completed_count == 0:

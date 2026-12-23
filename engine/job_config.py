@@ -70,9 +70,11 @@ def hydrate_payload_from_job_config(payload: dict[str, Any] | None) -> dict[str,
 
     job_token = str(
         os.environ.get("JOB_TOKEN")
+        or os.environ.get("VIDEO_JOB_TOKEN")
         or data.get("job_token")
         or data.get("jobToken")
         or payload.get("job_token")
+        or payload.get("jobToken")
         or ""
     ).strip()
     if job_token:

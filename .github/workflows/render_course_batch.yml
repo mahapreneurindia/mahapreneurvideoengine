@@ -84,6 +84,18 @@ jobs:
       - name: Smoke Check Course Engine Native Imports
         run: python3 -c "import skia, course_engine.slide_renderer; print('course_engine imports OK')"
 
+      - name: Load Job Manifest
+        if: ${{ (inputs.manifest_version || github.event.client_payload.manifest_version || '') != '' }}
+        env:
+          PYTHONUNBUFFERED: "1"
+          NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.client_payload.course_project_id || inputs.course_project_id || '' }}
+        run: |
+          mkdir -p /tmp/course-batch
+          python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/course-batch/payload.json
+
       - name: Render Course Batch
         env:
           PYTHONUNBUFFERED: "1"
@@ -100,7 +112,6 @@ jobs:
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
           JOB_ID: ${{ github.event.client_payload.job_id || github.event.client_payload.course_project_id || inputs.course_project_id || '' }}
-          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           COURSE_PAYLOAD_JSON: ${{ inputs.payload_json || toJSON(github.event.client_payload) }}
@@ -109,9 +120,7 @@ jobs:
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
           PACING_PRESET: ${{ inputs.pacing_preset || github.event.client_payload.pacing_preset || 'standard' }}
         run: |
-          if [ -n "$MANIFEST_VERSION" ]; then
-            mkdir -p /tmp/course-batch
-            python3 -u -m engine.job_manifest --job-id "$JOB_ID" --payload-out /tmp/course-batch/payload.json
+          if [ -n "$MANIFEST_VERSION" ] && [ -f /tmp/course-batch/payload.json ]; then
             python3 -u course_engine/render_course.py --payload-file /tmp/course-batch/payload.json
           else
             python3 -u course_engine/render_course.py
@@ -123,7 +132,6 @@ jobs:
           NEXTJS_APP_URL: ${{ secrets.NEXTJS_APP_URL }}
           WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           VIDEO_WEBHOOK_SECRET: ${{ secrets.VIDEO_WEBHOOK_SECRET }}
-          JOB_TOKEN: ${{ github.event.client_payload.job_token }}
           TENANT_ID: ${{ inputs.tenant_id || github.event.client_payload.tenant_id || '' }}
           COURSE_PROJECT_ID: ${{ inputs.course_project_id || github.event.client_payload.course_project_id || '' }}
         run: |
@@ -134,20 +142,29 @@ jobs:
           BODY=$(python3 - << 'PYEOF'
           import json, os
           from engine.telemetry import get_render_report
-          print(json.dumps({
+          payload = {
               "course_project_id": os.environ.get("COURSE_PROJECT_ID", ""),
               "tenant_id": os.environ.get("TENANT_ID", ""),
-              "job_token": os.environ.get("JOB_TOKEN", ""),
               "status": "failed",
               "failure_code": "UNKNOWN",
-              "failure_detail": "Course batch runner exited unexpectedly",
+              "error_message": "Course batch runner exited unexpectedly",
               "render_report": get_render_report("/tmp/course-batch"),
-          }))
+          }
+          tok = (os.environ.get("JOB_TOKEN") or "").strip()
+          if tok:
+              payload["job_token"] = tok
+          print(json.dumps(payload))
           PYEOF
           )
           SECRET=$(printf '%s' "${VIDEO_WEBHOOK_SECRET:-$WEBHOOK_SECRET}" | tr -d '\r\n' | xargs)
-          curl -sS --max-time 15 -X POST "$WEBHOOK_URL" \
+          CURL_OUT=$(curl -sS --max-time 15 -w "\nHTTP_STATUS:%{http_code}\n" -X POST "$WEBHOOK_URL" \
             -H "Content-Type: application/json" \
             -H "x-webhook-secret: $SECRET" \
-            -H "x-job-token: $JOB_TOKEN" \
-            -d "$BODY" || true
+            ${JOB_TOKEN:+-H "x-job-token: $JOB_TOKEN"} \
+            -d "$BODY" || true)
+          HTTP_CODE=$(printf '%s' "$CURL_OUT" | sed -n 's/^HTTP_STATUS:\([0-9]*\).*/\1/p' | tail -n 1)
+          echo "Fallback webhook HTTP status: ${HTTP_CODE:-unknown}"
+          if [ -z "$HTTP_CODE" ] || [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "::warning::Course batch fallback failure webhook returned HTTP ${HTTP_CODE:-unknown}"
+            exit 1
+          fi

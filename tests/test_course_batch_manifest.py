@@ -82,6 +82,59 @@ class TestCourseBatchManifest(unittest.TestCase):
             self.assertEqual(extract_and_export_job_token({"job_token": "tok_snake"}), "tok_snake")
             self.assertEqual(os.environ.get("JOB_TOKEN"), "tok_snake")
 
+    def test_job_config_sends_both_job_token_and_webhook_secret(self) -> None:
+        import types
+        from engine.job_config import hydrate_payload_from_job_config
+
+        captured_headers: list[dict] = []
+
+        def _fake_get(_url: str, headers: dict, timeout: int = 15):
+            captured_headers.append(dict(headers))
+            return types.SimpleNamespace(
+                status_code=200,
+                json=lambda: {"credentials": {"sarvam_api_key": "sk_test_dummy"}},
+            )
+
+        with patch.dict(
+            os.environ,
+            {
+                "NEXTJS_APP_URL": "https://app.example.com",
+                "VIDEO_WEBHOOK_SECRET": "wh_sec_dummy",
+                "JOB_ID": "cp_123",
+            },
+            clear=False,
+        ):
+            os.environ.pop("JOB_TOKEN", None)
+            os.environ.pop("SARVAM_API_KEY", None)
+            with patch("engine.job_config.requests.get", side_effect=_fake_get):
+                hydrate_payload_from_job_config({"jobToken": "jt_outer_camel"})
+        self.assertEqual(len(captured_headers), 1)
+        self.assertEqual(captured_headers[0].get("x-job-token"), "jt_outer_camel")
+        self.assertEqual(captured_headers[0].get("x-webhook-secret"), "wh_sec_dummy")
+
+    def test_completed_lesson_webhook_includes_job_token_header_and_body(self) -> None:
+        import types
+        from course_engine.render_course import _post_webhook
+
+        calls: list[tuple[dict, dict]] = []
+
+        def _fake_post(_url: str, json: dict, headers: dict, timeout: int = 15):
+            calls.append((dict(headers), dict(json)))
+            return types.SimpleNamespace(status_code=200)
+
+        with patch("course_engine.render_course.requests.post", side_effect=_fake_post):
+            _post_webhook(
+                "https://app.example.com/api/course-studio/webhook",
+                "wh_sec_dummy",
+                {"course_project_id": "cp_1", "lesson_id": "l_1", "status": "completed"},
+                job_token="jt_live_999",
+            )
+        self.assertEqual(len(calls), 1)
+        hdrs, body = calls[0]
+        self.assertEqual(hdrs.get("x-job-token"), "jt_live_999")
+        self.assertEqual(hdrs.get("x-webhook-secret"), "wh_sec_dummy")
+        self.assertEqual(body.get("job_token"), "jt_live_999")
+
     def test_all_lessons_failing_exits_nonzero(self) -> None:
         fake_payload = {
             "course_project_id": "cp_fail",
