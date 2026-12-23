@@ -87,17 +87,32 @@ def create_silence_wav(output_path: str, seconds: float = 3.0) -> str:
     return output_path
 
 
+def normalize_pause_punctuation(text: str) -> str:
+    """Replace em/double-dashes with pause-friendly commas so TTS voices breathe naturally."""
+    cleaned = " ".join((text or "").split())
+    if not cleaned:
+        return ""
+    cleaned = cleaned.replace("—", ", ").replace("--", ", ").replace("–", " ")
+    cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s+,", ",", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
 def _split_sentences(text: str, max_chars: int = 450) -> list[str]:
-    """Split long narration cleanly on sentence boundaries within max_chars."""
+    """Split long narration cleanly on sentence boundaries (protecting decimals like 4.6)."""
     cleaned = " ".join((text or "").split())
     if not cleaned:
         return []
     if len(cleaned) <= max_chars:
         return [cleaned]
 
+    # Protect decimal numbers and common abbreviations before splitting
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x00", cleaned)
+    protected = re.sub(r"\b(e\.g|i\.e|Dr|Mr|Mrs|Ms|Prof|vs|No|Rs|U\.S|U\.K|etc)\.", lambda m: m.group(0).replace(".", "\x00"), protected, flags=re.IGNORECASE)
     sentences = [
-        s.strip()
-        for s in re.split(r"(?<=[।.!?])\s+", cleaned)
+        s.replace("\x00", ".").strip()
+        for s in re.split(r"(?<=[।.!?])\s+", protected)
         if s.strip()
     ]
     chunks: list[str] = []
@@ -187,20 +202,23 @@ def _synthesize_sarvam(
     language: str,
     voice_id: str | None,
     api_key: str,
-) -> bool:
-    """Synthesize speech using Sarvam AI bulbul:v3."""
-    if not api_key or is_sarvam_quota_exhausted():
-        return False
+) -> tuple[bool, str]:
+    """Synthesize speech using Sarvam AI bulbul:v3; returns (ok, sanitized_reason)."""
+    if not api_key:
+        return False, "missing_key"
+    if is_sarvam_quota_exhausted():
+        return False, "quota_exhausted"
 
     lang, speaker, _ = resolve_sarvam_language_and_voice(language=language, speaker=voice_id)
     _, speaker = resolve_tts_model_and_speaker(tts_model="bulbul:v3", speaker=speaker, lang_code=lang)
-    norm_text = normalize_text_for_tts(text, language=lang)
+    norm_text = normalize_text_for_tts(normalize_pause_punctuation(text), language=lang)
     chunks = _split_tts_chunks(norm_text, max_chars=1500)
     if not chunks:
-        return False
+        return False, "empty_text"
 
     headers = {"api-subscription-key": api_key, "Content-Type": "application/json"}
     part_paths: list[str] = []
+    last_reason = "unknown_error"
 
     for idx, chunk in enumerate(chunks):
         part_path = output_path if len(chunks) == 1 else f"{output_path}.part{idx}.wav"
@@ -222,20 +240,32 @@ def _synthesize_sarvam(
                         fh.write(base64.b64decode(audios[0]))
                     part_paths.append(part_path)
                     continue
+                last_reason = "empty_audio"
             elif resp.status_code == 402 or "insufficient_quota_error" in resp.text:
                 mark_sarvam_quota_exhausted(f"course_engine HTTP {resp.status_code}")
-            print(f"Sarvam TTS error ({resp.status_code}): {resp.text}")
+                last_reason = "http_402"
+            else:
+                last_reason = f"http_{resp.status_code}"
+            print(f"Sarvam TTS error ({last_reason})")
+        except requests.exceptions.Timeout:
+            last_reason = "timeout"
+            print("Sarvam TTS request timed out")
+        except requests.exceptions.RequestException:
+            last_reason = "network_error"
+            print("Sarvam TTS network error")
         except Exception as exc:
-            print(f"Sarvam TTS request failed: {exc}")
+            last_reason = f"exception_{type(exc).__name__}"
+            print(f"Sarvam TTS request failed ({last_reason})")
 
         for p in part_paths:
             if p != output_path and os.path.isfile(p):
                 os.remove(p)
-        return False
+        return False, last_reason
 
     if len(part_paths) > 1:
         _concat_wavs(part_paths, output_path)
-    return os.path.isfile(output_path) and os.path.getsize(output_path) > 0
+    ok = os.path.isfile(output_path) and os.path.getsize(output_path) > 0
+    return (ok, "ok" if ok else "empty_output")
 
 
 def _synthesize_edge_tts(
@@ -302,7 +332,7 @@ def synthesize_chapter_audio(
 ) -> tuple[str, float]:
     """Synthesize chapter narration WAV and return (wav_path, duration_sec)."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    cleaned = " ".join((text or "").split())
+    cleaned = normalize_pause_punctuation(text)
     if not cleaned:
         create_silence_wav(output_path, seconds=3.0)
         return output_path, get_audio_duration(output_path)
@@ -312,15 +342,15 @@ def synthesize_chapter_audio(
 
     ok = False
     if provider == "sarvam":
-        ok = _synthesize_sarvam(cleaned, output_path, language, voice_id, key)
+        ok, reason = _synthesize_sarvam(cleaned, output_path, language, voice_id, key)
         if not ok:
             edge_fallback_voice = DEFAULT_EDGE_VOICES.get(language, "en-IN-PrabhatNeural")
-            print(f"Falling back to edge-tts ({edge_fallback_voice})...")
+            print(f"Falling back to edge-tts ({edge_fallback_voice}) [reason={reason}]...", flush=True)
             ok = _synthesize_edge_tts(cleaned, output_path, language, edge_fallback_voice)
     else:
         ok = _synthesize_edge_tts(cleaned, output_path, language, voice_id)
         if not ok and key and not is_sarvam_quota_exhausted():
-            ok = _synthesize_sarvam(cleaned, output_path, language, None, key)
+            ok, _ = _synthesize_sarvam(cleaned, output_path, language, None, key)
 
     if not ok:
         print("WARNING: All TTS providers failed; generating 3s silence.")

@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -355,12 +356,21 @@ def main() -> None:
             lesson_audio = _build_lesson_audio(audio_files, cursor, lesson_dir, bg_music_enabled)
             out_mp4 = os.path.join(lesson_dir, f"lesson_{mod_num}_{les_num}.mp4")
 
+            _bk = payload.get("brand_kit") if isinstance(payload.get("brand_kit"), dict) else {}
             render_lesson_video(
                 lesson_meta={
                     "course_title": course_title,
                     "lesson_title": lesson_title,
                     "module_number": mod_num,
                     "lesson_number": les_num,
+                    "brand_name": str(_bk.get("brand_name") or payload.get("brand_name") or ""),
+                    "primary_color": str(_bk.get("primary_color") or payload.get("primary_color") or ""),
+                    "accent_color": str(_bk.get("accent_color") or payload.get("accent_color") or ""),
+                    "visual_seed": int(
+                        hashlib.sha256(f"{course_project_id}:{lesson_id}".encode("utf-8")).hexdigest()[:8],
+                        16,
+                    )
+                    & 0x7FFFFFFF,
                 },
                 timeline=timeline,
                 audio_path=lesson_audio,

@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+import tempfile
 import unicodedata
 import urllib.request
 
@@ -15,16 +16,19 @@ WIDTH = 1920
 HEIGHT = 1080
 FPS = 30
 
-_FONT_DIR = "/tmp/course-fonts"
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_FONT_DIR = "/tmp/course-fonts" if os.name != "nt" else os.path.join(tempfile.gettempdir(), "course-fonts")
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 
 LATIN_FONT_CANDIDATES = [
+    os.path.join(_REPO_ROOT, "assets", "fonts", "Inter-Bold.ttf"),
     "/usr/share/fonts/truetype/inter/Inter-Bold.ttf",
     "/usr/share/fonts/truetype/inter/Inter-SemiBold.ttf",
     "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 ]
 DEVANAGARI_FONT_CANDIDATES = [
+    os.path.join(_REPO_ROOT, "assets", "fonts", "NotoSansDevanagari-Bold.ttf"),
     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
     "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
@@ -245,17 +249,65 @@ def _fit_lines(
     return min_size, lines
 
 
-def _split_captions(narration: str, max_width: float, latin_path: str | None, deva_path: str | None) -> list[list[str]]:
-    if not narration or not narration.strip():
+_ABBREV_RE = re.compile(
+    r"\b(?:e\.g|i\.e|Dr|Mr|Mrs|Ms|Prof|vs|No|Rs|U\.S|U\.K|etc|pH)\.",
+    re.IGNORECASE,
+)
+_PROMPT_PREFIX_RE = re.compile(
+    r"^\s*(?:beat\s*\d+\s*[—–:\-]+\s*|part\s*\d+\s*[—–:\-]+\s*|1[\s\-]*sentence\s+key\s+takeaway\s*[—–:\-]*\s*|practical\s+case\s+example\s*[—–:\-]*\s*|action\s+step\s*&\s*mistake\s+to\s+avoid\s*[—–:\-]*\s*|why\s+it\s+matters\s*[—–:\-]*\s*)+",
+    re.IGNORECASE,
+)
+
+
+def split_sentences_safe(text: str) -> list[str]:
+    """Split text on sentence boundaries while protecting decimals (4.6) and abbreviations."""
+    raw = str(text or "").strip()
+    if not raw:
         return []
-    sentences = [
-        s.strip()
-        for s in re.split(r"(?<=[।.!?])\s+|\n+", narration.strip())
-        if s.strip()
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x00", raw)
+    protected = _ABBREV_RE.sub(lambda m: m.group(0).replace(".", "\x00"), protected)
+    parts = [
+        p.replace("\x00", ".").strip()
+        for p in re.split(r"(?<=[।.!?])\s+|\n+", protected)
+        if p.strip()
     ]
+    return [p for p in parts if p]
+
+
+def clean_student_slide_heading(raw_title: str | None) -> str:
+    """Strip internal prompt prefixes like 'Beat 1 — Why It Matters:' from slide headings."""
+    t = " ".join(str(raw_title or "").split()).strip()
+    if not t:
+        return ""
+    cleaned = _PROMPT_PREFIX_RE.sub("", t).strip(" —–-:")
+    cleaned = re.sub(r"\s*[—–:]+\s*$", "", cleaned).strip()
+    return cleaned or "Key Takeaway"
+
+
+def paginate_beat_bullets(items: list[str], max_per_page: int = 4) -> list[list[str]]:
+    """Split dense bullet lists into balanced pages so zero narrated items are dropped."""
+    clean = [str(x).strip() for x in (items or []) if str(x).strip()]
+    if not clean:
+        return []
+    cap = max(1, int(max_per_page))
+    if len(clean) <= cap:
+        return [clean]
+    n_pages = (len(clean) + cap - 1) // cap
+    base, rem = divmod(len(clean), n_pages)
+    pages: list[list[str]] = []
+    cur = 0
+    for pi in range(n_pages):
+        take = base + (1 if pi < rem else 0)
+        pages.append(clean[cur : cur + take])
+        cur += take
+    return pages
+
+
+def _split_captions(narration: str, max_width: float, latin_path: str | None, deva_path: str | None) -> list[list[str]]:
+    sentences = split_sentences_safe(narration)
     chunks: list[list[str]] = []
     for sent in sentences:
-        _, lines = _fit_lines(sent, 30.0, 24.0, max_width, 4, latin_path, deva_path)
+        _, lines = _fit_lines(sent, 30.0, 22.0, max_width, 6, latin_path, deva_path)
         for i in range(0, len(lines), 2):
             chunks.append(lines[i : i + 2])
     return chunks
@@ -672,12 +724,23 @@ def render_lesson_video(
     total_duration: float,
     output_path: str,
 ) -> str:
-    """Render a complete 1920x1080 30fps educational lesson MP4 synchronized to audio."""
+    """Render a complete 1920x1080 30fps lesson MP4 with 2-column animated Skia vector diagrams."""
+    from course_engine.diagram_renderer import (
+        draw_diagram_stage,
+        parse_hex_rgb,
+        select_diagram_motif,
+    )
+
     latin_path, deva_path = resolve_font_pair()
     total_frames = max(1, int(round(total_duration * FPS)))
 
     info = skia.ImageInfo.Make(WIDTH, HEIGHT, skia.kRGBA_8888_ColorType, skia.kPremul_AlphaType)
     surface = skia.Surface.MakeRaster(info)
+
+    primary_rgb = parse_hex_rgb(lesson_meta.get("primary_color"), (15, 118, 110))
+    accent_rgb = parse_hex_rgb(lesson_meta.get("accent_color"), (245, 158, 11))
+    brand_name = str(lesson_meta.get("brand_name") or "").strip()
+    visual_seed = int(lesson_meta.get("visual_seed") or 0)
 
     bg_paint = skia.Paint(
         Shader=skia.GradientShader.MakeLinear(
@@ -686,11 +749,27 @@ def render_lesson_video(
         )
     )
 
-    # Precompute caption chunks per chapter
-    for item in timeline:
+    # Precompute safe headings, paginated bullets, motifs, and decimal-safe captions
+    prev_motif: str | None = None
+    for idx_t, item in enumerate(timeline):
         item["caption_chunks"] = _split_captions(
             str(item.get("narration") or ""), WIDTH - 260.0, latin_path, deva_path
         )
+        clean_hd = clean_student_slide_heading(item.get("title") or item.get("scene") or "")
+        item["clean_title"] = clean_hd
+        raw_items = item.get("items") or item.get("bullets") or []
+        if not raw_items and item.get("narration"):
+            raw_items = split_sentences_safe(str(item["narration"]))
+        clean_items = [str(x).strip() for x in raw_items if str(x).strip()]
+        item["bullet_pages"] = paginate_beat_bullets(clean_items, max_per_page=4) or [[]]
+        chosen_motif = select_diagram_motif(
+            clean_hd,
+            clean_items,
+            visual_seed=visual_seed + idx_t * 31,
+            prev_motif=prev_motif,
+        )
+        item["diagram_motif"] = chosen_motif
+        prev_motif = chosen_motif
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     ffmpeg_cmd = [
@@ -701,6 +780,7 @@ def render_lesson_video(
         "-r", str(FPS),
         "-i", "-",
         "-i", audio_path,
+        "-vf", "setsar=1",
         "-c:v", "libx264",
         "-preset", "medium",
         "-crf", "26",
@@ -717,6 +797,18 @@ def render_lesson_video(
 
     proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
     assert proc.stdin is not None
+
+    def _m(txt: str, sz: float) -> float:
+        return _measure_text(txt, sz, latin_path, deva_path)
+
+    def _dt(cv: skia.Canvas, txt: str, x: float, y: float, sz: float, pt: skia.Paint) -> None:
+        _draw_text(cv, txt, x, y, sz, pt, latin_path, deva_path)
+
+    def _fl(txt: str, bs: float, ms: float, mw: float, ml: int) -> tuple[float, list[str]]:
+        return _fit_lines(txt, bs, ms, mw, ml, latin_path, deva_path)
+
+    left_card_rect = skia.Rect.MakeXYWH(92.0, 152.0, 1044.0, 748.0)
+    diagram_rect = skia.Rect.MakeXYWH(1168.0, 152.0, 660.0, 748.0)
 
     try:
         for frame_idx in range(total_frames):
@@ -735,53 +827,81 @@ def render_lesson_video(
             canvas.drawRect(skia.Rect.MakeWH(WIDTH, HEIGHT), bg_paint)
 
             gtype = str(active.get("graphic_type") or "whiteboard").strip().lower()
-            # Top header bar (skip on title_intro)
-            if gtype != "title_intro":
-                header_title = str(active.get("title") or active.get("scene") or "").strip()
+            if gtype == "title_intro":
+                _draw_title_intro(canvas, active, lesson_meta, anim_t, latin_path, deva_path)
+            else:
+                # Top header bar with clean student-facing title, optional brand mark, and counter
+                header_title = str(active.get("clean_title") or "").strip()
+                pages = active.get("bullet_pages") or [[]]
+                p_idx = min(len(pages) - 1, int(local_t * len(pages)))
+                page_suffix = f"  ({p_idx + 1}/{len(pages)})" if len(pages) > 1 else ""
                 if header_title:
-                    hsize, hlines = _fit_lines(header_title, 42.0, 28.0, WIDTH - 420.0, 1, latin_path, deva_path)
+                    full_hd = f"{header_title}{page_suffix}"
+                    hsize, hlines = _fit_lines(full_hd, 42.0, 26.0, WIDTH - 520.0, 1, latin_path, deva_path)
                     if hlines:
-                        _draw_text(
-                            canvas,
-                            hlines[0],
-                            140.0,
-                            104.0,
-                            hsize,
-                            skia.Paint(Color=skia.ColorSetRGB(248, 250, 252), AntiAlias=True),
-                            latin_path,
-                            deva_path,
-                        )
+                        _draw_text(canvas, hlines[0], 96.0, 102.0, hsize, skia.Paint(Color=skia.ColorSetRGB(248, 250, 252), AntiAlias=True), latin_path, deva_path)
+                if brand_name:
+                    bw = _m(brand_name, 22.0)
+                    _dt(canvas, brand_name, WIDTH - 260.0 - bw, 96.0, 22.0, skia.Paint(Color=skia.ColorSetRGB(148, 163, 184), AntiAlias=True))
+
                 chap_pill = f"{active['index'] + 1:02d} / {len(timeline):02d}"
                 cw = _measure_text(chap_pill, 26.0, latin_path, deva_path)
                 canvas.drawRRect(
-                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(WIDTH - 140.0 - cw - 40.0, 64.0, cw + 40.0, 48.0), 24, 24),
+                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(WIDTH - 92.0 - cw - 40.0, 62.0, cw + 40.0, 48.0), 24, 24),
                     skia.Paint(Color=skia.ColorSetRGB(30, 41, 59), AntiAlias=True),
                 )
-                _draw_text(
-                    canvas,
-                    chap_pill,
-                    WIDTH - 140.0 - cw - 20.0,
-                    97.0,
-                    26.0,
-                    skia.Paint(Color=skia.ColorSetRGB(245, 158, 11), AntiAlias=True),
-                    latin_path,
-                    deva_path,
-                )
+                _draw_text(canvas, chap_pill, WIDTH - 92.0 - cw - 20.0, 95.0, 26.0, skia.Paint(Color=skia.ColorSetRGB(*accent_rgb), AntiAlias=True), latin_path, deva_path)
 
-            if gtype == "title_intro":
-                _draw_title_intro(canvas, active, lesson_meta, anim_t, latin_path, deva_path)
-            elif gtype in ("whiteboard", "checklist"):
-                _draw_checklist_or_whiteboard(canvas, active, anim_t, gtype == "whiteboard", latin_path, deva_path)
-            elif gtype == "process_steps":
-                _draw_process_steps(canvas, active, anim_t, latin_path, deva_path)
-            elif gtype == "comparison":
-                _draw_comparison(canvas, active, anim_t, latin_path, deva_path)
-            elif gtype == "stat_counter":
-                _draw_stat_counter(canvas, active, anim_t, latin_path, deva_path)
-            elif gtype in ("blueprint", "stick_diagram"):
-                _draw_blueprint_or_diagram(canvas, active, anim_t, latin_path, deva_path)
-            else:
-                _draw_checklist_or_whiteboard(canvas, active, anim_t, True, latin_path, deva_path)
+                # Left column: full-text wrapped bullet cards with live active-bullet spotlight
+                l_rr = skia.RRect.MakeRectXY(left_card_rect, 24, 24)
+                canvas.drawRRect(l_rr, skia.Paint(Color=skia.ColorSetRGB(248, 250, 252), AntiAlias=True))
+                canvas.drawRRect(l_rr, skia.Paint(Color=skia.ColorSetARGB(180, *primary_rgb), Style=skia.Paint.kStroke_Style, StrokeWidth=3.0, AntiAlias=True))
+
+                cur_bullets = pages[p_idx]
+                n_b = len(cur_bullets)
+                if n_b > 0:
+                    page_local_t = (local_t * len(pages)) - p_idx
+                    active_b = min(n_b - 1, int(max(0.0, page_local_t) * n_b))
+                    row_h = (left_card_rect.height() - 68.0) / n_b
+                    for bi, btxt in enumerate(cur_bullets):
+                        ry = left_card_rect.top() + 30.0 + bi * row_h
+                        is_act = bi == active_b
+                        row_rect = skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(left_card_rect.left() + 26.0, ry + 6.0, left_card_rect.width() - 52.0, row_h - 14.0), 16, 16)
+                        if is_act:
+                            canvas.drawRRect(row_rect, skia.Paint(Color=skia.ColorSetARGB(30, *primary_rgb), AntiAlias=True))
+                            canvas.drawRRect(row_rect, skia.Paint(Color=skia.ColorSetRGB(*accent_rgb), Style=skia.Paint.kStroke_Style, StrokeWidth=2.5, AntiAlias=True))
+                        else:
+                            canvas.drawRRect(row_rect, skia.Paint(Color=skia.ColorSetARGB(12, 15, 23, 42), AntiAlias=True))
+
+                        cx_b = left_card_rect.left() + 66.0
+                        cy_b = ry + row_h * 0.5
+                        canvas.drawCircle(cx_b, cy_b, 20.0, skia.Paint(Color=skia.ColorSetRGB(*(accent_rgb if is_act else primary_rgb)), AntiAlias=True))
+                        ntxt = str(p_idx * 4 + bi + 1)
+                        nw = _m(ntxt, 20.0)
+                        _dt(canvas, ntxt, cx_b - nw * 0.5, cy_b + 7.0, 20.0, skia.Paint(Color=skia.ColorSetRGB(15, 23, 42) if is_act else skia.ColorWHITE, AntiAlias=True))
+
+                        # Dynamic font scaling up to 4 lines so full sentences wrap with ZERO '...' truncation
+                        fs_b, lines_b = _fit_lines(btxt, 30.0, 19.0, left_card_rect.width() - 150.0, 4, latin_path, deva_path)
+                        lh_b = fs_b + 7.0
+                        sy_b = cy_b - (len(lines_b) - 1) * lh_b * 0.5 + fs_b * 0.34
+                        b_ink = skia.ColorSetRGB(15, 23, 42) if is_act else skia.ColorSetRGB(51, 65, 85)
+                        for li, ln in enumerate(lines_b):
+                            _draw_text(canvas, ln, cx_b + 40.0, sy_b + li * lh_b, fs_b, skia.Paint(Color=b_ink, AntiAlias=True), latin_path, deva_path)
+
+                # Right column: continuous Skia-native animated vector diagram stage
+                draw_diagram_stage(
+                    canvas,
+                    diagram_rect,
+                    active["diagram_motif"],
+                    header_title,
+                    cur_bullets,
+                    local_t,
+                    primary_rgb=primary_rgb,
+                    accent_rgb=accent_rgb,
+                    measure_text=_m,
+                    draw_text=_dt,
+                    fit_lines=_fl,
+                )
 
             # Bottom subtitle/caption bar synchronized with narration
             chunks = active.get("caption_chunks") or []
@@ -791,7 +911,7 @@ def render_lesson_video(
                 bar_h = len(c_lines) * 40.0 + 36.0
                 bar_y = HEIGHT - 32.0 - bar_h
                 canvas.drawRRect(
-                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(120.0, bar_y, WIDTH - 240.0, bar_h), 16, 16),
+                    skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(92.0, bar_y, WIDTH - 184.0, bar_h), 16, 16),
                     skia.Paint(Color=skia.ColorSetARGB(225, 2, 6, 23), AntiAlias=True),
                 )
                 for li, ln in enumerate(c_lines):
