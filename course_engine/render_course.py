@@ -168,6 +168,7 @@ def _upload_to_supabase(
     object_path: str,
     tenant_id: str = "default",
     job_id: str = "course",
+    job_token: str = "",
 ) -> str:
     scripts_dir = os.path.join(REPO_ROOT, "scripts")
     if scripts_dir not in sys.path:
@@ -190,6 +191,7 @@ def _upload_to_supabase(
         content_type="video/mp4",
         object_key=object_path,
         tenant_id=tenant_id,
+        job_token=job_token,
     )
 
 
@@ -265,9 +267,6 @@ def main() -> None:
     voice_provider = str(payload.get("voice_provider") or "sarvam")
     voice_id = payload.get("voice_id")
     bg_music_enabled = bool(payload.get("bg_music_enabled", False))
-    storage_prefix = str(
-        payload.get("storage_prefix") or payload.get("storage_path") or f"tenants/{tenant_id}"
-    ).strip("/")
     nextjs_app_url = (os.getenv("NEXTJS_APP_URL") or "").strip()
     callback_url = payload.get("callback_url") or (
         f"{nextjs_app_url.rstrip('/')}/api/course-studio/webhook"
@@ -369,12 +368,17 @@ def main() -> None:
                 output_path=out_mp4,
             )
 
-            object_path = f"{storage_prefix}/courses/{course_project_id}/lesson_{mod_num}_{les_num}.mp4"
+            # Use traversal-free per-lesson basename & batch course_project_id (bound to jobToken)
+            safe_mod = str(mod_num).replace("..", "").replace("/", "").replace("\\", "").strip() or "1"
+            safe_les = str(les_num).replace("..", "").replace("/", "").replace("\\", "").strip() or str(idx + 1)
+            asset_filename = f"lesson_{safe_mod}_{safe_les}.mp4"
+            upload_job_id = course_project_id or str(os.getenv("JOB_ID") or "course")
             video_url = _upload_to_supabase(
                 out_mp4,
-                object_path,
+                asset_filename,
                 tenant_id=tenant_id or "default",
-                job_id=lesson_id or course_project_id or "course",
+                job_id=upload_job_id,
+                job_token=active_job_token,
             )
 
             _post_webhook(

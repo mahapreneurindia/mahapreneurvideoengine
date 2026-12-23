@@ -135,6 +135,96 @@ class TestCourseBatchManifest(unittest.TestCase):
         self.assertEqual(hdrs.get("x-webhook-secret"), "wh_sec_dummy")
         self.assertEqual(body.get("job_token"), "jt_live_999")
 
+    def test_multi_lesson_signed_upload_uses_course_project_id_and_unique_filenames(self) -> None:
+        import tempfile
+        import types
+
+        sign_calls: list[tuple[dict, dict]] = []
+        hook_calls: list[tuple[dict, dict]] = []
+
+        def _fake_sign_post(url: str, json: dict, headers: dict, timeout: int = 30):
+            if "signed-upload-url" in url:
+                sign_calls.append((dict(headers), dict(json)))
+                fn = json["filename"]
+                return types.SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {
+                        "signedUploadUrl": f"https://storage.example.com/upload/{fn}",
+                        "publicUrl": f"https://cdn.example.com/{fn}",
+                        "provider": "r2",
+                    },
+                )
+            hook_calls.append((dict(headers), dict(json)))
+            return types.SimpleNamespace(status_code=200)
+
+        def _fake_put(_url: str, data=None, headers=None, timeout: int = 300):
+            return types.SimpleNamespace(status_code=200)
+
+        def _fake_tts(text: str, output_path: str, **_kw):
+            Path(output_path).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+            return output_path, 1.0
+
+        def _fake_audio(audio_files: list[str], total_duration: float, lesson_dir: str, bg_music_enabled: bool) -> str:
+            p = os.path.join(lesson_dir, "master.wav")
+            Path(p).write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt ")
+            return p
+
+        def _fake_render(lesson_meta, timeline, audio_path, total_duration, output_path):
+            Path(output_path).write_bytes(b"\x00\x00\x00\x18ftypmp42")
+
+        fake_payload = {
+            "course_project_id": "proj_batch_77",
+            "tenant_id": "tenant_alpha",
+            "jobToken": "jt_bound_to_batch_77",
+            "callback_url": "https://app.example.com/api/course-studio/webhook",
+            "lessons": [
+                {"lesson_id": "les_a", "module_number": 1, "lesson_number": 1, "title": "One", "chapters": [{"narration": "one"}]},
+                {"lesson_id": "les_b", "module_number": 1, "lesson_number": 2, "title": "Two", "chapters": [{"narration": "two"}]},
+            ],
+        }
+        with tempfile.TemporaryDirectory(prefix="cb_work_") as td:
+            with patch.dict(
+                os.environ,
+                {"NEXTJS_APP_URL": "https://app.example.com", "VIDEO_WEBHOOK_SECRET": "wh_sec_test"},
+                clear=False,
+            ):
+                os.environ.pop("JOB_TOKEN", None)
+                with patch("course_engine.render_course.WORK_DIR", td), patch(
+                    "course_engine.render_course._load_payload", return_value=fake_payload
+                ), patch(
+                    "engine.job_config.hydrate_payload_from_job_config", side_effect=lambda p: p
+                ), patch(
+                    "course_engine.render_course.synthesize_chapter_audio", side_effect=_fake_tts
+                ), patch(
+                    "course_engine.render_course._build_lesson_audio", side_effect=_fake_audio
+                ), patch(
+                    "course_engine.render_course.render_lesson_video", side_effect=_fake_render
+                ), patch(
+                    "upload_to_supabase.requests.post", side_effect=_fake_sign_post
+                ), patch(
+                    "upload_to_supabase.requests.put", side_effect=_fake_put
+                ), patch(
+                    "course_engine.render_course.requests.post", side_effect=_fake_sign_post
+                ), patch.object(sys, "argv", ["render_course.py"]):
+                    render_course_main()
+
+        self.assertEqual(len(sign_calls), 2)
+        seen_filenames: set[str] = set()
+        for hdrs, body in sign_calls:
+            self.assertEqual(body["jobId"], "proj_batch_77")
+            self.assertEqual(body["tenantId"], "tenant_alpha")
+            self.assertEqual(hdrs.get("x-job-token"), "jt_bound_to_batch_77")
+            self.assertEqual(hdrs.get("x-webhook-secret"), "wh_sec_test")
+            fn = body["filename"]
+            self.assertNotIn("..", fn)
+            self.assertNotIn("/", fn)
+            seen_filenames.add(fn)
+        self.assertEqual(seen_filenames, {"lesson_1_1.mp4", "lesson_1_2.mp4"})
+
+        completed = [b for _h, b in hook_calls if b.get("status") == "completed"]
+        self.assertEqual([b["lesson_id"] for b in completed], ["les_a", "les_b"])
+        self.assertEqual([b["video_url"] for b in completed], ["https://cdn.example.com/lesson_1_1.mp4", "https://cdn.example.com/lesson_1_2.mp4"])
+
     def test_all_lessons_failing_exits_nonzero(self) -> None:
         fake_payload = {
             "course_project_id": "cp_fail",
