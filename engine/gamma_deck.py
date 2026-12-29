@@ -358,8 +358,9 @@ def build_gamma_deck_input(
         )
     fact_rule = (
         "FACTUAL INTEGRITY RULE: Preserve ALL decimal numbers, units, negatives, ranges, process labels, and duration qualifiers verbatim "
-        "(e.g., never substitute a different process label, drop 'for 15 seconds', round 4.6 to 4, or collapse 6-10 to 8). "
-        "Visualize ONLY exact numbers explicitly supplied in the card text.\n"
+        "(e.g., never substitute a different process label, drop paired time/duration, temperature, concentration, or condition qualifiers, "
+        "round 4.6 to 4, or collapse 6-10 to 8). Do NOT broaden, generalize, or substitute the subject or scope of any verified fact "
+        "in sibling bullets, badges, or callouts; omit unverified extras not grounded in the provided verified facts or narration.\n"
     )
     visuals_policy = (
         "Visuals policy: strictly clean, bright, non-graphic, professional photography or flat diagrams only. "
@@ -1139,31 +1140,37 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
 
 def pick_quietest_overlay_position(
     card_png: str,
-    ov_w: int = 620,
-    ov_h: int = 230,
+    ov_w: int = 1190,
+    ov_h: int = 670,
     margin: int = 36,
-    max_density: float = 24.0,
+    max_density: float = 20.0,
     return_scores: bool = False,
-) -> str | None | tuple[str | None, dict[str, float]]:
-    """Pick the lowest edge/ink-density corner/band for a stat overlay, skipping if all are text-dense."""
+    return_meta: bool = False,
+) -> str | None | tuple[str | None, dict[str, float]] | tuple[str | None, dict[str, float], tuple[int, int, int, int]]:
+    """Pick the lowest edge/ink-density corner for the TRUE scaled overlay bbox; skip if all are text-dense."""
     import numpy as np
     if not card_png or not os.path.isfile(card_png):
+        if return_meta:
+            return ("bottom_left", {}, (margin, 1080 - min(ov_h, 1008) - margin, min(ov_w, 1848), min(ov_h, 1008)))
         return ("bottom_left", {}) if return_scores else "bottom_left"
     with Image.open(card_png) as im:
         gray = np.asarray(im.convert("L"), dtype=np.float32)
     h, w = gray.shape
     cw = min(ov_w, w - 2 * margin)
     ch = min(ov_h, h - 2 * margin)
-    candidates = {
+    # Match composite_vp9_alpha_overlay(scale_factor=0.62, corner_margin=36) exact visible footprint
+    # Inside the 0.62x canvas, citation_stat_card sits centered with ~7% horizontal / ~22% vertical padding
+    card_boxes = {
         "bottom_left": (margin, h - ch - margin),
         "bottom_center": (max(margin, (w - cw) // 2), h - ch - margin),
         "top_left": (margin, margin),
         "bottom_right": (w - cw - margin, h - ch - margin),
     }
     scores: dict[str, float] = {}
+    bboxes: dict[str, tuple[int, int, int, int]] = {}
     best_pos: str | None = None
     best_score = float("inf")
-    for name, (x, y) in candidates.items():
+    for name, (x, y) in card_boxes.items():
         roi = gray[y : y + ch, x : x + cw]
         if roi.size == 0:
             continue
@@ -1172,10 +1179,14 @@ def pick_quietest_overlay_position(
         std = float(roi.std())
         score = round(std * 0.6 + (gx + gy) * 2.5, 2)
         scores[name] = score
+        bboxes[name] = (int(x), int(y), int(cw), int(ch))
         if score < best_score:
             best_score = score
             best_pos = name
     chosen = None if best_score > max_density else (best_pos or "bottom_left")
+    chosen_bbox = bboxes.get(chosen or best_pos or "bottom_left", (margin, h - ch - margin, int(cw), int(ch)))
+    if return_meta:
+        return chosen, scores, chosen_bbox
     return (chosen, scores) if return_scores else chosen
 
 
@@ -1251,34 +1262,45 @@ def _is_valid_stat_candidate(cand: str) -> bool:
     return True
 
 
+def _normalize_stat_key(val: str) -> str:
+    """Normalize a stat string for cross-card deduplication (keeps digits + unit/word tokens)."""
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9.%°/-]+", " ", str(val or "").lower())).strip()
+
+
 def extract_verified_numeric_stat(
     item: dict[str, Any],
     locked_facts: list[str] | None = None,
     *,
     return_source: bool = False,
+    exclude_stats: set[str] | None = None,
 ) -> str | tuple[str, str] | None:
-    """Extract verified numeric KPI (priority: hero_stat/citation -> locked_facts -> beat_metric)."""
+    """Extract unused verified numeric KPI (priority: hero_stat/citation -> locked_facts -> beat_metric)."""
+    excl = {_normalize_stat_key(x) for x in (exclude_stats or set()) if x}
+
+    def _ok(val: str) -> bool:
+        return _is_valid_stat_candidate(val) and _normalize_stat_key(val) not in excl
+
     def _wrap(val: str, src: str) -> str | tuple[str, str]:
         return (val, src) if return_source else val
 
     # 1. Explicit hero_stat / highlight_stat / citations[]
     for key, src_lbl in (("highlight_stat", "hero_stat"), ("hero_stat", "hero_stat")):
         cand = str(item.get(key) or "").strip()
-        if _is_valid_stat_candidate(cand):
+        if _ok(cand):
             return _wrap(cand, src_lbl)
 
     cits = item.get("citations") if isinstance(item.get("citations"), list) else []
     for cit in cits:
         ctext = str(cit.get("label") or cit.get("value") or "") if isinstance(cit, dict) else str(cit or "")
-        for tok in extract_key_metrics_verbatim(ctext, max_items=2):
-            if _is_valid_stat_candidate(tok):
+        for tok in extract_key_metrics_verbatim(ctext, max_items=4):
+            if _ok(tok):
                 return _wrap(tok, "citation")
 
     # 2. Grounded locked_facts[] (per-card first, then top-level matched by shared keyword)
     card_facts = [str(f).strip() for f in (item.get("locked_facts") or []) if str(f).strip()]
     for cf in card_facts:
-        for tok in extract_key_metrics_verbatim(cf, max_items=2):
-            if _is_valid_stat_candidate(tok):
+        for tok in extract_key_metrics_verbatim(cf, max_items=4):
+            if _ok(tok):
                 return _wrap(tok, "locked_fact")
 
     beat_blob = " ".join([
@@ -1293,16 +1315,84 @@ def extract_verified_numeric_stat(
             continue
         lf_words = {w for w in re.findall(r"[a-zA-Z0-9]{4,}", lfs.lower())}
         if beat_words and lf_words and (beat_words & lf_words):
-            for tok in extract_key_metrics_verbatim(lfs, max_items=2):
-                if _is_valid_stat_candidate(tok):
+            for tok in extract_key_metrics_verbatim(lfs, max_items=4):
+                if _ok(tok):
                     return _wrap(tok, "locked_fact")
 
     # 3. Verbatim numeric metric extracted from beat narration/bullets
-    for tok in extract_key_metrics_verbatim(beat_blob, max_items=2):
-        if _is_valid_stat_candidate(tok):
+    for tok in extract_key_metrics_verbatim(beat_blob, max_items=4):
+        if _ok(tok):
             return _wrap(tok, "beat_metric")
 
     return (None, "none") if return_source else None
+
+
+def render_static_watermark_overlay_png(
+    logo_path: str,
+    out_png: str,
+    width: int,
+    height: int,
+    backdrop_mode: str = "auto",
+    sample_card_png: str | None = None,
+) -> str:
+    """Render a single transparent WxH PNG watermark matching course_slates.py coords identically."""
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay, "RGBA")
+    with Image.open(logo_path) as logo_im:
+        logo_rgba = logo_im.convert("RGBA")
+        target_h = max(32, int(height * 0.048))
+        ratio = target_h / max(1.0, float(logo_rgba.height))
+        target_w = min(int(width * 0.16), max(24, int(round(logo_rgba.width * ratio))))
+        if logo_rgba.width > target_w:
+            logo_rgba = ImageOps.contain(logo_rgba, (target_w, target_h), method=Image.Resampling.LANCZOS)
+        else:
+            logo_rgba = logo_rgba.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+        pad_x, pad_y = 18, 10
+        pill_w = logo_rgba.width + pad_x * 2
+        pill_h = logo_rgba.height + pad_y * 2
+        px2 = width - max(32, int(width * 0.02))
+        px1 = max(12, px2 - pill_w)
+        py1 = max(24, int(height * 0.024))
+        py2 = py1 + pill_h
+
+        mean_luma, luma_std = 40.0, 0.0
+        if sample_card_png and os.path.isfile(sample_card_png):
+            with Image.open(sample_card_png) as sc:
+                roi = sc.convert("L").crop((px1, py1, px2, py2))
+                hist = roi.histogram()
+                tot = max(1, sum(hist))
+                mean_luma = sum(v * c for v, c in enumerate(hist)) / float(tot)
+                luma_std = (sum(((v - mean_luma) ** 2) * c for v, c in enumerate(hist)) / float(tot)) ** 0.5
+        eff_mode = choose_effective_backdrop(backdrop_mode, mean_luma, luma_std)
+        radius = max(10, pill_h // 2)
+        if eff_mode == "light_pill":
+            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(255, 255, 255, 240), outline=(15, 23, 42, 46), width=2)
+        elif eff_mode == "dark_pill":
+            draw.rounded_rectangle([px1, py1, px2, py2], radius=radius, fill=(15, 23, 42, 230), outline=(255, 255, 255, 58), width=2)
+        overlay.paste(logo_rgba, (px1 + pad_x, py1 + pad_y), logo_rgba)
+    overlay.save(out_png, "PNG")
+    return out_png
+
+
+def apply_static_watermark_post_xfade(
+    in_mp4: str,
+    watermark_png: str,
+    out_mp4: str,
+) -> str:
+    """Composite a static transparent watermark PNG across the full stitched video (never truncating)."""
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", in_mp4,
+        "-i", watermark_png,
+        "-filter_complex", "[0:v][1:v]overlay=0:0:eof_action=repeat:shortest=0[vout]",
+        "-map", "[vout]", "-map", "0:a?",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "21", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", "-movflags", "+faststart",
+        out_mp4,
+    ]
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return out_mp4
 
 
 def build_ken_burns_vf(width: int, height: int, frames: int, index: int, fps: int = 30) -> str:
@@ -1400,10 +1490,13 @@ def render_gamma_deck_video(
     overlay_sources: list[str] = []
     overlay_reason = "none"
     last_overlay_idx = -99
+    used_overlay_stats: set[str] = set()
     configured_backdrop = logo_backdrop if logo_backdrop in _ALLOWED_LOGO_BACKDROPS else resolve_logo_backdrop(brand_kit, None)
     eff_backdrop = configured_backdrop
+    has_static_logo = bool(brand_logo_path and os.path.isfile(brand_logo_path))
     for idx, (card_png, dur) in enumerate(zip(png_cards, durations)):
         mp4_p = os.path.join(work_dir, f"gamma_card_anim_{idx:03d}.mp4")
+        # Do NOT bake logo onto individual slides before zoompan/xfade — applied once post-xfade instead
         _animate_card_ken_burns(
             card_png,
             mp4_p,
@@ -1411,57 +1504,68 @@ def render_gamma_deck_video(
             canvas_h,
             dur,
             index=idx,
-            brand_logo_path=brand_logo_path,
+            brand_logo_path=None,
             logo_backdrop=configured_backdrop,
         )
-        # Optional compact corner citation_stat_card VP9-alpha overlay (max 2, non-adjacent, avoid Slide 1 if possible)
+        # Optional citation_stat_card VP9-alpha overlay (max 2, non-adjacent, deduped, pre-render density skip)
         avoid_first = n_cards > 2 and idx == 0
         non_adj_ok = (idx - last_overlay_idx) >= 2
         if enable_stat_overlays and overlays_applied < 2 and idx < len(timeline_items) and not avoid_first and non_adj_ok:
-            stat_res = extract_verified_numeric_stat(timeline_items[idx], locked_facts=locked_facts, return_source=True)
+            stat_res = extract_verified_numeric_stat(
+                timeline_items[idx],
+                locked_facts=locked_facts,
+                return_source=True,
+                exclude_stats=used_overlay_stats,
+            )
             stat_val, stat_src = stat_res if isinstance(stat_res, tuple) else (stat_res, "none")
             if stat_val:
-                try:
-                    from engine.compositor import composite_vp9_alpha_overlay
-                    from engine.gsap_template_renderer import render_gsap_alpha_webm
+                stat_key = _normalize_stat_key(stat_val)
+                ov_w_scaled = int(round(canvas_w * 0.62))
+                ov_h_scaled = int(round(canvas_h * 0.62))
+                ov_pos, ov_scores, ov_bbox = pick_quietest_overlay_position(
+                    card_png, ov_w=ov_w_scaled, ov_h=ov_h_scaled, max_density=20.0, return_meta=True
+                )
+                print(
+                    f"[GammaDeck] Overlay idx={idx} stat={stat_key} pos={ov_pos or 'skip'} "
+                    f"bbox={ov_bbox[0]},{ov_bbox[1]},{ov_bbox[2]},{ov_bbox[3]} scores={ov_scores} threshold=20.0",
+                    flush=True,
+                )
+                if ov_pos is None:
+                    overlays_skipped += 1
+                    overlay_reason = "all_regions_text_dense"
+                else:
+                    try:
+                        from engine.compositor import composite_vp9_alpha_overlay
+                        from engine.gsap_template_renderer import render_gsap_alpha_webm
 
-                    ov_webm = os.path.join(work_dir, f"gamma_stat_ov_{idx:03d}.webm")
-                    bk = brand_kit if isinstance(brand_kit, dict) else {}
-                    badge_lbl = (
-                        "KEY FACT" if stat_src == "locked_fact"
-                        else ("KEY METRIC" if stat_src == "beat_metric" else "SOURCE")
-                    )
-                    clean_claim = clean_slide_heading_label(
-                        str(timeline_items[idx].get("scene") or timeline_items[idx].get("title") or "")
-                    )[:64]
-                    ov_props = {
-                        "hero_stat": stat_val,
-                        "no_count_up": is_threshold_stat_value(stat_val),
-                        "claim_short": clean_claim,
-                        "citation_label": badge_lbl,
-                        "source_title": "" if badge_lbl != "SOURCE" else str(timeline_items[idx].get("source_title") or ""),
-                        "duration_sec": min(4.5, max(2.0, dur * 0.55)),
-                        "brand_name": str(bk.get("brand_name") or "").strip(),
-                        "primary_color": str(bk.get("primary_color") or bk.get("primary_hex") or "#0F766E"),
-                        "accent_color": str(bk.get("accent_color") or bk.get("accent_hex") or "#F59E0B"),
-                    }
-                    render_gsap_alpha_webm(
-                        "citation_stat_card",
-                        ov_props,
-                        ov_webm,
-                        width=canvas_w,
-                        height=canvas_h,
-                    )
-                    if os.path.isfile(ov_webm):
-                        ov_pos, ov_scores = pick_quietest_overlay_position(card_png, return_scores=True)
-                        print(
-                            f"[GammaDeck] Overlay #{idx} pos={ov_pos} scores={ov_scores} threshold=24.0",
-                            flush=True,
+                        ov_webm = os.path.join(work_dir, f"gamma_stat_ov_{idx:03d}.webm")
+                        bk = brand_kit if isinstance(brand_kit, dict) else {}
+                        badge_lbl = (
+                            "KEY FACT" if stat_src == "locked_fact"
+                            else ("KEY METRIC" if stat_src == "beat_metric" else "SOURCE")
                         )
-                        if ov_pos is None:
-                            overlays_skipped += 1
-                            overlay_reason = "all_regions_text_dense"
-                        else:
+                        clean_claim = clean_slide_heading_label(
+                            str(timeline_items[idx].get("scene") or timeline_items[idx].get("title") or "")
+                        )[:64]
+                        ov_props = {
+                            "hero_stat": stat_val,
+                            "no_count_up": is_threshold_stat_value(stat_val),
+                            "claim_short": clean_claim,
+                            "citation_label": badge_lbl,
+                            "source_title": "" if badge_lbl != "SOURCE" else str(timeline_items[idx].get("source_title") or ""),
+                            "duration_sec": min(4.5, max(2.0, dur * 0.55)),
+                            "brand_name": str(bk.get("brand_name") or "").strip(),
+                            "primary_color": str(bk.get("primary_color") or bk.get("primary_hex") or "#0F766E"),
+                            "accent_color": str(bk.get("accent_color") or bk.get("accent_hex") or "#F59E0B"),
+                        }
+                        render_gsap_alpha_webm(
+                            "citation_stat_card",
+                            ov_props,
+                            ov_webm,
+                            width=canvas_w,
+                            height=canvas_h,
+                        )
+                        if os.path.isfile(ov_webm):
                             ov_out = os.path.join(work_dir, f"gamma_card_anim_ov_{idx:03d}.mp4")
                             composite_vp9_alpha_overlay(
                                 mp4_p, ov_webm, ov_out, scale_factor=0.62, corner_margin=36, position=ov_pos
@@ -1469,20 +1573,21 @@ def render_gamma_deck_video(
                             mp4_p = ov_out
                             overlays_applied += 1
                             last_overlay_idx = idx
+                            used_overlay_stats.add(stat_key)
                             overlay_sources.append(stat_src)
                             overlay_reason = "ok"
-                    else:
+                        else:
+                            overlays_skipped += 1
+                            if overlay_reason == "none":
+                                overlay_reason = "webm_not_created"
+                    except Exception as ov_exc:
                         overlays_skipped += 1
-                        if overlay_reason == "none":
-                            overlay_reason = "webm_not_created"
-                except Exception as ov_exc:
-                    overlays_skipped += 1
-                    overlay_reason = f"exception_{type(ov_exc).__name__}"
-                    print(f"[GammaDeck] Stat alpha overlay skipped for card {idx} ({type(ov_exc).__name__})")
+                        overlay_reason = f"exception_{type(ov_exc).__name__}"
+                        print(f"[GammaDeck] Stat alpha overlay skipped for card {idx} ({type(ov_exc).__name__})")
             else:
                 overlays_skipped += 1
                 if overlay_reason == "none":
-                    overlay_reason = "no_verified_numeric_stat"
+                    overlay_reason = "no_unused_verified_numeric_stat"
         elif not enable_stat_overlays:
             overlays_skipped += 1
             overlay_reason = "disabled"
@@ -1517,6 +1622,26 @@ def render_gamma_deck_video(
         out_mp4=output_mp4,
         fade_sec=fade_sec,
     )
+
+    # Single static post-xfade watermark overlay (no Ken Burns scale jump, no horizontal slide during transitions)
+    if has_static_logo and brand_logo_path:
+        try:
+            wm_png = os.path.join(work_dir, "gamma_static_watermark.png")
+            render_static_watermark_overlay_png(
+                brand_logo_path,
+                wm_png,
+                canvas_w,
+                canvas_h,
+                backdrop_mode=configured_backdrop,
+                sample_card_png=png_cards[0] if png_cards else None,
+            )
+            wm_tmp = os.path.join(work_dir, "gamma_body_pre_wm.mp4")
+            os.replace(output_mp4, wm_tmp)
+            apply_static_watermark_post_xfade(wm_tmp, wm_png, output_mp4)
+        except Exception as wm_exc:
+            print(f"[GammaDeck] Post-xfade static watermark skipped ({type(wm_exc).__name__})")
+            if os.path.isfile(os.path.join(work_dir, "gamma_body_pre_wm.mp4")) and not os.path.isfile(output_mp4):
+                os.replace(os.path.join(work_dir, "gamma_body_pre_wm.mp4"), output_mp4)
 
     srt_path = os.path.join(work_dir, "captions.srt")
     srt_written = False

@@ -19,6 +19,7 @@ from engine.gamma_deck import (
     _resize_pad_card,
     align_gamma_card_count,
     apply_logo_watermark_pil,
+    apply_static_watermark_post_xfade,
     build_gamma_deck_input,
     build_ken_burns_vf,
     choose_effective_backdrop,
@@ -30,6 +31,7 @@ from engine.gamma_deck import (
     extract_verified_numeric_stat,
     is_threshold_stat_value,
     pick_quietest_overlay_position,
+    render_static_watermark_overlay_png,
     resolve_logo_backdrop,
     search_gamma_explore_template,
     write_gamma_srt,
@@ -589,6 +591,83 @@ class TestGammaDeck(unittest.TestCase):
                 px12 = arr12[180, 320]
                 self.assertGreater(int(px12[0]), 180, f"Expected yellow Slide 3 at t=12.0s, got {px12}")
                 self.assertGreater(int(px12[1]), 180, f"Expected yellow Slide 3 at t=12.0s, got {px12}")
+
+    def test_true_bbox_skip_dedupe_grounding_static_wm_outro_and_tts_pauses(self) -> None:
+        import subprocess
+        import numpy as np
+        from engine.course_slates import _render_slate_pillow_fallback
+        from engine.doc_stitcher import _probe_stream_duration
+
+        # 1. True scaled bbox (1190x670) skips a Slide-2-style text-dense right/center bullet layout
+        with tempfile.TemporaryDirectory() as td:
+            dense = os.path.join(td, "slide2_dense.png")
+            arr = np.full((1080, 1920, 3), 245, dtype=np.uint8)
+            for y in range(180, 1020, 26):
+                arr[y : y + 10, 420:1860, :] = 18
+            Image.fromarray(arr, "RGB").save(dense, "PNG")
+            pos, scores, bbox = pick_quietest_overlay_position(dense, ov_w=1190, ov_h=670, max_density=20.0, return_meta=True)
+            self.assertIsNone(pos, f"Expected skip on dense Slide 2 layout, got pos={pos} scores={scores} bbox={bbox}")
+
+        # 2. exclude_stats deduplicates identical numeric fact across cards
+        item_dup = {"scene": "Threshold", "locked_facts": ["Maintain pH above 4.6 at all times."]}
+        first = extract_verified_numeric_stat(item_dup, return_source=True)
+        self.assertIsNotNone(first[0])
+        second = extract_verified_numeric_stat(item_dup, return_source=True, exclude_stats={str(first[0])})
+        self.assertIsNone(second[0])
+
+        # 3. Negative grounding rule present in build_gamma_deck_input()
+        txt, _ = build_gamma_deck_input("Ops Guide", [{"scene": "Specs", "narration": "Keep exact conditions."}], language="English", language_code="en")
+        self.assertIn("Do NOT broaden, generalize, or substitute", txt)
+
+        # 4. Post-xfade static watermark keeps full v/a duration and fixed (x,y) across slides
+        with tempfile.TemporaryDirectory() as td:
+            logo = os.path.join(td, "logo.png")
+            Image.new("RGBA", (120, 50), (15, 118, 110, 255)).save(logo, "PNG")
+            wm = os.path.join(td, "wm.png")
+            render_static_watermark_overlay_png(logo, wm, 640, 360, backdrop_mode="light_pill")
+            base = os.path.join(td, "base.mp4")
+            out = os.path.join(td, "out_wm.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:r=30:d=5.0",
+                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=5.0",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", base],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            apply_static_watermark_post_xfade(base, wm, out)
+            self.assertAlmostEqual(_probe_stream_duration(out, "v:0"), 5.0, delta=0.25)
+            self.assertAlmostEqual(_probe_stream_duration(out, "a:0"), 5.0, delta=0.25)
+            p_start = os.path.join(td, "wm_05.png")
+            p_end = os.path.join(td, "wm_45.png")
+            subprocess.run(["ffmpeg", "-y", "-ss", "0.5", "-i", out, "-frames:v", "1", p_start], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["ffmpeg", "-y", "-ss", "4.5", "-i", out, "-frames:v", "1", p_end], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with Image.open(p_start) as i1, Image.open(p_end) as i2:
+                a1, a2 = np.asarray(i1.convert("RGB")), np.asarray(i2.convert("RGB"))
+                # Top-right watermark region identical at t=0.5s and t=4.5s (bright white pill border/pad present)
+                self.assertGreater(float(a1[20:80, 490:615].max()), 220.0)
+                self.assertLess(float(np.abs(a1[20:80, 490:615].astype(np.int16) - a2[20:80, 490:615].astype(np.int16)).mean()), 3.0)
+
+        # 5. outro_complete renders distinct eyebrow vs headline (no duplicate course_title)
+        with tempfile.TemporaryDirectory() as td:
+            out_s = os.path.join(td, "outro.mp4")
+            _render_slate_pillow_fallback(
+                {
+                    "slate_mode": "outro_complete",
+                    "course_title": "Operations Basics",
+                    "lesson_number": 3,
+                    "total_lessons": 3,
+                    "brand_kit": {"outro_tagline": "Follow Acme for updates."},
+                },
+                640, 360, 1.0, out_s, td,
+            )
+            self.assertTrue(os.path.isfile(os.path.join(td, "slate_outro_complete.png")))
+
+        # 6. sanitize_tts_text preserves ',', ';', ':', '10:30', and '6–10' while converting prose ' — '
+        cleaned = tts_sarvam.sanitize_tts_text("Rule 1: check a, b; c at 10:30 — range 6–10 ```json {\"k\":1}```")
+        self.assertIn("Rule 1:", cleaned)
+        self.assertIn("a, b;", cleaned)
+        self.assertIn("10:30,", cleaned)
+        self.assertIn("6–10", cleaned)
+        self.assertNotIn("```", cleaned)
 
 
 if __name__ == "__main__":

@@ -434,11 +434,15 @@ def sanitize_tts_text(text: str) -> str:
     cleaned = re.sub(r"[\u200B-\u200F\uFEFF]", "", text)
     cleaned = re.sub(r"```(?:json)?", " ", cleaned, flags=re.IGNORECASE)
     cleaned = cleaned.replace("```", " ")
-    # Normalize typographic en/em-dashes so edge-tts never stalls on joined acronyms like ICAR–NAARM
-    cleaned = cleaned.replace("–", " ").replace("—", " ")
+    # Convert spaced prose em/en-dashes to commas while keeping numeric ranges (6–10) untouched
+    cleaned = re.sub(r"\s+[—–]\s+", ", ", cleaned)
+    cleaned = re.sub(r"(?<!\d)[—–](?!\d)", " ", cleaned)
     cleaned = re.sub(r"[{}\[\]\"]", " ", cleaned)
     cleaned = _JSON_TECH_KEYS_RE.sub(" ", cleaned)
-    cleaned = re.sub(r"\s*[:;,]\s*", " ", cleaned)
+    # Preserve natural ',', ';', ':' pauses and clock times (10:30); collapse repeated punctuation only
+    cleaned = re.sub(r",{2,}", ",", cleaned)
+    cleaned = re.sub(r":{2,}", ":", cleaned)
+    cleaned = re.sub(r";{2,}", ";", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 

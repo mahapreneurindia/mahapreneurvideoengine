@@ -200,13 +200,15 @@ def _render_slate_pillow_fallback(
     title_font = _load_devanagari_font(54 if width > height else 46)
 
     eyebrow = str(variables.get("course_title") or "ऑनलाइन कोर्स")
+    bk_ctx = variables.get("brand_kit") or {}
+    sub_cta = str(bk_ctx.get("outro_tagline") or bk_ctx.get("handle") or "").strip()
     if mode == "outro_next":
         pill_txt = f"UP NEXT · LESSON {num + 1} OF {total}"
         main_txt = str(variables.get("next_lesson_title") or "")
         pct = min(1.0, (num + 1) / float(total))
     elif mode == "outro_complete":
         pill_txt = "COURSE COMPLETE"
-        main_txt = str(variables.get("course_title") or "अभ्यासक्रम पूर्ण")
+        main_txt = "All Lessons Complete"
         pct = 1.0
     else:
         pill_txt = f"LESSON {num} OF {total}"
@@ -223,6 +225,8 @@ def _render_slate_pillow_fallback(
     for line in wrap_slate_text(main_txt, title_font, inner_w):
         draw.text((inner_x, y_cursor), line, fill=(255, 255, 255, 255), font=title_font)
         y_cursor += 68 if width > height else 58
+    if mode == "outro_complete" and sub_cta:
+        draw.text((inner_x, y_cursor + 12), sub_cta, fill=(203, 213, 225, 235), font=eyebrow_font)
 
     # Progress bar
     bar_y = height - pad_y - 90
