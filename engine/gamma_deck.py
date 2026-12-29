@@ -1133,6 +1133,46 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
     return merged
 
 
+def pick_quietest_overlay_position(
+    card_png: str,
+    ov_w: int = 560,
+    ov_h: int = 190,
+    margin: int = 36,
+    max_density: float = 38.0,
+) -> str | None:
+    """Pick the lowest edge/ink-density corner/band for a stat overlay, skipping if all are text-dense."""
+    import numpy as np
+    if not card_png or not os.path.isfile(card_png):
+        return "bottom_left"
+    with Image.open(card_png) as im:
+        gray = np.asarray(im.convert("L"), dtype=np.float32)
+    h, w = gray.shape
+    cw = min(ov_w, w - 2 * margin)
+    ch = min(ov_h, h - 2 * margin)
+    candidates = {
+        "bottom_left": (margin, h - ch - margin),
+        "bottom_center": (max(margin, (w - cw) // 2), h - ch - margin),
+        "top_left": (margin, margin),
+        "bottom_right": (w - cw - margin, h - ch - margin),
+    }
+    best_pos: str | None = None
+    best_score = float("inf")
+    for name, (x, y) in candidates.items():
+        roi = gray[y : y + ch, x : x + cw]
+        if roi.size == 0:
+            continue
+        gx = np.abs(np.diff(roi, axis=1)).mean() if roi.shape[1] > 1 else 0.0
+        gy = np.abs(np.diff(roi, axis=0)).mean() if roi.shape[0] > 1 else 0.0
+        std = float(roi.std())
+        score = std * 0.6 + (gx + gy) * 2.5
+        if score < best_score:
+            best_score = score
+            best_pos = name
+    if best_score > max_density:
+        return None
+    return best_pos or "bottom_left"
+
+
 def is_threshold_stat_value(stat_val: str) -> bool:
     """Return True when a stat is a threshold, pH, negative, temperature, or range (disable count-up)."""
     s = str(stat_val or "").strip()
@@ -1177,8 +1217,8 @@ def write_gamma_srt(
             seg_end = (cursor + dur) if c_idx == len(cues) - 1 else min(cursor + dur - 0.04, seg_start + max(0.4, dur * frac))
             if seg_end <= seg_start:
                 seg_end = seg_start + 0.4
-            if max_end_sec is not None and seg_end > max_end_sec:
-                seg_end = max(seg_start + 0.1, float(max_end_sec))
+            if max_end_sec is not None and seg_end > max_end_sec and max_end_sec >= seg_start + 0.5:
+                seg_end = float(max_end_sec)
             lines = _wrap_srt_lines(cue_txt, max_chars=42, max_lines=2)
             if lines:
                 blocks.append(
@@ -1407,13 +1447,20 @@ def render_gamma_deck_video(
                         height=canvas_h,
                     )
                     if os.path.isfile(ov_webm):
-                        ov_out = os.path.join(work_dir, f"gamma_card_anim_ov_{idx:03d}.mp4")
-                        composite_vp9_alpha_overlay(mp4_p, ov_webm, ov_out, scale_factor=0.62, corner_margin=36)
-                        mp4_p = ov_out
-                        overlays_applied += 1
-                        last_overlay_idx = idx
-                        overlay_sources.append(stat_src)
-                        overlay_reason = "ok"
+                        ov_pos = pick_quietest_overlay_position(card_png)
+                        if ov_pos is None:
+                            overlays_skipped += 1
+                            overlay_reason = "all_regions_text_dense"
+                        else:
+                            ov_out = os.path.join(work_dir, f"gamma_card_anim_ov_{idx:03d}.mp4")
+                            composite_vp9_alpha_overlay(
+                                mp4_p, ov_webm, ov_out, scale_factor=0.62, corner_margin=36, position=ov_pos
+                            )
+                            mp4_p = ov_out
+                            overlays_applied += 1
+                            last_overlay_idx = idx
+                            overlay_sources.append(stat_src)
+                            overlay_reason = "ok"
                     else:
                         overlays_skipped += 1
                         if overlay_reason == "none":
@@ -1471,6 +1518,7 @@ def render_gamma_deck_video(
     return {
         "output_mp4": output_mp4,
         "cards": n_cards,
+        "body_duration": round(total_audio_dur, 2),
         "total_duration": round(total_audio_dur, 2),
         "overlays_applied": overlays_applied,
         "overlays_skipped": overlays_skipped,

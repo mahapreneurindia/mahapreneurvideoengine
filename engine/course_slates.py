@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from engine.hyperframes_bridge import COMPOSITION_2D_REGISTRY, find_hyperframes_cli
 
@@ -230,7 +230,7 @@ def _render_slate_pillow_fallback(
     fill_w = max(24, int(inner_w * pct))
     draw.rounded_rectangle([inner_x, bar_y, inner_x + fill_w, bar_y + 16], radius=8, fill=(*accent, 255))
 
-    # Optional brand logo with crisp luminance-safe pill backdrop (auto -> light_pill on dark slates)
+    # Optional brand logo pill matched pixel-for-pixel to gamma_deck.py top-right watermark coords
     logo_path = (variables.get("brand_kit") or {}).get("logo_path") or ""
     if logo_path and os.path.isfile(logo_path):
         try:
@@ -239,19 +239,25 @@ def _render_slate_pillow_fallback(
             if bd_mode in ("auto", "", "none"):
                 bd_mode = "light_pill"
             logo = Image.open(logo_path).convert("RGBA")
-            logo.thumbnail((168, 66), Image.Resampling.LANCZOS)
-            pad_x, pad_y = 18, 10
-            pw = logo.width + pad_x * 2
-            ph = logo.height + pad_y * 2
-            px2 = width - inner_x
-            px1 = max(inner_x, px2 - pw)
-            py1 = pad_y + 28
+            target_h = max(32, int(height * 0.048))
+            ratio = target_h / max(1.0, float(logo.height))
+            target_w = min(int(width * 0.16), max(24, int(round(logo.width * ratio))))
+            if logo.width > target_w:
+                logo = ImageOps.contain(logo, (target_w, target_h), Image.Resampling.LANCZOS)
+            else:
+                logo = logo.resize((target_w, target_h), Image.Resampling.LANCZOS)
+            lg_pad_x, lg_pad_y = 18, 10
+            pw = logo.width + lg_pad_x * 2
+            ph = logo.height + lg_pad_y * 2
+            px2 = width - max(32, int(width * 0.02))
+            px1 = max(12, px2 - pw)
+            py1 = max(24, int(height * 0.024))
             py2 = py1 + ph
             if bd_mode == "light_pill":
                 draw.rounded_rectangle([px1, py1, px2, py2], radius=ph // 2, fill=(255, 255, 255, 240), outline=(15, 23, 42, 46), width=2)
             elif bd_mode == "dark_pill":
                 draw.rounded_rectangle([px1, py1, px2, py2], radius=ph // 2, fill=(15, 23, 42, 230), outline=(255, 255, 255, 58), width=2)
-            img.alpha_composite(logo, (px1 + pad_x, py1 + pad_y))
+            img.alpha_composite(logo, (px1 + lg_pad_x, py1 + lg_pad_y))
         except Exception:
             pass
 

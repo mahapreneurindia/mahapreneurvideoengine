@@ -2729,14 +2729,13 @@ def main() -> None:
         scene_title = str(
             chapter.get("scene") or chapter.get("title") or f"प्रकरण {i + 1}"
         )
-        narration = sanitize_tts_text(
-            str(
-                chapter.get("marathi_narration")
-                or chapter.get("narration")
-                or chapter.get("script")
-                or ""
-            )
-        )
+        raw_display_narration = str(
+            chapter.get("marathi_narration")
+            or chapter.get("narration")
+            or chapter.get("script")
+            or ""
+        ).strip()
+        narration = sanitize_tts_text(raw_display_narration)
         # Dedupe closing CTA on final body scene when Branded Outro Card will speak it
         if i == len(chapters) - 1 and len(chapters) > 1 and (brand_kit.get("brand_name") or brand_kit.get("outro_tagline")):
             stripped_n = re.sub(
@@ -2835,6 +2834,7 @@ def main() -> None:
                 "index": i,
                 "scene": scene_title,
                 "narration": narration,
+                "display_narration": raw_display_narration,
                 "map_location": map_location,
                 "highlight_stat": highlight_stat,
                 "vector_graphic": chapter.get("vector_graphic"),
@@ -3058,7 +3058,9 @@ def main() -> None:
             f"overlays={result_gamma.get('overlays_applied', 0)} intro={b_intro} outro={b_outro}",
             flush=True,
         )
-        print(f"Final gamma_deck video saved to {args.output}: {result_gamma}", flush=True)
+        summary_gamma = {**result_gamma, "final_duration": round(final_video_dur, 2)}
+        summary_gamma.pop("total_duration", None)
+        print(f"Final gamma_deck video saved to {args.output}: {summary_gamma}", flush=True)
         return
 
     if render_style in ("2d_animation", "25d_cutaway") or (render_style == "hybrid" and not use_stock_broll):

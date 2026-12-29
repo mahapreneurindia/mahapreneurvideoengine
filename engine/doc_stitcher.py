@@ -101,6 +101,25 @@ def _probe_has_audio(mp4_path: str) -> bool:
         return True
 
 
+def _probe_stream_duration(mp4_path: str, stream: str = "v:0") -> float:
+    """Probe exact duration of a single stream ('v:0' or 'a:0'), falling back to format duration."""
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe", "-v", "error", "-select_streams", stream,
+                "-show_entries", "stream=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", mp4_path,
+            ],
+            text=True,
+            timeout=15,
+        ).strip()
+        if out and out != "N/A":
+            return max(0.0, float(out.splitlines()[0]))
+    except Exception:
+        pass
+    return _probe_duration(mp4_path)
+
+
 def _probe_duration(mp4_path: str) -> float:
     try:
         out = subprocess.check_output(
@@ -122,21 +141,34 @@ def build_normalize_cmd(
     width: int = 1920,
     height: int = 1080,
     has_audio: bool = True,
+    target_duration: float | None = None,
 ) -> list[str]:
-    """Build FFmpeg command normalizing video (W x H, 30fps, yuv420p) and audio (48kHz stereo)."""
+    """Build FFmpeg command normalizing video (W x H, 30fps, settb=1/30, yuv420p) and audio (48kHz stereo).
+
+    When target_duration is provided, pads whichever stream is shorter via tpad/apad so video & audio
+    match identically and xfade never silently drops a downstream segment.
+    """
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=#090D16,"
-        f"fps=30,format=yuv420p,setsar=1:1"
+        f"fps=30,settb=1/30,format=yuv420p,setsar=1:1"
     )
+    if target_duration and target_duration > 0.0:
+        vf += f",tpad=stop_mode=clone:stop_duration={target_duration:.3f},trim=duration={target_duration:.3f},setpts=PTS-STARTPTS"
     cmd = ["ffmpeg", "-y", "-i", in_mp4]
     if not has_audio:
         cmd.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"])
     cmd.extend(["-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p"])
     if has_audio:
+        if target_duration and target_duration > 0.0:
+            cmd.extend(["-af", f"aresample=48000,apad,atrim=duration={target_duration:.3f},asetpts=PTS-STARTPTS"])
         cmd.extend(["-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "192k"])
     else:
-        cmd.extend(["-shortest", "-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "192k"])
+        if target_duration and target_duration > 0.0:
+            cmd.extend(["-t", f"{target_duration:.3f}"])
+        else:
+            cmd.extend(["-shortest"])
+        cmd.extend(["-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "192k"])
     cmd.append(out_mp4)
     return cmd
 
@@ -188,14 +220,14 @@ def build_concat_loudnorm_cmd(
         if i < n - 1:
             offset += max(0.2, durations[i] - crossfade_sec)
 
-    a_filters.append("[araw]loudnorm=I=-16:TP=-1.5:LRA=11[aout]")
+    a_filters.append("[araw]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]")
     cmd.extend(
         [
             "-filter_complex", ";".join(v_filters + a_filters),
             "-map", "[vout]", "-map", "[aout]",
             "-c:v", "libx264", "-crf", "21", "-preset", "medium",
             "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k",
+            "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
             "-movflags", "+faststart",
             out_mp4,
         ]

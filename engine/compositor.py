@@ -1070,17 +1070,27 @@ def splice_course_slates_onto_video(
             os.replace(body_mp4, out_mp4)
         return out_mp4
 
-    from engine.doc_stitcher import _probe_duration, _probe_has_audio, build_concat_loudnorm_cmd, build_normalize_cmd
+    from engine.doc_stitcher import _probe_duration, _probe_has_audio, _probe_stream_duration, build_concat_loudnorm_cmd, build_normalize_cmd
 
     norm_segs: list[str] = []
     durations: list[float] = []
+    in_stream_info: list[str] = []
     for idx, seg in enumerate(segments):
         norm_p = os.path.join(work_dir, f"course_norm_{idx}.mp4")
         has_aud = _probe_has_audio(seg)
-        cmd = build_normalize_cmd(seg, norm_p, width=width, height=height, has_audio=has_aud)
+        v_in = _probe_stream_duration(seg, "v:0")
+        a_in = _probe_stream_duration(seg, "a:0") if has_aud else v_in
+        target_d = max(0.5, max(v_in, a_in))
+        in_stream_info.append(f"s{idx}(v={v_in:.2f},a={a_in:.2f})")
+        cmd = build_normalize_cmd(
+            seg, norm_p, width=width, height=height, has_audio=has_aud, target_duration=target_d
+        )
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         norm_segs.append(norm_p)
-        durations.append(max(0.5, _probe_duration(norm_p)))
+        v_norm = _probe_stream_duration(norm_p, "v:0")
+        a_norm = _probe_stream_duration(norm_p, "a:0")
+        # Always drive xfade offset from min(v_norm, a_norm) so xfade never overshoots stream end
+        durations.append(max(0.5, min(v_norm, a_norm)))
 
     concat_list = os.path.join(work_dir, "course_concat.txt")
     with open(concat_list, "w", encoding="utf-8") as cf:
@@ -1095,17 +1105,20 @@ def splice_course_slates_onto_video(
         durations=durations,
     )
     subprocess.run(final_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    final_v_dur = _probe_stream_duration(out_mp4, "v:0")
+    final_a_dur = _probe_stream_duration(out_mp4, "a:0")
     final_dur = _probe_duration(out_mp4)
     expected_dur = sum(durations) - (fade_sec * max(0, len(durations) - 1))
     print(
-        f"[CourseSlates] Stitched {len(durations)} segment(s): durations={[round(d, 2) for d in durations]} "
-        f"expected_dur={expected_dur:.2f}s final_dur={final_dur:.2f}s fade={fade_sec:.2f}s",
+        f"[CourseSlates] Stitched {len(durations)} segment(s): inputs=[{', '.join(in_stream_info)}] "
+        f"durations={[round(d, 2) for d in durations]} expected_dur={expected_dur:.2f}s "
+        f"final_dur={final_dur:.2f}s (v={final_v_dur:.2f}s,a={final_a_dur:.2f}s) fade={fade_sec:.2f}s",
         flush=True,
     )
-    if expected_dur > 0 and final_dur < expected_dur - 0.35:
+    if expected_dur > 0 and min(final_v_dur, final_a_dur) < expected_dur - 0.35:
         print(
             f"WARNING: [CourseSlates] Truncated stitch detected! expected_dur={expected_dur:.2f}s "
-            f"final_dur={final_dur:.2f}s (diff={final_dur - expected_dur:.2f}s)",
+            f"final_v={final_v_dur:.2f}s final_a={final_a_dur:.2f}s",
             flush=True,
         )
     return out_mp4
@@ -1118,13 +1131,22 @@ def composite_vp9_alpha_overlay(
     *,
     scale_factor: float = 1.0,
     corner_margin: int = 36,
+    position: str = "bottom_right",
 ) -> str:
-    """Overlay a transparent VP9 WebM onto base_mp4; optionally scale down to a bottom-right corner badge."""
+    """Overlay a transparent VP9 WebM onto base_mp4; optionally scale into the quietest corner/band."""
     sf = max(0.3, min(1.0, float(scale_factor or 1.0)))
+    m = int(corner_margin)
+    pos_map = {
+        "bottom_right": f"W-w-{m}:H-h-{m}",
+        "bottom_left": f"{m}:H-h-{m}",
+        "bottom_center": f"(W-w)/2:H-h-{m}",
+        "top_left": f"{m}:{m}",
+    }
+    xy = pos_map.get(position, pos_map["bottom_right"])
     if sf < 0.999:
         fc = (
             f"[1:v]scale=iw*{sf:.3f}:ih*{sf:.3f}[ov];"
-            f"[0:v][ov]overlay=W-w-{int(corner_margin)}:H-h-{int(corner_margin)}:shortest=1[vout]"
+            f"[0:v][ov]overlay={xy}:shortest=1[vout]"
         )
     else:
         fc = "[0:v][1:v]overlay=0:0:shortest=1[vout]"

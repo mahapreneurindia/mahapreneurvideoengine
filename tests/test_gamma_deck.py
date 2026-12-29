@@ -29,6 +29,7 @@ from engine.gamma_deck import (
     extract_key_metrics_verbatim,
     extract_verified_numeric_stat,
     is_threshold_stat_value,
+    pick_quietest_overlay_position,
     resolve_logo_backdrop,
     search_gamma_explore_template,
     write_gamma_srt,
@@ -458,6 +459,75 @@ class TestGammaDeck(unittest.TestCase):
             "client_payload": {"script_data": {"gammaTemplateId": "tpl_ws_99", "gamma_theme_id": ""}}
         })
         self.assertEqual(opts2["gamma_template_id"], "tpl_ws_99")
+
+    def test_mismatched_stream_bookend_stitch_never_drops_outro(self) -> None:
+        import subprocess
+        from engine.compositor import splice_course_slates_onto_video
+
+        with tempfile.TemporaryDirectory() as td:
+            intro = os.path.join(td, "intro.mp4")
+            body = os.path.join(td, "body.mp4")
+            outro = os.path.join(td, "outro.mp4")
+            out = os.path.join(td, "final.mp4")
+            # Realistic mismatch: body video 0.30s shorter than 24kHz mono audio (exact Run #74/#75 xfade trap!)
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=640x360:r=30:d=2.52",
+                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2.52",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-ar", "48000", "-ac", "2", intro],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=green:s=640x360:r=30:d=5.70",
+                 "-f", "lavfi", "-i", "sine=frequency=550:sample_rate=24000:duration=6.00",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-ar", "24000", "-ac", "1", body],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=640x360:r=30:d=3.01",
+                 "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=3.01",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-ar", "48000", "-ac", "2", outro],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            splice_course_slates_onto_video(body, intro, outro, 640, 360, out, td, fade_sec=0.25)
+            probe = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", out],
+                text=True,
+            )
+            durs = {line.split(",")[0]: float(line.split(",")[1]) for line in probe.strip().splitlines() if "," in line}
+            expected = 2.52 + 6.00 + 3.01 - 2 * 0.25
+            self.assertAlmostEqual(durs.get("video", 0.0), expected, delta=0.25)
+            self.assertAlmostEqual(durs.get("audio", 0.0), expected, delta=0.25)
+
+    def test_overlay_position_picker_avoids_text_dense_bottom_right(self) -> None:
+        import numpy as np
+        with tempfile.TemporaryDirectory() as td:
+            card = os.path.join(td, "dense_right.png")
+            arr = np.full((1080, 1920, 3), 245, dtype=np.uint8)
+            # Simulate dense dark bullet lines covering bottom-right quadrant
+            for y in range(780, 1060, 14):
+                arr[y : y + 6, 1100:1890, :] = 15
+            Image.fromarray(arr, "RGB").save(card, "PNG")
+            pos = pick_quietest_overlay_position(card)
+            self.assertIsNotNone(pos)
+            self.assertNotEqual(pos, "bottom_right")
+
+    def test_srt_never_squashes_final_cue_to_tenth_second(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "noclamp.srt")
+            items = [
+                {"duration": 4.0, "display_narration": "First rule: check values, then log 1 day hold."},
+                {"duration": 3.0, "display_narration": "Final check confirms quality."},
+            ]
+            # Deliberately pass a short max_end_sec to verify it never squashes Cue N to 0.10s
+            self.assertTrue(write_gamma_srt(items, srt_p, intro_offset_sec=0.0, max_end_sec=4.2))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn("First rule:", content)
+            self.assertIn("values,", content)
+            self.assertNotIn("00:00:04,200", content.split("\n\n")[-1].split(" --> ")[0])
 
 
 if __name__ == "__main__":
