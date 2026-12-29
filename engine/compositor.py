@@ -1082,6 +1082,14 @@ def splice_course_slates_onto_video(
         a_in = _probe_stream_duration(seg, "a:0") if has_aud else v_in
         target_d = max(0.5, max(v_in, a_in))
         in_stream_info.append(f"s{idx}(v={v_in:.2f},a={a_in:.2f})")
+        if idx == 1 and abs(v_in - a_in) > 1.0:
+            print(
+                f"WARNING: [CourseSlates] Severe body v/a mismatch (v={v_in:.2f}s, a={a_in:.2f}s, "
+                f"diff={v_in - a_in:.2f}s); body video may be truncated!",
+                flush=True,
+            )
+            # Do not silently mask a severe (>1s) body video truncation with tpad frame-cloning
+            target_d = max(0.5, min(v_in, a_in)) if v_in < a_in else target_d
         cmd = build_normalize_cmd(
             seg, norm_p, width=width, height=height, has_audio=has_aud, target_duration=target_d
         )
@@ -1146,10 +1154,10 @@ def composite_vp9_alpha_overlay(
     if sf < 0.999:
         fc = (
             f"[1:v]scale=iw*{sf:.3f}:ih*{sf:.3f}[ov];"
-            f"[0:v][ov]overlay={xy}:shortest=1[vout]"
+            f"[0:v][ov]overlay={xy}:eof_action=pass:shortest=0[vout]"
         )
     else:
-        fc = "[0:v][1:v]overlay=0:0:shortest=1[vout]"
+        fc = "[0:v][1:v]overlay=0:0:eof_action=pass:shortest=0[vout]"
     cmd = [
         "ffmpeg",
         "-y",

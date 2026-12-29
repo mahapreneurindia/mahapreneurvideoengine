@@ -299,7 +299,7 @@ def normalize_text_for_tts(
         out = re.sub(r"\b(Vitamins?|Grade|Class|Type)\s+A\b", r"\1 Ay", out)
         # Context-gated English homographs (strictly narrow; leaves '30 minute timer' and 'lead pipe' untouched)
         out = re.sub(
-            r"\bminute\s+(?=(?:crystals?|particles?|traces?|amounts?|details?|cracks?|pores?|bubbles?|fragments?|quantities|fractions?|changes?|errors?|differences?|gaps?|drops?|specks?|scales?|organisms?|defects?)\b)",
+            r"\bminute\s+(?=(?:[a-z]+\s+)?(?:crystals?|particles?|traces?|amounts?|details?|cracks?|pores?|bubbles?|fragments?|quantities|fractions?|changes?|errors?|differences?|gaps?|drops?|specks?|scales?|organisms?|defects?|droplets?)\b)",
             "my newt ",
             out,
             flags=re.IGNORECASE,

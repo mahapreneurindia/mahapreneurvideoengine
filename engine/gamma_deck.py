@@ -1124,9 +1124,13 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
         for fc in fine_clauses:
             cues.extend(_chunk_tokens(fc))
     # Merge tiny orphan trailing cues (<= 3 words) into neighbor when still fitting <= 82 chars
+    # Never pull a sentence-opening transition word (e.g. 'Actually,') onto the previous sentence.
+    _TRANSITION_START_RE = re.compile(r"^(?:actually|however|therefore|consequently|meanwhile|finally|instead|otherwise)[,;]?\s*$", re.IGNORECASE)
     merged: list[str] = []
     for c in cues:
-        if merged and len(c.split()) <= 3 and len(merged[-1]) + 1 + len(c) <= 82:
+        is_trans_start = bool(_TRANSITION_START_RE.match(c.strip()))
+        prev_ends_sent = bool(merged and re.search(r"[.!?]$", merged[-1].strip()))
+        if merged and len(c.split()) <= 3 and not is_trans_start and not prev_ends_sent and len(merged[-1]) + 1 + len(c) <= 82:
             merged[-1] = f"{merged[-1]} {c}"
         else:
             merged.append(c)
@@ -1135,15 +1139,16 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
 
 def pick_quietest_overlay_position(
     card_png: str,
-    ov_w: int = 560,
-    ov_h: int = 190,
+    ov_w: int = 620,
+    ov_h: int = 230,
     margin: int = 36,
-    max_density: float = 38.0,
-) -> str | None:
+    max_density: float = 24.0,
+    return_scores: bool = False,
+) -> str | None | tuple[str | None, dict[str, float]]:
     """Pick the lowest edge/ink-density corner/band for a stat overlay, skipping if all are text-dense."""
     import numpy as np
     if not card_png or not os.path.isfile(card_png):
-        return "bottom_left"
+        return ("bottom_left", {}) if return_scores else "bottom_left"
     with Image.open(card_png) as im:
         gray = np.asarray(im.convert("L"), dtype=np.float32)
     h, w = gray.shape
@@ -1155,6 +1160,7 @@ def pick_quietest_overlay_position(
         "top_left": (margin, margin),
         "bottom_right": (w - cw - margin, h - ch - margin),
     }
+    scores: dict[str, float] = {}
     best_pos: str | None = None
     best_score = float("inf")
     for name, (x, y) in candidates.items():
@@ -1164,13 +1170,13 @@ def pick_quietest_overlay_position(
         gx = np.abs(np.diff(roi, axis=1)).mean() if roi.shape[1] > 1 else 0.0
         gy = np.abs(np.diff(roi, axis=0)).mean() if roi.shape[0] > 1 else 0.0
         std = float(roi.std())
-        score = std * 0.6 + (gx + gy) * 2.5
+        score = round(std * 0.6 + (gx + gy) * 2.5, 2)
+        scores[name] = score
         if score < best_score:
             best_score = score
             best_pos = name
-    if best_score > max_density:
-        return None
-    return best_pos or "bottom_left"
+    chosen = None if best_score > max_density else (best_pos or "bottom_left")
+    return (chosen, scores) if return_scores else chosen
 
 
 def is_threshold_stat_value(stat_val: str) -> bool:
@@ -1447,7 +1453,11 @@ def render_gamma_deck_video(
                         height=canvas_h,
                     )
                     if os.path.isfile(ov_webm):
-                        ov_pos = pick_quietest_overlay_position(card_png)
+                        ov_pos, ov_scores = pick_quietest_overlay_position(card_png, return_scores=True)
+                        print(
+                            f"[GammaDeck] Overlay #{idx} pos={ov_pos} scores={ov_scores} threshold=24.0",
+                            flush=True,
+                        )
                         if ov_pos is None:
                             overlays_skipped += 1
                             overlay_reason = "all_regions_text_dense"

@@ -268,6 +268,8 @@ class TestGammaDeck(unittest.TestCase):
 
         m_adj = tts_sarvam.normalize_text_for_tts("Avoid minute crystals during cooling.", language="en")
         self.assertIn("my newt crystals", m_adj.lower())
+        m_adj2 = tts_sarvam.normalize_text_for_tts("Prevent minute ice crystals from forming.", language="en")
+        self.assertIn("my newt ice crystals", m_adj2.lower())
         m_time = tts_sarvam.normalize_text_for_tts("Set a 30 minute timer now.", language="en")
         self.assertNotIn("my newt", m_time.lower())
 
@@ -528,6 +530,65 @@ class TestGammaDeck(unittest.TestCase):
             self.assertIn("First rule:", content)
             self.assertIn("values,", content)
             self.assertNotIn("00:00:04,200", content.split("\n\n")[-1].split(" --> ")[0])
+
+    def test_vp9_alpha_overlay_never_truncates_slide_or_body(self) -> None:
+        import subprocess
+        import numpy as np
+        from engine.compositor import composite_vp9_alpha_overlay
+        from engine.doc_stitcher import _probe_stream_duration
+
+        with tempfile.TemporaryDirectory() as td:
+            s1 = os.path.join(td, "s1.mp4")
+            s2 = os.path.join(td, "s2.mp4")
+            s2_ov = os.path.join(td, "s2_ov.mp4")
+            s3 = os.path.join(td, "s3.mp4")
+            ov = os.path.join(td, "ov.webm")
+            joined = os.path.join(td, "body.mp4")
+            # 3 slides: 4.0s blue, 6.0s green, 5.0s yellow (total 15.0s)
+            for p, d, col in ((s1, 4.0, "blue"), (s2, 6.0, "green"), (s3, 5.0, "yellow")):
+                subprocess.run(
+                    ["ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c={col}:s=640x360:r=30:d={d}",
+                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", p],
+                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            # 2.0s VP9 alpha overlay (opaque red square)
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=2.0",
+                 "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", ov],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            composite_vp9_alpha_overlay(s2, ov, s2_ov, scale_factor=0.62, corner_margin=12, position="bottom_left")
+            # Slide 2 MUST remain 6.0s (NOT truncated to 2.0s overlay length!)
+            self.assertAlmostEqual(_probe_stream_duration(s2_ov, "v:0"), 6.0, delta=0.2)
+
+            # Concat all 3 slides + 15.0s audio tone
+            clist = os.path.join(td, "list.txt")
+            with open(clist, "w", encoding="utf-8") as cf:
+                for p in (s1, s2_ov, s3):
+                    cf.write(f"file '{os.path.abspath(p)}'\n")
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", clist,
+                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=15.0",
+                 "-c:v", "copy", "-c:a", "aac", "-shortest", joined],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.assertAlmostEqual(_probe_stream_duration(joined, "v:0"), 15.0, delta=0.25)
+            self.assertAlmostEqual(_probe_stream_duration(joined, "a:0"), 15.0, delta=0.25)
+
+            # Pixel check at t=8.5s (Slide 2 post-overlay -> green, NO red overlay)
+            f_85 = os.path.join(td, "f85.png")
+            f_12 = os.path.join(td, "f12.png")
+            subprocess.run(["ffmpeg", "-y", "-ss", "8.5", "-i", joined, "-frames:v", "1", f_85], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["ffmpeg", "-y", "-ss", "12.0", "-i", joined, "-frames:v", "1", f_12], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with Image.open(f_85) as im85:
+                arr85 = np.asarray(im85.convert("RGB"))
+                px85 = arr85[300, 100]  # inside bottom_left overlay region
+                self.assertGreater(int(px85[1]), int(px85[0]) + 40, f"Expected green post-overlay at t=8.5s, got {px85}")
+            with Image.open(f_12) as im12:
+                arr12 = np.asarray(im12.convert("RGB"))
+                px12 = arr12[180, 320]
+                self.assertGreater(int(px12[0]), 180, f"Expected yellow Slide 3 at t=12.0s, got {px12}")
+                self.assertGreater(int(px12[1]), 180, f"Expected yellow Slide 3 at t=12.0s, got {px12}")
 
 
 if __name__ == "__main__":
