@@ -669,6 +669,79 @@ class TestGammaDeck(unittest.TestCase):
         self.assertIn("6–10", cleaned)
         self.assertNotIn("```", cleaned)
 
+    def test_delta_row_pairing_painted_bbox_honest_path_b_and_micro_cues(self) -> None:
+        import numpy as np
+        import engine.gamma_deck as gd
+
+        # 1. Domain-agnostic delta-phrase, cross-row pairing & anti-overstatement rules
+        prompt, _ = build_gamma_deck_input(
+            "System Rates",
+            [{"scene": "Rate Rule", "narration": "Rate doubles for every 10 unit increase."}],
+            language="English",
+            language_code="en",
+        )
+        self.assertIn("Never turn rate/delta/slope phrases", prompt)
+        self.assertIn("Never move, swap, or reassign numeric outcomes", prompt)
+        self.assertIn("Never strengthen qualifiers", prompt)
+
+        # 2. Painted card bbox (500x300 < 1190x670), skips dense, passes open corner, plain float scores
+        with tempfile.TemporaryDirectory() as td:
+            open_card = os.path.join(td, "open.png")
+            arr = np.full((1080, 1920, 3), 245, dtype=np.uint8)
+            # Fill upper/center with text while leaving bottom_left clean open space
+            for y in range(80, 680, 22):
+                arr[y : y + 8, 120:1820, :] = 15
+            Image.fromarray(arr, "RGB").save(open_card, "PNG")
+            pos, scores, bbox = pick_quietest_overlay_position(open_card, return_meta=True)
+            self.assertEqual(pos, "bottom_left")
+            self.assertEqual(bbox[2], 500)
+            self.assertEqual(bbox[3], 300)
+            for v in scores.values():
+                self.assertIs(type(v), float)
+
+        # 3. Mocked Path A1 (400) + Path A2 (404) -> Path B (200) logs honest fallback_path_b
+        r400 = MagicMock(status_code=400, text="bad request")
+        r404 = MagicMock(status_code=404, text="template missing")
+        r200 = MagicMock(status_code=200, text="{}")
+        r200.json.return_value = {"generationId": "gen_b_1"}
+        with tempfile.TemporaryDirectory() as td, \
+             patch("engine.gamma_deck._gamma_request_with_backoff", side_effect=[r400, r404, r200]), \
+             patch("engine.gamma_deck.match_gamma_theme_id", return_value=None), \
+             patch("engine.gamma_deck._poll_generation", return_value="https://example.com/deck.png"), \
+             patch("engine.gamma_deck.requests.get") as mock_get:
+            png_bytes = b""
+            img_p = os.path.join(td, "mock.png")
+            Image.new("RGB", (1920, 1080), (240, 240, 240)).save(img_p, "PNG")
+            with open(img_p, "rb") as bf:
+                png_bytes = bf.read()
+            mock_get.return_value.status_code = 200
+            mock_get.return_value.iter_content = lambda chunk_size=65536: [png_bytes]
+            mock_get.return_value.raise_for_status = lambda: None
+            gd.generate_gamma_deck_pngs(
+                video_title="Demo",
+                chapters=[{"scene": "One", "narration": "Keep exact values."}],
+                aspect_ratio="16:9",
+                gamma_api_key="fake-key",
+                work_dir=td,
+                theme={},
+                brand_kit={},
+                gamma_template_id="tpl_ws_42",
+                language="English",
+                language_code="en",
+            )
+            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_ws_42,a2_http=404)")
+
+        # 4. 'Actually,' micro-opener merges forward into the next cue
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "micro.srt")
+            self.assertTrue(write_gamma_srt(
+                [{"duration": 6.0, "display_narration": "First point ends here. Actually, check 1 day hold carefully."}],
+                srt_p,
+            ))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn("Actually, check 1 day", content)
+
 
 if __name__ == "__main__":
     unittest.main()

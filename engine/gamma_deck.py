@@ -283,6 +283,9 @@ def apply_logo_watermark_pil(
     return out_path
 
 
+LAST_TEMPLATE_STATUS: str = "no_template_configured"
+
+
 def build_gamma_deck_input(
     video_title: str,
     chapters: list[dict[str, Any]],
@@ -360,7 +363,10 @@ def build_gamma_deck_input(
         "FACTUAL INTEGRITY RULE: Preserve ALL decimal numbers, units, negatives, ranges, process labels, and duration qualifiers verbatim "
         "(e.g., never substitute a different process label, drop paired time/duration, temperature, concentration, or condition qualifiers, "
         "round 4.6 to 4, or collapse 6-10 to 8). Do NOT broaden, generalize, or substitute the subject or scope of any verified fact "
-        "in sibling bullets, badges, or callouts; omit unverified extras not grounded in the provided verified facts or narration.\n"
+        "in sibling bullets, badges, or callouts; omit unverified extras not grounded in the provided verified facts or narration. "
+        "Never turn rate/delta/slope phrases (e.g., 'per X unit increase', 'every +X rise', 'for each step') into standalone timeline or comparison rows or intermediate data points. "
+        "Never move, swap, or reassign numeric outcomes across conditions or rows; keep every (condition/process/subject -> value + duration/unit) tuple paired verbatim and display both endpoints when comparing two conditions. "
+        "Never strengthen qualifiers (e.g., do not rewrite 'slows', 'reduces', or 'typically' as 'completely stops', 'fully arrests', or 'always').\n"
     )
     visuals_policy = (
         "Visuals policy: strictly clean, bright, non-graphic, professional photography or flat diagrams only. "
@@ -869,6 +875,9 @@ def generate_gamma_deck_pngs(
                 )
 
         # Path A: Template generation (never send themeId alongside templateId)
+        global LAST_TEMPLATE_STATUS
+        actual_tpl_status = "path_b_no_template"
+        a2_http_code: int | None = None
         if clean_tpl:
             if matched_theme_id:
                 matched_theme_id = None
@@ -897,6 +906,7 @@ def generate_gamma_deck_pngs(
                     ag_id = str(a_resp.json().get("generationId") or a_resp.json().get("id") or "").strip()
                     if ag_id:
                         export_url = _poll_generation(f"{GAMMA_API_BASE}/agent/generations/{ag_id}", gamma_api_key, "agent-template")
+                        actual_tpl_status = f"path_a1_agent({clean_tpl})"
                 elif a_resp.status_code in (400, 404):
                     print(f"[GammaDeck] Path A2: /agent/generations returned {a_resp.status_code}; retrying /generations/from-template...")
                     c_resp = _gamma_request_with_backoff(
@@ -916,11 +926,23 @@ def generate_gamma_deck_pngs(
                         cg_id = str(c_resp.json().get("generationId") or c_resp.json().get("id") or "").strip()
                         if cg_id:
                             export_url = _poll_generation(f"{GAMMA_API_BASE}/generations/{cg_id}", gamma_api_key, "from-template")
+                            actual_tpl_status = f"path_a2_template({clean_tpl})"
+                    else:
+                        a2_http_code = int(c_resp.status_code)
+                        err_snip = re.sub(r"\s+", " ", str(c_resp.text or "")[:120]).strip()
+                        print(f"[GammaDeck] Path A2 failed (HTTP {a2_http_code}): {err_snip}; falling back to Path B.", flush=True)
+                else:
+                    a2_http_code = int(a_resp.status_code)
+                    print(f"[GammaDeck] Path A1 failed (HTTP {a2_http_code}); falling back to Path B.", flush=True)
             except Exception as tpl_exc:
-                print(f"[GammaDeck] Template generation fallback to Path B ({tpl_exc})")
+                print(f"[GammaDeck] Template generation fallback to Path B ({type(tpl_exc).__name__})")
 
         # Path B: Standard /v1.0/generations with textOptions, imageOptions & optional themeId (no templateId)
         if not export_url:
+            if clean_tpl:
+                actual_tpl_status = f"fallback_path_b(configured={clean_tpl},a2_http={a2_http_code or 'error'})"
+            else:
+                actual_tpl_status = "path_b_auto"
             if not matched_theme_id:
                 matched_theme_id = match_gamma_theme_id(
                     gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject
@@ -954,6 +976,8 @@ def generate_gamma_deck_pngs(
             if not gen_id:
                 raise RuntimeError("Gamma response missing generationId")
             export_url = _poll_generation(f"{GAMMA_API_BASE}/generations/{gen_id}", gamma_api_key, "auto-theme")
+        LAST_TEMPLATE_STATUS = actual_tpl_status
+        print(f"[GammaDeck] TemplateOutcome: {LAST_TEMPLATE_STATUS}", flush=True)
 
         # Download exportUrl (supports both .zip archive and single .png)
         dl_path = os.path.join(work_dir, "gamma_export_artifact")
@@ -1124,11 +1148,22 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
                 fine_clauses.extend(parts)
         for fc in fine_clauses:
             cues.extend(_chunk_tokens(fc))
-    # Merge tiny orphan trailing cues (<= 3 words) into neighbor when still fitting <= 82 chars
-    # Never pull a sentence-opening transition word (e.g. 'Actually,') onto the previous sentence.
+    # 1. Merge 1-2 word sentence-opening micro-cues (e.g. 'Actually,') forward into the next cue
+    merged_fwd: list[str] = []
+    i = 0
+    while i < len(cues):
+        cur = cues[i]
+        is_micro_open = len(cur.split()) <= 2 and bool(re.search(r"[,:;]$", cur.strip()) or re.match(r"^(?:actually|however|therefore|consequently|meanwhile|finally|instead|otherwise)\b", cur.strip(), re.IGNORECASE))
+        if is_micro_open and i + 1 < len(cues) and len(cur) + 1 + len(cues[i + 1]) <= 82:
+            merged_fwd.append(f"{cur} {cues[i + 1]}")
+            i += 2
+        else:
+            merged_fwd.append(cur)
+            i += 1
+    # 2. Merge tiny orphan trailing cues (<= 3 words) backward into neighbor when readable
     _TRANSITION_START_RE = re.compile(r"^(?:actually|however|therefore|consequently|meanwhile|finally|instead|otherwise)[,;]?\s*$", re.IGNORECASE)
     merged: list[str] = []
-    for c in cues:
+    for c in merged_fwd:
         is_trans_start = bool(_TRANSITION_START_RE.match(c.strip()))
         prev_ends_sent = bool(merged and re.search(r"[.!?]$", merged[-1].strip()))
         if merged and len(c.split()) <= 3 and not is_trans_start and not prev_ends_sent and len(merged[-1]) + 1 + len(c) <= 82:
@@ -1140,14 +1175,18 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
 
 def pick_quietest_overlay_position(
     card_png: str,
-    ov_w: int = 1190,
-    ov_h: int = 670,
+    ov_w: int = 500,
+    ov_h: int = 300,
     margin: int = 36,
     max_density: float = 20.0,
     return_scores: bool = False,
     return_meta: bool = False,
 ) -> str | None | tuple[str | None, dict[str, float]] | tuple[str | None, dict[str, float], tuple[int, int, int, int]]:
-    """Pick the lowest edge/ink-density corner for the TRUE scaled overlay bbox; skip if all are text-dense."""
+    """Pick the lowest edge/ink-density corner for the ACTUAL painted citation_stat_card box (scaled 0.62x).
+
+    citation_stat_card.html (.landscape .card-shell: max-width 780px, ~460px tall; #stage padding 64/84/120/84)
+    scaled at 0.62x paints a ~500x300 card (NOT the full 1190x670 transparent VP9 canvas).
+    """
     import numpy as np
     if not card_png or not os.path.isfile(card_png):
         if return_meta:
@@ -1158,8 +1197,6 @@ def pick_quietest_overlay_position(
     h, w = gray.shape
     cw = min(ov_w, w - 2 * margin)
     ch = min(ov_h, h - 2 * margin)
-    # Match composite_vp9_alpha_overlay(scale_factor=0.62, corner_margin=36) exact visible footprint
-    # Inside the 0.62x canvas, citation_stat_card sits centered with ~7% horizontal / ~22% vertical padding
     card_boxes = {
         "bottom_left": (margin, h - ch - margin),
         "bottom_center": (max(margin, (w - cw) // 2), h - ch - margin),
@@ -1174,10 +1211,10 @@ def pick_quietest_overlay_position(
         roi = gray[y : y + ch, x : x + cw]
         if roi.size == 0:
             continue
-        gx = np.abs(np.diff(roi, axis=1)).mean() if roi.shape[1] > 1 else 0.0
-        gy = np.abs(np.diff(roi, axis=0)).mean() if roi.shape[0] > 1 else 0.0
+        gx = float(np.abs(np.diff(roi, axis=1)).mean()) if roi.shape[1] > 1 else 0.0
+        gy = float(np.abs(np.diff(roi, axis=0)).mean()) if roi.shape[0] > 1 else 0.0
         std = float(roi.std())
-        score = round(std * 0.6 + (gx + gy) * 2.5, 2)
+        score = round(float(std * 0.6 + (gx + gy) * 2.5), 2)
         scores[name] = score
         bboxes[name] = (int(x), int(y), int(cw), int(ch))
         if score < best_score:
@@ -1520,10 +1557,11 @@ def render_gamma_deck_video(
             stat_val, stat_src = stat_res if isinstance(stat_res, tuple) else (stat_res, "none")
             if stat_val:
                 stat_key = _normalize_stat_key(stat_val)
-                ov_w_scaled = int(round(canvas_w * 0.62))
-                ov_h_scaled = int(round(canvas_h * 0.62))
+                # Actual painted citation_stat_card box at 0.62x scale (~500x300, NOT full 1190x670 canvas)
+                ov_w_card = int(round(780 * 0.62)) + 16
+                ov_h_card = int(round(460 * 0.62)) + 16
                 ov_pos, ov_scores, ov_bbox = pick_quietest_overlay_position(
-                    card_png, ov_w=ov_w_scaled, ov_h=ov_h_scaled, max_density=20.0, return_meta=True
+                    card_png, ov_w=ov_w_card, ov_h=ov_h_card, max_density=20.0, return_meta=True
                 )
                 print(
                     f"[GammaDeck] Overlay idx={idx} stat={stat_key} pos={ov_pos or 'skip'} "
