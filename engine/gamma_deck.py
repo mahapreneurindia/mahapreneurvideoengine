@@ -319,9 +319,7 @@ def build_gamma_deck_input(
         else:
             directive = "[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]"
 
-        part = f"## Section {idx + 1}: {heading}\n{directive}"
-        if stat:
-            part += f"\nKey Stat: {stat}"
+        part = f"## {heading}"
         card_facts = [str(f).strip() for f in (ch.get("locked_facts") or []) if str(f).strip()]
         if not card_facts and locked_facts:
             b_words = set(re.findall(r"[a-zA-Z0-9]{4,}", f"{heading} {narration}".lower()))
@@ -330,56 +328,16 @@ def build_gamma_deck_input(
                 if lfs and (b_words & set(re.findall(r"[a-zA-Z0-9]{4,}", lfs.lower()))):
                     card_facts.append(lfs)
         if card_facts:
-            part += "\nVerified fact clauses (preserve exact label + value + duration/unit):\n" + "\n".join(
-                f"* {cf}" for cf in card_facts[:4]
-            )
-        kpi_source = " ".join([heading, narration] + (raw_bullets or []))
-        key_metrics = extract_key_metrics_verbatim(kpi_source, max_items=4)
-        if key_metrics:
-            part += "\nKey figures to display verbatim: " + ", ".join(key_metrics)
+            part += "\n" + "\n".join(f"- {cf}" for cf in card_facts[:4])
         if concise_bullets:
             part += "\n" + "\n".join(f"- {b}" for b in concise_bullets)
         blocks.append(part)
 
     if not blocks:
-        blocks.append(f"## Section 1: {video_title or 'Overview'}\n[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]")
+        blocks.append(f"## {video_title or 'Overview'}")
 
-    n_sections = len(blocks)
-    alignment_rule = (
-        f"CRITICAL: Generate EXACTLY {n_sections} cards matching the {n_sections} labeled sections below 1-to-1. "
-        f"Do NOT prepend an extra standalone Cover/Title card — Card 1 MUST illustrate Section 1 directly.\n"
-    )
-    if language_code == "en":
-        lang_rule = (
-            "CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
-            "and body text strictly in English (en). Do NOT write Marathi or Hindi text.\n"
-        )
-    else:
-        lang_rule = (
-            f"CRITICAL LANGUAGE RULE: Write ALL slide titles, headings, chart labels, table headers, "
-            f"and body text strictly in {language} ({language_code}). "
-            f"Do NOT write English headings or English body text.\n"
-        )
-    fact_rule = (
-        "FACTUAL INTEGRITY RULE: Preserve ALL decimal numbers, units, negatives, ranges, process labels, and duration qualifiers verbatim "
-        "(e.g., never substitute a different process label, drop paired time/duration, temperature, concentration, or condition qualifiers, "
-        "round 4.6 to 4, or collapse 6-10 to 8). Do NOT broaden, generalize, or substitute the subject or scope of any verified fact "
-        "in sibling bullets, badges, or callouts; omit unverified extras not grounded in the provided verified facts or narration. "
-        "Never turn rate/delta/slope phrases (e.g., 'per X unit increase', 'every +X rise', 'for each step') into standalone timeline or comparison rows or intermediate data points. "
-        "Never move, swap, or reassign numeric outcomes across conditions or rows; keep every (condition/process/subject -> value + duration/unit) tuple paired verbatim and display both endpoints when comparing two conditions. "
-        "Never strengthen qualifiers (e.g., do not rewrite 'slows', 'reduces', or 'typically' as 'completely stops', 'fully arrests', or 'always').\n"
-    )
-    visuals_policy = (
-        "Visuals policy: strictly clean, bright, non-graphic, professional photography or flat diagrams only. "
-        "Avoid graphic raw meat/animal carcasses, slaughterhouse hooks, medical surgery, gore, or disturbing/harsh imagery. "
-        "Prefer clean packaged products, stainless equipment, diagrams, charts, or neutral workspace scenes relevant to the exact card.\n"
-    )
-    layout_rule = (
-        "CLEAN LAYOUT RULE: Concise bullets only (never verbatim paragraphs), widescreen 16:9 presentation layout, "
-        "balanced canvas usage, high-contrast typography, large readable text, and zero dense dark-box fishbone/mindmap text diagrams.\n\n"
-    )
-    input_text = alignment_rule + lang_rule + fact_rule + visuals_policy + layout_rule + "\n---\n".join(blocks)
-    num_cards = max(1, min(40, n_sections))
+    input_text = "\n---\n".join(blocks)
+    num_cards = max(1, min(40, len(blocks)))
     return input_text, num_cards
 
 
@@ -849,14 +807,14 @@ def generate_gamma_deck_pngs(
         else "with zero English words."
     )
     consistency_instructions = (
-        f"VISUAL CONSISTENCY & NO-TEXT IMAGE RULE: Maintain one uniform background color palette and "
-        f"typography style across EVERY slide in this deck—do NOT alternate between dark navy slides "
-        f"and white slides. Never generate text, labels, or signboards inside AI illustrations. "
-        f"Use clean native Gamma tables, bar charts, big stat callouts, and 3-step cards for all "
-        f"text and numbers instead of tiny narrow chevron bars or dark-box fishbone diagrams. "
-        f"Visualize ONLY exact numbers provided—never invent intermediate chart points or collapse ranges. "
-        f"Write 100% of slide headings, chart labels, and body copy strictly in "
-        f"{language} ({language_code}) {lang_exclusion}"
+        f"Generate EXACTLY {num_cards} cards matching the {num_cards} sections 1-to-1; do NOT prepend an extra standalone Cover/Title card. "
+        f"Maintain one uniform background color palette and typography style across EVERY slide—do NOT alternate dark and light slides. "
+        f"Never generate text, labels, or signboards inside AI illustrations. "
+        f"Use clean native Gamma tables, bar charts, big stat callouts, and concise bullets instead of dense dark-box diagrams. "
+        f"Preserve ALL decimal numbers, units, negatives, ranges, process labels, and duration qualifiers verbatim; never round, collapse ranges, "
+        f"swap numeric outcomes across conditions, broaden subjects, strengthen qualifiers, or turn rate/delta/slope phrases into standalone rows. "
+        f"Visuals policy: strictly clean, bright, non-graphic, professional photography or flat diagrams only (avoid graphic/disturbing/harsh imagery). "
+        f"Write 100% of slide headings, chart labels, and body copy strictly in {language} ({language_code}) {lang_exclusion}"
     )
 
     try:
@@ -883,7 +841,8 @@ def generate_gamma_deck_pngs(
         # Path A: Template generation (never send themeId alongside templateId)
         global LAST_TEMPLATE_STATUS
         actual_tpl_status = "path_b_no_template"
-        a2_http_code: int | None = None
+        a1_http_code: int | None = None
+        a2_http_code: int | str | None = None
         if clean_tpl:
             if matched_theme_id:
                 matched_theme_id = None
@@ -898,23 +857,30 @@ def generate_gamma_deck_pngs(
                     f"{GAMMA_API_BASE}/agent/generations",
                     headers=headers,
                     json_body={
-                        "prompt": f"{input_text}\n\n{consistency_instructions}",
+                        "prompt": input_text,
                         "templateId": clean_tpl,
                         "format": fmt,
                         "numCards": num_cards,
-                        "imageOptions": image_options,
-                        "additionalInstructions": consistency_instructions,
                         "exportAs": "png",
                     },
                     timeout=30,
                 )
+                a1_http_code = int(a_resp.status_code)
                 if a_resp.status_code in (200, 201, 202):
                     ag_id = str(a_resp.json().get("generationId") or a_resp.json().get("id") or "").strip()
                     if ag_id:
                         export_url = _poll_generation(f"{GAMMA_API_BASE}/agent/generations/{ag_id}", gamma_api_key, "agent-template")
                         actual_tpl_status = f"path_a1_agent({clean_tpl})"
+                elif a_resp.status_code == 403:
+                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:300]).strip()
+                    a2_http_code = "skipped"
+                    print(
+                        f"[GammaDeck] Path A1 inaccessible template (HTTP 403): {a1_snip}; "
+                        f"verify template ID is owned/accessible by the Gamma workspace tied to GAMMA_API_KEY. Skipping Path A2 -> Path B.",
+                        flush=True,
+                    )
                 elif a_resp.status_code in (400, 404):
-                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:120]).strip()
+                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:300]).strip()
                     print(f"[GammaDeck] Path A2: /agent/generations returned {a_resp.status_code} ({a1_snip}); retrying /generations/from-template...")
                     c_resp = _gamma_request_with_backoff(
                         "POST",
@@ -922,7 +888,7 @@ def generate_gamma_deck_pngs(
                         headers=headers,
                         json_body={
                             "gammaId": clean_tpl,
-                            "prompt": f"{input_text}\n\n{consistency_instructions}",
+                            "prompt": input_text,
                             "imageOptions": template_image_options,
                             "exportAs": "png",
                         },
@@ -935,12 +901,17 @@ def generate_gamma_deck_pngs(
                             actual_tpl_status = f"path_a2_template({clean_tpl})"
                     else:
                         a2_http_code = int(c_resp.status_code)
-                        err_snip = re.sub(r"\s+", " ", str(c_resp.text or "")[:120]).strip()
-                        print(f"[GammaDeck] Path A2 failed (HTTP {a2_http_code}): {err_snip}; falling back to Path B.", flush=True)
+                        err_snip = re.sub(r"\s+", " ", str(c_resp.text or "")[:300]).strip()
+                        hint = (
+                            " (verify template ID is owned/accessible by the Gamma workspace tied to GAMMA_API_KEY)"
+                            if a2_http_code == 403
+                            else ""
+                        )
+                        print(f"[GammaDeck] Path A2 failed (HTTP {a2_http_code}): {err_snip}{hint}; falling back to Path B.", flush=True)
                 else:
-                    a2_http_code = int(a_resp.status_code)
-                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:120]).strip()
-                    print(f"[GammaDeck] Path A1 failed (HTTP {a2_http_code}): {a1_snip}; falling back to Path B.", flush=True)
+                    a2_http_code = "skipped"
+                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:300]).strip()
+                    print(f"[GammaDeck] Path A1 failed (HTTP {a1_http_code}): {a1_snip}; falling back to Path B.", flush=True)
             except Exception as tpl_exc:
                 print(f"[GammaDeck] Template generation fallback to Path B ({type(tpl_exc).__name__})")
 
@@ -950,7 +921,7 @@ def generate_gamma_deck_pngs(
         LAST_TEXT_MODE_USED = eff_text_mode
         if not export_url:
             if clean_tpl:
-                actual_tpl_status = f"fallback_path_b(configured={clean_tpl},a2_http={a2_http_code or 'error'})"
+                actual_tpl_status = f"fallback_path_b(configured={clean_tpl},a1_http={a1_http_code or 'error'},a2_http={a2_http_code or 'skipped'})"
             else:
                 actual_tpl_status = "path_b_auto"
             if not matched_theme_id:
@@ -1080,10 +1051,21 @@ _NUM_UNIT_PAIR_RE = re.compile(
 _LABEL_NUM_PAIR_RE = re.compile(r"\b(pH)\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
 
 
+_COMPOUND_METRIC_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bpH\s+(?:above|below|under|over|exceeds?|<=?|>=?)\s+\d+(?:\.\d+)?", re.IGNORECASE),
+    re.compile(r"-?\d+(?:\.\d+)?\s*°[CF]\s+for\s+\d+(?:\.\d+)?\s*(?:min(?:ute)?s?|sec(?:ond)?s?|h(?:ou)?rs?)", re.IGNORECASE),
+    re.compile(r"-?\d+(?:\.\d+)?\s*°[CF]\s+or\s+(?:below|above|less|more|higher|lower)", re.IGNORECASE),
+    re.compile(r"\d+(?:\.\d+)?\s*(?:to|-|–)\s*\d+(?:\.\d+)?\s*(?:days?|hours?|mins?|minutes?|secs?|seconds?|°[CF]|%)", re.IGNORECASE),
+)
+
+
 def _group_atomic_tokens(text: str) -> list[str]:
-    """Group number+unit pairs (e.g. '1 day', 'pH 4.6', '2.5 minutes') using explicit ASCII space split."""
+    """Group compound metric phrases & number+unit pairs using explicit ASCII space split."""
     normalized = " ".join(str(text or "").split())
-    protected = _NUM_UNIT_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", normalized)
+    protected = normalized
+    for pat in _COMPOUND_METRIC_RES:
+        protected = pat.sub(lambda m: m.group(0).replace(" ", "\u00A0"), protected)
+    protected = _NUM_UNIT_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", protected)
     protected = _LABEL_NUM_PAIR_RE.sub(lambda m: f"{m.group(1)}\u00A0{m.group(2)}", protected)
     return [tok for tok in protected.split(" ") if tok]
 
@@ -1262,6 +1244,8 @@ def pick_quietest_overlay_position(
     bboxes: dict[str, tuple[int, int, int, int]] = {}
     best_pos: str | None = None
     best_score = float("inf")
+    lowest_pos: str = "bottom_left"
+    lowest_raw_score = float("inf")
     for name, (x, y) in card_boxes.items():
         # Include slight upward margin for protruding KEY FACT pill badge
         y_top = max(0, y - 16)
@@ -1269,6 +1253,9 @@ def pick_quietest_overlay_position(
         if roi.size == 0:
             continue
         global_score = _roi_score(roi)
+        if global_score < lowest_raw_score:
+            lowest_raw_score = global_score
+            lowest_pos = name
         # 4x3 tile max ink check (rejects 2-3 corner words diluted across blank pixels)
         rh, rw = roi.shape
         th, tw = max(1, rh // 3), max(1, rw // 4)
@@ -1286,7 +1273,7 @@ def pick_quietest_overlay_position(
                 best_score = global_score
                 best_pos = name
     chosen = best_pos
-    chosen_bbox = bboxes.get(chosen or "bottom_left", (margin, h - ch - margin, int(cw), int(ch)))
+    chosen_bbox = bboxes.get(chosen or lowest_pos, (margin, h - ch - margin, int(cw), int(ch)))
     if return_meta:
         return chosen, scores, chosen_bbox
     return (chosen, scores) if return_scores else chosen
@@ -1655,9 +1642,11 @@ def render_gamma_deck_video(
                 ov_pos, ov_scores, ov_bbox = pick_quietest_overlay_position(
                     card_png, ov_w=ov_w_card, ov_h=ov_h_card, max_density=20.0, return_meta=True
                 )
+                best_label = ov_pos or (min(ov_scores, key=ov_scores.get) if ov_scores else "bottom_left")
                 print(
                     f"[GammaDeck] Overlay idx={idx} stat={stat_key} pos={ov_pos or 'skip'} "
-                    f"bbox={ov_bbox[0]},{ov_bbox[1]},{ov_bbox[2]},{ov_bbox[3]} scores={ov_scores} threshold=20.0",
+                    f"best_pos={best_label} bbox={ov_bbox[0]},{ov_bbox[1]},{ov_bbox[2]},{ov_bbox[3]} "
+                    f"scores={ov_scores} threshold=20.0",
                     flush=True,
                 )
                 if ov_pos is None:

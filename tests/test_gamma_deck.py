@@ -88,10 +88,10 @@ class TestGammaDeck(unittest.TestCase):
             language_code="en",
         )
         self.assertEqual(n, 1)
-        self.assertIn("strictly in English (en)", txt)
-        self.assertIn("Preserve ALL decimal numbers", txt)
-        self.assertIn("widescreen 16:9 presentation layout", txt)
-        self.assertIn("fishbone", txt)
+        self.assertIn("Ranges", txt)
+        self.assertIn("6-10", txt)
+        for banned_meta in ("tuple", "verbatim", "never separate", "paired requirement", "do not", "delta/slope"):
+            self.assertNotIn(banned_meta, txt.lower(), f"Meta rule leaked into inputText: {banned_meta}")
 
     def test_portrait_card_normalized_with_blurred_fill(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -227,10 +227,10 @@ class TestGammaDeck(unittest.TestCase):
             language_code="en",
         )
         self.assertEqual(num, 2)
-        self.assertIn("EXACTLY 2 cards", txt)
-        self.assertIn("Do NOT prepend an extra standalone Cover/Title card", txt)
-        self.assertIn("non-graphic", txt)
-        self.assertIn("Key figures to display verbatim:", txt)
+        self.assertIn("Beat One", txt)
+        self.assertIn("Beat Two", txt)
+        self.assertNotIn("do not prepend", txt.lower())
+        self.assertNotIn("visual directive", txt.lower())
 
         # Unrequested leading cover slide (M == N + 1) gets dropped cleanly
         aligned = align_gamma_card_count(["cover.png", "s1.png", "s2.png"], expected_count=2)
@@ -430,7 +430,7 @@ class TestGammaDeck(unittest.TestCase):
             locked_facts=["Standard pasteurization target: 71.7°C for 15 seconds."],
         )
         self.assertIn("Standard pasteurization target: 71.7°C for 15 seconds.", deck_txt)
-        self.assertIn("Verified fact clauses", deck_txt)
+        self.assertNotIn("verified fact clauses", deck_txt.lower())
 
     def test_client_payload_preserves_logo_backdrop_and_workspace_template(self) -> None:
         # Explicit 'light_pill' in client_payload/brand_kit must never be clobbered by 'auto' default
@@ -618,7 +618,8 @@ class TestGammaDeck(unittest.TestCase):
 
         # 3. Negative grounding rule present in build_gamma_deck_input()
         txt, _ = build_gamma_deck_input("Ops Guide", [{"scene": "Specs", "narration": "Keep exact conditions."}], language="English", language_code="en")
-        self.assertIn("Do NOT broaden, generalize, or substitute", txt)
+        self.assertNotIn("do not broaden", txt.lower())
+        self.assertIn("Specs", txt)
 
         # 4. Post-xfade static watermark keeps full v/a duration and fixed (x,y) across slides
         with tempfile.TemporaryDirectory() as td:
@@ -681,9 +682,9 @@ class TestGammaDeck(unittest.TestCase):
             language="English",
             language_code="en",
         )
-        self.assertIn("Never turn rate/delta/slope phrases", prompt)
-        self.assertIn("Never move, swap, or reassign numeric outcomes", prompt)
-        self.assertIn("Never strengthen qualifiers", prompt)
+        self.assertNotIn("never turn rate/delta/slope", prompt.lower())
+        self.assertNotIn("never strengthen qualifiers", prompt.lower())
+        self.assertIn("Rate doubles for every 10 unit increase.", prompt)
 
         # 2. Painted card bbox (500x300 < 1190x670), skips dense, passes open corner, plain float scores
         with tempfile.TemporaryDirectory() as td:
@@ -730,7 +731,7 @@ class TestGammaDeck(unittest.TestCase):
                 language="English",
                 language_code="en",
             )
-            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_ws_42,a2_http=404)")
+            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_ws_42,a1_http=400,a2_http=404)")
 
         # 4. 'Actually,' micro-opener merges forward into the next cue
         with tempfile.TemporaryDirectory() as td:
@@ -793,7 +794,7 @@ class TestGammaDeck(unittest.TestCase):
             self.assertEqual(b_body["textMode"], "preserve")
             self.assertNotIn("amount", b_body["textOptions"])
             self.assertEqual(gd.LAST_TEXT_MODE_USED, "preserve")
-            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_x1,a2_http=400)")
+            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_x1,a1_http=400,a2_http=400)")
 
         # 2. Slide 5 narrating '-18°C' and 'pH above 4.6' must NEVER borrow '0°C' from global locked_facts
         global_facts = [
@@ -845,6 +846,75 @@ class TestGammaDeck(unittest.TestCase):
         sym[:, 1920 - 130 :, :] = (10, 20, 40)
         sym_res = gd._strip_solid_side_bars(Image.fromarray(sym, "RGB"))
         self.assertEqual(sym_res.size, (1920 - 132 - 130, 1080))
+
+    def test_a1_no_image_options_403_skips_a2_compound_srt_and_skip_best_bbox(self) -> None:
+        import numpy as np
+        import engine.gamma_deck as gd
+
+        # 1. Path A1 omits imageOptions/additionalInstructions and 403 skips redundant A2 straight to Path B
+        calls: list[dict] = []
+
+        def _fake_403(method, url, headers=None, json_body=None, timeout=30):
+            calls.append({"url": url, "body": dict(json_body or {})})
+            if "/agent/generations" in url:
+                return MagicMock(status_code=403, text='{"message":"No accessible template found with id tpl_403. ' + ("x" * 200) + '"}')
+            ok = MagicMock(status_code=200, text="{}")
+            ok.json.return_value = {"generationId": "gen_b_403"}
+            return ok
+
+        with tempfile.TemporaryDirectory() as td, \
+             patch("engine.gamma_deck._gamma_request_with_backoff", side_effect=_fake_403), \
+             patch("engine.gamma_deck.match_gamma_theme_id", return_value=None), \
+             patch("engine.gamma_deck._poll_generation", return_value="https://example.com/deck.png"), \
+             patch("engine.gamma_deck.requests.get") as mock_get:
+            img_p = os.path.join(td, "mock.png")
+            Image.new("RGB", (1920, 1080), (240, 240, 240)).save(img_p, "PNG")
+            with open(img_p, "rb") as bf:
+                raw_b = bf.read()
+            mock_get.return_value.status_code = 200
+            mock_get.return_value.iter_content = lambda chunk_size=65536: [raw_b]
+            mock_get.return_value.raise_for_status = lambda: None
+            gd.generate_gamma_deck_pngs(
+                video_title="Demo",
+                chapters=[{"scene": "One", "narration": "Keep values."}],
+                aspect_ratio="16:9",
+                gamma_api_key="fake-key",
+                work_dir=td,
+                theme={},
+                brand_kit={},
+                gamma_template_id="tpl_403",
+                language="English",
+                language_code="en",
+            )
+            a1_body = [c["body"] for c in calls if "/agent/generations" in c["url"]][0]
+            self.assertNotIn("imageOptions", a1_body)
+            self.assertNotIn("additionalInstructions", a1_body)
+            self.assertEqual([c for c in calls if "/from-template" in c["url"]], [])
+            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_403,a1_http=403,a2_http=skipped)")
+
+        # 2. Compound metric phrases remain unbroken inside SRT cues
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "compound.srt")
+            items = [
+                {"duration": 6.0, "display_narration": "Values with pH above 4.6 require 121°C for 2.5 minutes."},
+                {"duration": 5.0, "display_narration": "Store at -18°C or below for 6 to 10 days cleanly."},
+            ]
+            self.assertTrue(write_gamma_srt(items, srt_p))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            for phrase in ("pH above 4.6", "121°C for 2.5 minutes", "-18°C or below", "6 to 10 days"):
+                self.assertIn(phrase, content, f"Compound metric split across lines/cues: {phrase!r}")
+
+        # 3. Skip bbox matches the lowest-scoring candidate (NOT default bottom_left)
+        arr = np.random.default_rng(7).integers(0, 255, (1080, 1920), dtype=np.uint8)
+        # Make top_left slightly calmer than bottom_left, yet still above threshold=20.0
+        arr[36:336, 36:536] = np.random.default_rng(9).integers(80, 180, (300, 500), dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as td:
+            noisy = os.path.join(td, "noisy.png")
+            Image.fromarray(arr, "L").convert("RGB").save(noisy, "PNG")
+            pos, scores, bbox = pick_quietest_overlay_position(noisy, return_meta=True)
+            self.assertIsNone(pos)
+            self.assertEqual(bbox[:2], (36, 36))
 
 
 if __name__ == "__main__":
