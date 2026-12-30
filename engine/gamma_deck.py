@@ -320,17 +320,35 @@ def build_gamma_deck_input(
             directive = "[VISUAL DIRECTIVE: Render a 2D Editorial Vector Infographic Illustration]"
 
         part = f"## {heading}"
+        beat_text = f"{heading} {narration} " + " ".join(str(b) for b in (raw_bullets or []))
         card_facts = [str(f).strip() for f in (ch.get("locked_facts") or []) if str(f).strip()]
         if not card_facts and locked_facts:
-            b_words = set(re.findall(r"[a-zA-Z0-9]{4,}", f"{heading} {narration}".lower()))
             for lf in locked_facts:
                 lfs = str(lf or "").strip()
-                if lfs and (b_words & set(re.findall(r"[a-zA-Z0-9]{4,}", lfs.lower()))):
+                if not lfs:
+                    continue
+                lf_metrics = extract_key_metrics_verbatim(lfs, max_items=4)
+                if any(
+                    re.search(rf"(?<![-\d.]){re.escape(m.strip())}(?!\d)", beat_text, re.IGNORECASE)
+                    for m in lf_metrics
+                ):
                     card_facts.append(lfs)
-        if card_facts:
-            part += "\n" + "\n".join(f"- {cf}" for cf in card_facts[:4])
         if concise_bullets:
             part += "\n" + "\n".join(f"- {b}" for b in concise_bullets)
+        slide_metrics = extract_key_metrics_verbatim(beat_text, max_items=6)
+        if card_facts or slide_metrics:
+            param_lines: list[str] = []
+            seen_p: set[str] = set()
+            for cf in card_facts[:4]:
+                sig = cf.lower()
+                if sig not in seen_p:
+                    seen_p.add(sig)
+                    param_lines.append(f"- {cf}")
+            for sm in slide_metrics:
+                if not any(re.search(rf"(?<![-\d.]){re.escape(sm.strip())}(?!\d)", pl, re.IGNORECASE) for pl in param_lines):
+                    param_lines.append(f"- {sm}")
+            if param_lines:
+                part += "\nKey Parameters:\n" + "\n".join(param_lines)
         blocks.append(part)
 
     if not blocks:
@@ -1052,10 +1070,10 @@ _LABEL_NUM_PAIR_RE = re.compile(r"\b(pH)\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
 
 
 _COMPOUND_METRIC_RES: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bpH\s+(?:above|below|under|over|exceeds?|<=?|>=?)\s+\d+(?:\.\d+)?", re.IGNORECASE),
-    re.compile(r"-?\d+(?:\.\d+)?\s*°[CF]\s+for\s+\d+(?:\.\d+)?\s*(?:min(?:ute)?s?|sec(?:ond)?s?|h(?:ou)?rs?)", re.IGNORECASE),
-    re.compile(r"-?\d+(?:\.\d+)?\s*°[CF]\s+or\s+(?:below|above|less|more|higher|lower)", re.IGNORECASE),
-    re.compile(r"\d+(?:\.\d+)?\s*(?:to|-|–)\s*\d+(?:\.\d+)?\s*(?:days?|hours?|mins?|minutes?|secs?|seconds?|°[CF]|%)", re.IGNORECASE),
+    re.compile(r"(?<!\w)pH\s+(?:of\s+|above\s+|below\s+|under\s+|over\s+|exceeds?\s+|<=?\s*|>=?\s*)?\d+(?:\.\d+)?(?:\s+or\s+(?:below|above|less|more|higher|lower))?", re.IGNORECASE),
+    re.compile(r"(?<!\w)[-−]?\d+(?:\.\d+)?\s*°[CF]\s+for\s+\d+(?:\.\d+)?\s*(?:min(?:ute)?s?|sec(?:ond)?s?|h(?:ou)?rs?)", re.IGNORECASE),
+    re.compile(r"(?<!\w)[-−]?\d+(?:\.\d+)?\s*°[CF]\s+or\s+(?:below|above|less|more|higher|lower)", re.IGNORECASE),
+    re.compile(r"(?<!\w)\d+(?:\.\d+)?\s*(?:to|-|–)\s*\d+(?:\.\d+)?\s*(?:days?|hours?|mins?|minutes?|secs?|seconds?|°[CF]|%)", re.IGNORECASE),
 )
 
 
@@ -1143,11 +1161,15 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
         for fc in fine_clauses:
             cues.extend(_chunk_tokens(fc))
     # 1. Merge 1-2 word sentence-opening micro-cues (e.g. 'Actually,') forward into the next cue
+    _OPENER_RE = re.compile(
+        r"^(?:actually|conversely|however|therefore|consequently|meanwhile|finally|instead|otherwise|specifically|similarly|additionally|furthermore|moreover)\b",
+        re.IGNORECASE,
+    )
     merged_fwd: list[str] = []
     i = 0
     while i < len(cues):
         cur = cues[i]
-        is_micro_open = len(cur.split()) <= 2 and bool(re.search(r"[,:;]$", cur.strip()) or re.match(r"^(?:actually|however|therefore|consequently|meanwhile|finally|instead|otherwise)\b", cur.strip(), re.IGNORECASE))
+        is_micro_open = len(cur.split()) <= 2 and bool(re.search(r"[,:;]$", cur.strip()) or _OPENER_RE.match(cur.strip()))
         if is_micro_open and i + 1 < len(cues) and len(cur) + 1 + len(cues[i + 1]) <= 82:
             merged_fwd.append(f"{cur} {cues[i + 1]}")
             i += 2
@@ -1155,7 +1177,10 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
             merged_fwd.append(cur)
             i += 1
     # 2. Merge tiny orphan trailing cues (<= 3 words) backward or rebalance cleanly from neighbor
-    _TRANSITION_START_RE = re.compile(r"^(?:actually|however|therefore|consequently|meanwhile|finally|instead|otherwise)[,;]?\s*$", re.IGNORECASE)
+    _TRANSITION_START_RE = re.compile(
+        r"^(?:actually|conversely|however|therefore|consequently|meanwhile|finally|instead|otherwise|specifically|similarly|additionally|furthermore|moreover)[,;]?\s*$",
+        re.IGNORECASE,
+    )
     merged: list[str] = []
     for c in merged_fwd:
         is_trans_start = bool(_TRANSITION_START_RE.match(c.strip()))
@@ -1343,7 +1368,25 @@ def write_gamma_srt(
             else:
                 timed_cues.append((cue_txt, seg_start, seg_end))
             seg_start = seg_end + 0.02
-        for cue_txt, t_s, t_e in timed_cues:
+        # Duration-aware merge for any standalone 1-word opener <= 1.4s
+        merged_timed: list[tuple[str, float, float]] = []
+        ti = 0
+        while ti < len(timed_cues):
+            ct, ts, te = timed_cues[ti]
+            if (
+                len(ct.split()) == 1
+                and (te - ts) <= 1.4
+                and ct.strip().endswith(",")
+                and ti + 1 < len(timed_cues)
+                and len(ct) + 1 + len(timed_cues[ti + 1][0]) <= 82
+            ):
+                nxt_ct, _, nxt_te = timed_cues[ti + 1]
+                merged_timed.append((f"{ct} {nxt_ct}", ts, nxt_te))
+                ti += 2
+            else:
+                merged_timed.append((ct, ts, te))
+                ti += 1
+        for cue_txt, t_s, t_e in merged_timed:
             lines = _wrap_srt_lines(cue_txt, max_chars=42, max_lines=2)
             if lines:
                 blocks.append(

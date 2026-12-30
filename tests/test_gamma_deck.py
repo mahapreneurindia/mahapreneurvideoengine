@@ -422,13 +422,15 @@ class TestGammaDeck(unittest.TestCase):
         self.assertTrue(is_threshold_stat_value("71.7°C"))
         self.assertFalse(is_threshold_stat_value("42"))
 
+        # Extracts from top-level locked_facts[] when card's own narration also contains the metric
         deck_txt, _ = build_gamma_deck_input(
             "Thermal Lesson",
-            [{"scene": "Pasteurization", "narration": "Check pasteurization temperatures carefully."}],
+            [{"scene": "Pasteurization", "narration": "Check 71.7°C for 15 seconds carefully."}],
             language="English",
             language_code="en",
             locked_facts=["Standard pasteurization target: 71.7°C for 15 seconds."],
         )
+        self.assertIn("Key Parameters:", deck_txt)
         self.assertIn("Standard pasteurization target: 71.7°C for 15 seconds.", deck_txt)
         self.assertNotIn("verified fact clauses", deck_txt.lower())
 
@@ -915,6 +917,36 @@ class TestGammaDeck(unittest.TestCase):
             pos, scores, bbox = pick_quietest_overlay_position(noisy, return_meta=True)
             self.assertIsNone(pos)
             self.assertEqual(bbox[:2], (36, 36))
+
+    def test_key_parameters_path_a1_and_captions_4_srt_edges(self) -> None:
+        txt, n = build_gamma_deck_input(
+            "Thermal Spec",
+            [
+                {"scene": "Core Spec", "narration": "Keep pH above 4.6 with 121°C for 2.5 minutes and 71.7°C for 15 seconds."},
+                {"scene": "Storage", "narration": "Store at -18°C or below. Maintain pH of 4.6 or below during hold."},
+            ],
+            language="English",
+            language_code="en",
+            locked_facts=["Verify -18°C or below during long storage."],
+        )
+        self.assertEqual(n, 2)
+        self.assertIn("Key Parameters:", txt)
+        self.assertIn("Verify -18°C or below during long storage.", txt)
+        for banned in ("tuple", "verbatim", "never separate", "paired requirement", "delta phrase", "do not"):
+            self.assertNotIn(banned, txt.lower())
+
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "captions_4.srt")
+            items = [
+                {"duration": 6.0, "display_narration": "Conversely, check pH above 4.6 and run 121°C for 2.5 minutes or 71.7°C for 15 seconds."},
+                {"duration": 5.5, "display_narration": "Keep product at -18°C or below and verify pH of 4.6 or below daily."},
+            ]
+            self.assertTrue(write_gamma_srt(items, srt_p))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            for phrase in ("-18°C or below", "pH of 4.6 or below", "pH above 4.6", "121°C for 2.5 minutes", "71.7°C for 15 seconds"):
+                self.assertIn(phrase, content, f"Compound phrase split: {phrase!r}")
+            self.assertIn("Conversely, check", content)
 
 
 if __name__ == "__main__":
