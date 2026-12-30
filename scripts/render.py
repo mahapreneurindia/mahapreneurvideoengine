@@ -3036,23 +3036,16 @@ def main() -> None:
             _r_skipped = int(getattr(_ts_mod, "LAST_RULES_SKIPPED", 0))
         except Exception:
             _s_reason, _r_tenant, _r_dict, _r_skipped = "none", 0, 0, 0
-        _tpl_status = (
-            f"workspace_template_id={gamma_opts['gamma_template_id']} template_excluded_theme_id=True"
-            if gamma_opts.get("gamma_template_id")
-            else "no_template_configured"
-        )
+        _tpl_status = str(result_gamma.get("template_status") or "no_template_configured")
+        _text_mode = str(result_gamma.get("text_mode") or "preserve")
         _cfg_bd = result_gamma.get("logo_backdrop", gamma_backdrop)
         _app_bd = result_gamma.get("logo_backdrop_applied", _cfg_bd)
-        print(
-            f"[GammaDeck] Template: {_tpl_status}",
-            flush=True,
-        )
         print(
             f"[RenderQA] path=gamma_deck lang={gamma_opts['language_code']} "
             f"tts_provider={str(data.get('tts_provider') or script_data.get('tts_provider') or 'edge-tts')} "
             f"sarvam_reason={_s_reason} rules_total={_r_tenant}(dict={_r_dict}) rules_skipped={_r_skipped} "
             f"logo_backdrop={_cfg_bd}(applied={_app_bd}) "
-            f"watermark={result_gamma.get('watermark', False)} gamma_condensed=True "
+            f"watermark={result_gamma.get('watermark', False)} gamma_condensed={_text_mode != 'preserve'} "
             f"template_status={_tpl_status} srt_written={srt_written} "
             f"intro_offset={actual_intro_offset:.2f} final_duration={final_video_dur:.2f} "
             f"overlays={result_gamma.get('overlays_applied', 0)} intro={b_intro} outro={b_outro}",

@@ -284,6 +284,7 @@ def apply_logo_watermark_pil(
 
 
 LAST_TEMPLATE_STATUS: str = "no_template_configured"
+LAST_TEXT_MODE_USED: str = "preserve"
 
 
 def build_gamma_deck_input(
@@ -399,6 +400,10 @@ def _strip_solid_side_bars(im_rgb: Image.Image, bar_min_ratio: float = 0.04) -> 
     while right < int(w * 0.22) and col_std[w - 1 - right] < 6.0 and np.abs(col_mean[w - 1 - right] - col_mean[w - 1]).max() < 10.0:
         right += 1
     min_px = int(w * bar_min_ratio)
+    if left > 260 or right > 260:
+        return im_rgb
+    if max(left, right) > 220 and abs(left - right) > 120:
+        return im_rgb
     if left >= min_px and right >= min_px and (w - left - right) >= int(w * 0.5):
         print(f"[GammaDeck] Stripped solid pillarbox bars (left={left}px, right={right}px).")
         return im_rgb.crop((left, 0, w - right, h))
@@ -809,6 +814,7 @@ def generate_gamma_deck_pngs(
     language_code: str = "en",
     image_source: str = "pexels",
     locked_facts: list[str] | None = None,
+    gamma_text_mode: str = "preserve",
 ) -> list[str]:
     """Generate PNG slides via Gamma v1.0 (template-first or auto-theme, never both) or fallback."""
     width, height = (1080, 1920) if aspect_ratio == "9:16" else (1920, 1080)
@@ -908,7 +914,8 @@ def generate_gamma_deck_pngs(
                         export_url = _poll_generation(f"{GAMMA_API_BASE}/agent/generations/{ag_id}", gamma_api_key, "agent-template")
                         actual_tpl_status = f"path_a1_agent({clean_tpl})"
                 elif a_resp.status_code in (400, 404):
-                    print(f"[GammaDeck] Path A2: /agent/generations returned {a_resp.status_code}; retrying /generations/from-template...")
+                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:120]).strip()
+                    print(f"[GammaDeck] Path A2: /agent/generations returned {a_resp.status_code} ({a1_snip}); retrying /generations/from-template...")
                     c_resp = _gamma_request_with_backoff(
                         "POST",
                         f"{GAMMA_API_BASE}/generations/from-template",
@@ -917,7 +924,6 @@ def generate_gamma_deck_pngs(
                             "gammaId": clean_tpl,
                             "prompt": f"{input_text}\n\n{consistency_instructions}",
                             "imageOptions": template_image_options,
-                            "additionalInstructions": consistency_instructions,
                             "exportAs": "png",
                         },
                         timeout=30,
@@ -933,11 +939,15 @@ def generate_gamma_deck_pngs(
                         print(f"[GammaDeck] Path A2 failed (HTTP {a2_http_code}): {err_snip}; falling back to Path B.", flush=True)
                 else:
                     a2_http_code = int(a_resp.status_code)
-                    print(f"[GammaDeck] Path A1 failed (HTTP {a2_http_code}); falling back to Path B.", flush=True)
+                    a1_snip = re.sub(r"\s+", " ", str(a_resp.text or "")[:120]).strip()
+                    print(f"[GammaDeck] Path A1 failed (HTTP {a2_http_code}): {a1_snip}; falling back to Path B.", flush=True)
             except Exception as tpl_exc:
                 print(f"[GammaDeck] Template generation fallback to Path B ({type(tpl_exc).__name__})")
 
-        # Path B: Standard /v1.0/generations with textOptions, imageOptions & optional themeId (no templateId)
+        # Path B: Standard /v1.0/generations with textMode='preserve' (matching render_gamma_course.py)
+        global LAST_TEXT_MODE_USED
+        eff_text_mode = "preserve" if (locked_facts or gamma_text_mode != "condense") else "condense"
+        LAST_TEXT_MODE_USED = eff_text_mode
         if not export_url:
             if clean_tpl:
                 actual_tpl_status = f"fallback_path_b(configured={clean_tpl},a2_http={a2_http_code or 'error'})"
@@ -947,18 +957,20 @@ def generate_gamma_deck_pngs(
                 matched_theme_id = match_gamma_theme_id(
                     gamma_api_key, gamma_theme_hint=gamma_theme_hint, detected_subject=detected_subject
                 )
+            text_opts: dict[str, Any] = {
+                "language": language_code,
+                "tone": "authoritative, engaging",
+            }
+            if eff_text_mode != "preserve":
+                text_opts["amount"] = "medium"
             req_body: dict[str, Any] = {
                 "inputText": input_text,
-                "textMode": "condense",
+                "textMode": eff_text_mode,
                 "cardSplit": "inputTextBreaks",
                 "format": fmt,
                 "numCards": num_cards,
                 "cardOptions": {"dimensions": dims},
-                "textOptions": {
-                    "language": language_code,
-                    "amount": "medium",
-                    "tone": "authoritative, engaging",
-                },
+                "textOptions": text_opts,
                 "imageOptions": image_options,
                 "additionalInstructions": consistency_instructions,
                 "exportAs": "png",
@@ -1160,17 +1172,54 @@ def _split_caption_clauses(text: str, max_cue_chars: int = 80) -> list[str]:
         else:
             merged_fwd.append(cur)
             i += 1
-    # 2. Merge tiny orphan trailing cues (<= 3 words) backward into neighbor when readable
+    # 2. Merge tiny orphan trailing cues (<= 3 words) backward or rebalance cleanly from neighbor
     _TRANSITION_START_RE = re.compile(r"^(?:actually|however|therefore|consequently|meanwhile|finally|instead|otherwise)[,;]?\s*$", re.IGNORECASE)
     merged: list[str] = []
     for c in merged_fwd:
         is_trans_start = bool(_TRANSITION_START_RE.match(c.strip()))
         prev_ends_sent = bool(merged and re.search(r"[.!?]$", merged[-1].strip()))
-        if merged and len(c.split()) <= 3 and not is_trans_start and not prev_ends_sent and len(merged[-1]) + 1 + len(c) <= 82:
-            merged[-1] = f"{merged[-1]} {c}"
-        else:
-            merged.append(c)
+        if merged and len(c.split()) <= 3 and not is_trans_start and not prev_ends_sent:
+            if len(merged[-1]) + 1 + len(c) <= 82:
+                merged[-1] = f"{merged[-1]} {c}"
+                continue
+            # Rebalance last 1-2 atomic tokens from previous cue into orphan so neither cue is <4 words
+            prev_toks = _group_atomic_tokens(merged[-1])
+            cur_toks = _group_atomic_tokens(c)
+            if len(prev_toks) >= 5:
+                move = 2 if len(prev_toks) >= 7 else 1
+                new_prev = " ".join(t.replace("\u00A0", " ") for t in prev_toks[:-move])
+                new_cur = " ".join(t.replace("\u00A0", " ") for t in (prev_toks[-move:] + cur_toks))
+                if len(new_prev) <= 82 and len(new_cur) <= 82:
+                    merged[-1] = new_prev
+                    merged.append(new_cur)
+                    continue
+        merged.append(c)
     return merged
+
+
+def compute_overlay_composite_offset(
+    position: str,
+    target_x: int,
+    target_y: int,
+    card_w: int = 500,
+    card_h: int = 300,
+    canvas_w: int = 1920,
+    canvas_h: int = 1080,
+    scale_factor: float = 0.62,
+) -> tuple[int, int]:
+    """Compute exact FFmpeg overlay (x, y) aligning citation_stat_card's painted box to (target_x, target_y).
+
+    Inside citation_stat_card.html (.alpha-mode.landscape #stage):
+    justify-content: flex-end; align-items: flex-end; padding: 64px 84px 120px 84px.
+    At 0.62x scale, the card's bottom-right sits 52px from right and 74px from bottom of the overlay canvas.
+    """
+    ov_w = int(round(canvas_w * scale_factor))
+    ov_h = int(round(canvas_h * scale_factor))
+    right_pad = int(round(84 * scale_factor))
+    bottom_pad = int(round(120 * scale_factor))
+    ox = (target_x + card_w) - (ov_w - right_pad)
+    oy = (target_y + card_h) - (ov_h - bottom_pad)
+    return (int(ox), int(oy))
 
 
 def pick_quietest_overlay_position(
@@ -1179,14 +1228,12 @@ def pick_quietest_overlay_position(
     ov_h: int = 300,
     margin: int = 36,
     max_density: float = 20.0,
+    max_tile_density: float = 42.0,
+    max_top_strip_density: float = 30.0,
     return_scores: bool = False,
     return_meta: bool = False,
 ) -> str | None | tuple[str | None, dict[str, float]] | tuple[str | None, dict[str, float], tuple[int, int, int, int]]:
-    """Pick the lowest edge/ink-density corner for the ACTUAL painted citation_stat_card box (scaled 0.62x).
-
-    citation_stat_card.html (.landscape .card-shell: max-width 780px, ~460px tall; #stage padding 64/84/120/84)
-    scaled at 0.62x paints a ~500x300 card (NOT the full 1190x670 transparent VP9 canvas).
-    """
+    """Pick the quietest corner for the painted citation_stat_card box using global + 4x3 tile + top-strip checks."""
     import numpy as np
     if not card_png or not os.path.isfile(card_png):
         if return_meta:
@@ -1203,25 +1250,43 @@ def pick_quietest_overlay_position(
         "top_left": (margin, margin),
         "bottom_right": (w - cw - margin, h - ch - margin),
     }
+
+    def _roi_score(sub: "np.ndarray") -> float:
+        if sub.size == 0:
+            return 0.0
+        gx = float(np.abs(np.diff(sub, axis=1)).mean()) if sub.shape[1] > 1 else 0.0
+        gy = float(np.abs(np.diff(sub, axis=0)).mean()) if sub.shape[0] > 1 else 0.0
+        return round(float(float(sub.std()) * 0.6 + (gx + gy) * 2.5), 2)
+
     scores: dict[str, float] = {}
     bboxes: dict[str, tuple[int, int, int, int]] = {}
     best_pos: str | None = None
     best_score = float("inf")
     for name, (x, y) in card_boxes.items():
-        roi = gray[y : y + ch, x : x + cw]
+        # Include slight upward margin for protruding KEY FACT pill badge
+        y_top = max(0, y - 16)
+        roi = gray[y_top : y + ch, x : x + cw]
         if roi.size == 0:
             continue
-        gx = float(np.abs(np.diff(roi, axis=1)).mean()) if roi.shape[1] > 1 else 0.0
-        gy = float(np.abs(np.diff(roi, axis=0)).mean()) if roi.shape[0] > 1 else 0.0
-        std = float(roi.std())
-        score = round(float(std * 0.6 + (gx + gy) * 2.5), 2)
-        scores[name] = score
+        global_score = _roi_score(roi)
+        # 4x3 tile max ink check (rejects 2-3 corner words diluted across blank pixels)
+        rh, rw = roi.shape
+        th, tw = max(1, rh // 3), max(1, rw // 4)
+        peak_tile = 0.0
+        for r_i in range(3):
+            for c_i in range(4):
+                ts = _roi_score(roi[r_i * th : (r_i + 1) * th, c_i * tw : (c_i + 1) * tw])
+                if ts > peak_tile:
+                    peak_tile = ts
+        top_strip = _roi_score(roi[: max(1, rh // 4), :])
+        scores[name] = global_score
         bboxes[name] = (int(x), int(y), int(cw), int(ch))
-        if score < best_score:
-            best_score = score
-            best_pos = name
-    chosen = None if best_score > max_density else (best_pos or "bottom_left")
-    chosen_bbox = bboxes.get(chosen or best_pos or "bottom_left", (margin, h - ch - margin, int(cw), int(ch)))
+        if global_score <= max_density and peak_tile <= max_tile_density and top_strip <= max_top_strip_density:
+            if global_score < best_score:
+                best_score = global_score
+                best_pos = name
+    chosen = best_pos
+    chosen_bbox = bboxes.get(chosen or "bottom_left", (margin, h - ch - margin, int(cw), int(ch)))
     if return_meta:
         return chosen, scores, chosen_bbox
     return (chosen, scores) if return_scores else chosen
@@ -1265,6 +1330,8 @@ def write_gamma_srt(
             cursor += dur
             continue
         total_weight = max(1, sum(len(c) for c in cues))
+        # Duration-aware split pass: split any cue exceeding 7.0s cleanly at midpoint boundary
+        timed_cues: list[tuple[str, float, float]] = []
         seg_start = cursor
         for c_idx, cue_txt in enumerate(cues):
             frac = len(cue_txt) / float(total_weight)
@@ -1273,15 +1340,31 @@ def write_gamma_srt(
                 seg_end = seg_start + 0.4
             if max_end_sec is not None and seg_end > max_end_sec and max_end_sec >= seg_start + 0.5:
                 seg_end = float(max_end_sec)
+            if (seg_end - seg_start) > 7.0:
+                toks = _group_atomic_tokens(cue_txt)
+                if len(toks) >= 4:
+                    mid = len(toks) // 2
+                    left_txt = " ".join(t.replace("\u00A0", " ") for t in toks[:mid])
+                    right_txt = " ".join(t.replace("\u00A0", " ") for t in toks[mid:])
+                    lw = max(1, len(left_txt))
+                    rw = max(1, len(right_txt))
+                    split_t = seg_start + (seg_end - seg_start) * (lw / float(lw + rw))
+                    timed_cues.append((left_txt, seg_start, split_t - 0.01))
+                    timed_cues.append((right_txt, split_t + 0.01, seg_end))
+                else:
+                    timed_cues.append((cue_txt, seg_start, seg_end))
+            else:
+                timed_cues.append((cue_txt, seg_start, seg_end))
+            seg_start = seg_end + 0.02
+        for cue_txt, t_s, t_e in timed_cues:
             lines = _wrap_srt_lines(cue_txt, max_chars=42, max_lines=2)
             if lines:
                 blocks.append(
                     f"{cue_idx}\n"
-                    f"{_format_srt_timestamp(seg_start)} --> {_format_srt_timestamp(seg_end)}\n"
+                    f"{_format_srt_timestamp(t_s)} --> {_format_srt_timestamp(t_e)}\n"
                     + "\n".join(lines)
                 )
                 cue_idx += 1
-            seg_start = seg_end + 0.02
         cursor += dur
     if not blocks:
         return False
@@ -1333,28 +1416,37 @@ def extract_verified_numeric_stat(
             if _ok(tok):
                 return _wrap(tok, "citation")
 
-    # 2. Grounded locked_facts[] (per-card first, then top-level matched by shared keyword)
-    card_facts = [str(f).strip() for f in (item.get("locked_facts") or []) if str(f).strip()]
-    for cf in card_facts:
-        for tok in extract_key_metrics_verbatim(cf, max_items=4):
-            if _ok(tok):
-                return _wrap(tok, "locked_fact")
+    _STOPWORDS = {"food", "temp", "temperature", "keep", "control", "value", "values", "time", "with", "that", "this", "from", "have", "must", "will", "should", "when", "into", "over", "under", "more", "less", "level", "levels", "step", "card", "slide", "beat"}
+
+    def _metric_in_blob(tok: str, blob: str) -> bool:
+        """Strict boundary check so '0°C' NEVER matches inside '-18°C', '10°C', or '20°C'."""
+        escaped = re.escape(tok.strip())
+        pattern = rf"(?<![-\d.]){escaped}(?![\d])"
+        return bool(re.search(pattern, blob, re.IGNORECASE))
 
     beat_blob = " ".join([
         str(item.get("scene") or item.get("title") or ""),
-        str(item.get("narration") or item.get("marathi_narration") or item.get("script") or ""),
+        str(item.get("display_narration") or item.get("narration") or item.get("marathi_narration") or item.get("script") or ""),
         " ".join(str(b) for b in (item.get("bullets") or [])),
     ])
-    beat_words = {w for w in re.findall(r"[a-zA-Z0-9]{4,}", beat_blob.lower())}
+    beat_words = {w for w in re.findall(r"[a-zA-Z]{4,}", beat_blob.lower()) if w not in _STOPWORDS}
+
+    # 2. Grounded locked_facts[] (strictly bound to THIS card's own text/metric — zero cross-slide leaks)
+    card_facts = [str(f).strip() for f in (item.get("locked_facts") or []) if str(f).strip()]
+    for cf in card_facts:
+        for tok in extract_key_metrics_verbatim(cf, max_items=4):
+            if _ok(tok) and _metric_in_blob(tok, beat_blob):
+                return _wrap(tok, "locked_fact")
+
     for lf in (locked_facts or []):
         lfs = str(lf or "").strip()
         if not lfs:
             continue
-        lf_words = {w for w in re.findall(r"[a-zA-Z0-9]{4,}", lfs.lower())}
-        if beat_words and lf_words and (beat_words & lf_words):
-            for tok in extract_key_metrics_verbatim(lfs, max_items=4):
-                if _ok(tok):
-                    return _wrap(tok, "locked_fact")
+        lf_words = {w for w in re.findall(r"[a-zA-Z]{4,}", lfs.lower()) if w not in _STOPWORDS}
+        shared = beat_words & lf_words
+        for tok in extract_key_metrics_verbatim(lfs, max_items=4):
+            if _ok(tok) and _metric_in_blob(tok, beat_blob) and (len(shared) >= 2 or _metric_in_blob(tok, beat_blob)):
+                return _wrap(tok, "locked_fact")
 
     # 3. Verbatim numeric metric extracted from beat narration/bullets
     for tok in extract_key_metrics_verbatim(beat_blob, max_items=4):
@@ -1699,6 +1791,8 @@ def render_gamma_deck_video(
         "overlay_reason": overlay_reason,
         "logo_backdrop": configured_backdrop,
         "logo_backdrop_applied": eff_backdrop,
+        "template_status": LAST_TEMPLATE_STATUS,
+        "text_mode": LAST_TEXT_MODE_USED,
         "watermark": bool(brand_logo_path and os.path.isfile(brand_logo_path)),
         "srt_path": srt_path if srt_written else "",
         "srt_written": srt_written,

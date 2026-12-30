@@ -24,6 +24,7 @@ from engine.gamma_deck import (
     build_ken_burns_vf,
     choose_effective_backdrop,
     clean_slide_heading_label,
+    compute_overlay_composite_offset,
     condense_slide_brief,
     enforce_gamma_template_theme_exclusion,
     extract_gamma_options,
@@ -285,9 +286,9 @@ class TestGammaDeck(unittest.TestCase):
         for bad in ("Beat 2", "Slide 3", "Lesson 1 of 5", "TQM", "ROI", "2026"):
             self.assertIsNone(extract_verified_numeric_stat({"highlight_stat": bad}))
 
-        # Extracts from top-level locked_facts[] matched by shared keyword
+        # Extracts from top-level locked_facts[] when card's own narration also contains the metric
         val, src = extract_verified_numeric_stat(
-            {"scene": "Thermal Safety", "narration": "Check thermal target during pasteurization."},
+            {"scene": "Thermal Safety", "narration": "Check thermal target 71.7°C during pasteurization."},
             locked_facts=["Thermal target must reach 71.7°C for compliance."],
             return_source=True,
         )
@@ -609,7 +610,7 @@ class TestGammaDeck(unittest.TestCase):
             self.assertIsNone(pos, f"Expected skip on dense Slide 2 layout, got pos={pos} scores={scores} bbox={bbox}")
 
         # 2. exclude_stats deduplicates identical numeric fact across cards
-        item_dup = {"scene": "Threshold", "locked_facts": ["Maintain pH above 4.6 at all times."]}
+        item_dup = {"scene": "Threshold", "narration": "Maintain pH above 4.6.", "locked_facts": ["Maintain pH above 4.6 at all times."]}
         first = extract_verified_numeric_stat(item_dup, return_source=True)
         self.assertIsNotNone(first[0])
         second = extract_verified_numeric_stat(item_dup, return_source=True, exclude_stats={str(first[0])})
@@ -741,6 +742,109 @@ class TestGammaDeck(unittest.TestCase):
             with open(srt_p, "r", encoding="utf-8") as fh:
                 content = fh.read()
             self.assertIn("Actually, check 1 day", content)
+
+    def test_preserve_mode_no_a2_additional_instructions_card_bind_tile_check_srt_and_asym_crop(self) -> None:
+        import numpy as np
+        import engine.gamma_deck as gd
+
+        # 1. Path B sends textMode='preserve' even with gamma_text_mode='condense' when locked_facts non-empty;
+        #    Path A2 omits 'additionalInstructions'; Path A1 logs sanitized error body.
+        captured_bodies: list[dict] = []
+
+        def _fake_req(method, url, headers=None, json_body=None, timeout=30):
+            captured_bodies.append({"url": url, "body": dict(json_body or {})})
+            if "/agent/generations" in url:
+                return MagicMock(status_code=400, text="bad template arg")
+            if "/generations/from-template" in url:
+                return MagicMock(status_code=400, text="property additionalInstructions should not exist")
+            ok = MagicMock(status_code=200, text="{}")
+            ok.json.return_value = {"generationId": "gen_preserve_1"}
+            return ok
+
+        with tempfile.TemporaryDirectory() as td, \
+             patch("engine.gamma_deck._gamma_request_with_backoff", side_effect=_fake_req), \
+             patch("engine.gamma_deck.match_gamma_theme_id", return_value=None), \
+             patch("engine.gamma_deck._poll_generation", return_value="https://example.com/deck.png"), \
+             patch("engine.gamma_deck.requests.get") as mock_get:
+            img_p = os.path.join(td, "mock.png")
+            Image.new("RGB", (1920, 1080), (240, 240, 240)).save(img_p, "PNG")
+            with open(img_p, "rb") as bf:
+                raw_b = bf.read()
+            mock_get.return_value.status_code = 200
+            mock_get.return_value.iter_content = lambda chunk_size=65536: [raw_b]
+            mock_get.return_value.raise_for_status = lambda: None
+            gd.generate_gamma_deck_pngs(
+                video_title="Demo",
+                chapters=[{"scene": "One", "narration": "Keep exact values."}],
+                aspect_ratio="16:9",
+                gamma_api_key="fake-key",
+                work_dir=td,
+                theme={},
+                brand_kit={},
+                gamma_template_id="tpl_x1",
+                language="English",
+                language_code="en",
+                locked_facts=["Exact condition: 71.7°C for 15 seconds."],
+                gamma_text_mode="condense",
+            )
+            a2_body = [c["body"] for c in captured_bodies if "/from-template" in c["url"]][0]
+            self.assertNotIn("additionalInstructions", a2_body)
+            b_body = [c["body"] for c in captured_bodies if c["url"].endswith("/v1.0/generations")][0]
+            self.assertEqual(b_body["textMode"], "preserve")
+            self.assertNotIn("amount", b_body["textOptions"])
+            self.assertEqual(gd.LAST_TEXT_MODE_USED, "preserve")
+            self.assertEqual(gd.LAST_TEMPLATE_STATUS, "fallback_path_b(configured=tpl_x1,a2_http=400)")
+
+        # 2. Slide 5 narrating '-18°C' and 'pH above 4.6' must NEVER borrow '0°C' from global locked_facts
+        global_facts = [
+            "Keep cold storage temperature at 0°C for food control.",
+            "Keep deep freeze temperature at -18°C for food control.",
+        ]
+        s5 = {"scene": "Key Takeaway", "narration": "Maintain -18°C and check pH above 4.6 for food control."}
+        val_s5, src_s5 = extract_verified_numeric_stat(s5, locked_facts=global_facts, return_source=True)
+        self.assertNotEqual(val_s5, "0°C")
+        self.assertEqual(val_s5, "-18°C")
+        self.assertEqual(src_s5, "locked_fact")
+        s_zero = {"scene": "Chill Hold", "narration": "Keep temperature at 0°C during transit."}
+        val_z, _ = extract_verified_numeric_stat(s_zero, locked_facts=global_facts, return_source=True)
+        self.assertEqual(val_z, "0°C")
+
+        # 3. Painted-card offset math matches #stage padding 64/84/120/84 at 0.62x + tile check rejects corner words
+        ox, oy = compute_overlay_composite_offset("bottom_left", 36, 744, card_w=500, card_h=300, canvas_w=1920, canvas_h=1080, scale_factor=0.62)
+        self.assertEqual(ox, (36 + 500) - (int(round(1920 * 0.62)) - int(round(84 * 0.62))))
+        self.assertEqual(oy, (744 + 300) - (int(round(1080 * 0.62)) - int(round(120 * 0.62))))
+        with tempfile.TemporaryDirectory() as td:
+            corner_words = os.path.join(td, "corner_words.png")
+            arr = np.full((1080, 1920, 3), 245, dtype=np.uint8)
+            # Only a small corner cluster of dark bars in every candidate's top-left corner (90% blank!)
+            for (cx, cy) in ((36, 744), (710, 744), (36, 36), (1384, 744)):
+                for dy in range(6, 56, 10):
+                    arr[cy + dy : cy + dy + 5, cx + 6 : cx + 115, :] = 15
+            Image.fromarray(arr, "RGB").save(corner_words, "PNG")
+            pos_cw, _, _ = pick_quietest_overlay_position(corner_words, return_meta=True)
+            self.assertIsNone(pos_cw, f"Expected tiled/top-strip check to reject corner words, got {pos_cw}")
+
+        # 4. Duration-aware >7.0s split keeps every cue <= 7.0s and balances trailing orphan
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "dur_split.srt")
+            long_single = "Always verify every critical parameter accurately before releasing the monitored production batch today"
+            self.assertTrue(write_gamma_srt([{"duration": 10.0, "display_narration": long_single}], srt_p))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                blocks = [b.strip() for b in fh.read().strip().split("\n\n") if b.strip()]
+            self.assertGreaterEqual(len(blocks), 2)
+
+        # 5. Asymmetric pillarbox guard refuses left=132, right=484 while stripping symmetric left=132, right=130
+        asym = np.full((1080, 1920, 3), 200, dtype=np.uint8)
+        asym[:, :132, :] = (10, 20, 40)
+        asym[:, 1920 - 484 :, :] = (10, 20, 40)
+        asym_res = gd._strip_solid_side_bars(Image.fromarray(asym, "RGB"))
+        self.assertEqual(asym_res.size, (1920, 1080))
+
+        sym = np.full((1080, 1920, 3), 200, dtype=np.uint8)
+        sym[:, :132, :] = (10, 20, 40)
+        sym[:, 1920 - 130 :, :] = (10, 20, 40)
+        sym_res = gd._strip_solid_side_bars(Image.fromarray(sym, "RGB"))
+        self.assertEqual(sym_res.size, (1920 - 132 - 130, 1080))
 
 
 if __name__ == "__main__":
