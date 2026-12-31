@@ -102,7 +102,7 @@ def _split_sentences_decimal_safe(text: str) -> list[str]:
 
 _KPI_TOKEN_RE = re.compile(
     r"(?:[₹$€£]\s*-?\d+(?:\.\d+)?(?:\s*[KMBkmb])?|"
-    r"-?\d+(?:\.\d+)?\s*[–-]\s*-?\d+(?:\.\d+)?\s*(?:%|°[CF]|cm/hr|m/s|mg/kg|g/L|mins?|hrs?|days?|weeks?|months?|years?)?|"
+    r"-?\d+(?:\.\d+)?\s*(?:°[CF]\s*)?(?:[–-]|\bto\b)\s*-?\d+(?:\.\d+)?\s*(?:%|°[CF]|cm/hr|m/s|mg/kg|g/L|mins?|hrs?|days?|weeks?|months?|years?|secs?)?|"
     r"-?\d+(?:\.\d+)?\s*(?:%|°[CF]|cm/hr|m/s|mg/kg|g/L|pH|x|X|mins?|hrs?|days?|secs?|kg|g|mg|L)|"
     r"\bpH(?:\s+value)?\s*(?:of|above|below|<|>|<=|>=)?\s*\d+(?:\.\d+)?|"
     r"-?\d+\.\d+)",
@@ -130,24 +130,50 @@ def extract_key_metrics_verbatim(text: str, max_items: int = 4) -> list[str]:
     return out
 
 
+_DANGLING_TRIM_WORDS = frozenset({
+    "a", "an", "the", "of", "to", "for", "with", "in", "on", "at", "by", "from",
+    "and", "or", "but", "as", "is", "are", "be", "that", "than", "above", "below",
+    "over", "under", "around", "about", "between", "within",
+})
+
+
 def _trim_words_clean(text: str, max_words: int) -> str:
-    """Trim cleanly at a word boundary without mid-word or decimal/unit truncation."""
-    words = [w for w in str(text or "").split() if w]
+    """Trim cleanly at a clause/word boundary without mid-decimal or dangling number/preposition cuts."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    # Protect decimal tokens (e.g. 4.6, 71.7°C) as indivisible units
+    protected = re.sub(r"(?<=\d)\.(?=\d)", "\x00", raw)
+    words = [w for w in protected.split() if w]
     if len(words) <= max_words:
-        return " ".join(words)
+        return raw
     cut = max(1, max_words)
-    # Never end a trimmed bullet right on a bare number when its unit follows immediately
-    if cut < len(words) and re.search(r"\d(?:\.\d+)?$", words[cut - 1]) and len(words[cut]) <= 8:
+    # Never end right on a bare number when its decimal/unit follows immediately
+    if cut < len(words) and re.search(r"\d(?:\x00\d+)?$", words[cut - 1]) and len(words[cut]) <= 10:
         cut += 1
-    return " ".join(words[:cut]).rstrip(",;:-—–")
+    # Never end on a dangling preposition/article/comparison word
+    if cut < len(words) and re.sub(r"[,;:\"'()]+$", "", words[cut - 1]).lower() in _DANGLING_TRIM_WORDS:
+        # Prefer clean clause boundary if reasonably long
+        clause_cut = 0
+        for idx in range(cut - 1, max(2, cut // 2) - 1, -1):
+            if re.search(r"[,;:.!?]$", words[idx - 1]):
+                clause_cut = idx
+                break
+        if clause_cut > 0:
+            cut = clause_cut
+        else:
+            while cut > 3 and re.sub(r"[,;:\"'()]+$", "", words[cut - 1]).lower() in _DANGLING_TRIM_WORDS:
+                cut -= 1
+    out = " ".join(words[:cut]).replace("\x00", ".")
+    return out.rstrip(",;:-—–")
 
 
 def condense_slide_brief(
     heading: str,
     narration_or_bullets: str | list[str],
     max_bullets: int = 4,
-    max_words_per_bullet: int = 12,
-    max_card_words: int = 45,
+    max_words_per_bullet: int = 20,
+    max_card_words: int = 70,
 ) -> list[str]:
     """Condense verbatim narration into crisp non-redundant bullets while keeping decimals intact."""
     if isinstance(narration_or_bullets, list):
@@ -304,8 +330,8 @@ def build_gamma_deck_input(
             heading,
             raw_bullets if raw_bullets else narration,
             max_bullets=4,
-            max_words_per_bullet=12,
-            max_card_words=45,
+            max_words_per_bullet=20,
+            max_card_words=70,
         )
         stat = str(ch.get("highlight_stat") or "").strip()
         low = f"{heading} {narration}".lower()
@@ -386,6 +412,32 @@ def _strip_solid_side_bars(im_rgb: Image.Image, bar_min_ratio: float = 0.04) -> 
     return im_rgb
 
 
+def _detect_uniform_edge_pad_rgb(im: Image.Image) -> tuple[int, int, int] | None:
+    """Return solid median edge RGB when outer left/right strips are uniform & match closely."""
+    import numpy as np
+    arr_rgba = np.asarray(im.convert("RGBA"))
+    h, w, _ = arr_rgba.shape
+    if w < 40 or h < 40:
+        return None
+    strip_w = max(6, min(12, int(w * 0.02)))
+    left_strip = arr_rgba[:, :strip_w, :].reshape(-1, 4)
+    right_strip = arr_rgba[:, w - strip_w:, :].reshape(-1, 4)
+    left_rgb = left_strip[left_strip[:, 3] >= 16][:, :3]
+    right_rgb = right_strip[right_strip[:, 3] >= 16][:, :3]
+    if left_rgb.shape[0] < 20 or right_rgb.shape[0] < 20:
+        return None
+    left_std = float(left_rgb.std(axis=0).max())
+    right_std = float(right_rgb.std(axis=0).max())
+    if left_std >= 12.0 or right_std >= 12.0:
+        return None
+    left_med = np.median(left_rgb, axis=0)
+    right_med = np.median(right_rgb, axis=0)
+    if float(np.abs(left_med - right_med).max()) >= 18.0:
+        return None
+    both_med = np.median(np.vstack([left_rgb, right_rgb]), axis=0)
+    return (int(round(float(both_med[0]))), int(round(float(both_med[1]))), int(round(float(both_med[2]))))
+
+
 def _resize_pad_card(
     src_png: str,
     dst_png: str,
@@ -400,20 +452,33 @@ def _resize_pad_card(
         target_ratio = width / max(1.0, float(height))
         is_off_ratio = abs(src_ratio - target_ratio) > 0.08
         if width > height and is_off_ratio:
-            print(
-                f"[GammaDeck] Off-ratio card detected ({sw}x{sh}, ratio={src_ratio:.2f}, target={target_ratio:.2f}); "
-                f"applying blurred-background fill ({width}x{height})."
-            )
-            bg = ImageOps.fit(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
-            bg = bg.filter(ImageFilter.GaussianBlur(radius=28))
-            # Slightly darken backdrop for crisp foreground separation
-            dim = Image.new("RGBA", (width, height), (10, 16, 28, 110))
-            canvas = Image.alpha_composite(bg.convert("RGBA"), dim)
-            fg = ImageOps.contain(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
-            fx = (width - fg.width) // 2
-            fy = (height - fg.height) // 2
-            canvas.paste(fg.convert("RGBA"), (fx, fy))
-            canvas.convert("RGB").save(dst_png, "PNG")
+            solid_rgb = _detect_uniform_edge_pad_rgb(im_rgb)
+            if solid_rgb is not None:
+                print(
+                    f"[GammaDeck] Off-ratio uniform card detected ({sw}x{sh}, ratio={src_ratio:.2f}, target={target_ratio:.2f}); "
+                    f"applying solid edge pad rgb={solid_rgb} ({width}x{height})."
+                )
+                canvas = Image.new("RGB", (width, height), solid_rgb)
+                fg = ImageOps.contain(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
+                fx = (width - fg.width) // 2
+                fy = (height - fg.height) // 2
+                canvas.paste(fg, (fx, fy))
+                canvas.save(dst_png, "PNG")
+            else:
+                print(
+                    f"[GammaDeck] Off-ratio card detected ({sw}x{sh}, ratio={src_ratio:.2f}, target={target_ratio:.2f}); "
+                    f"applying blurred-background fill ({width}x{height})."
+                )
+                bg = ImageOps.fit(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
+                bg = bg.filter(ImageFilter.GaussianBlur(radius=28))
+                # Slightly darken backdrop for crisp foreground separation
+                dim = Image.new("RGBA", (width, height), (10, 16, 28, 110))
+                canvas = Image.alpha_composite(bg.convert("RGBA"), dim)
+                fg = ImageOps.contain(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
+                fx = (width - fg.width) // 2
+                fy = (height - fg.height) // 2
+                canvas.paste(fg.convert("RGBA"), (fx, fy))
+                canvas.convert("RGB").save(dst_png, "PNG")
         else:
             fitted = ImageOps.fit(im_rgb, (width, height), method=Image.Resampling.LANCZOS)
             fitted.save(dst_png, "PNG")
@@ -1368,14 +1433,14 @@ def write_gamma_srt(
             else:
                 timed_cues.append((cue_txt, seg_start, seg_end))
             seg_start = seg_end + 0.02
-        # Duration-aware forward-merge for short standalone openers (<=1.4s comma opener, OR <1.5s <=2-word non-terminal cue)
+        # Duration-aware forward-merge for short standalone openers (<=1.7s comma opener, OR <1.5s <=2-word non-terminal cue)
         merged_timed: list[tuple[str, float, float]] = []
         ti = 0
         while ti < len(timed_cues):
             ct, ts, te = timed_cues[ti]
             c_dur = te - ts
             words = ct.split()
-            is_comma_opener = len(words) == 1 and c_dur <= 1.4 and ct.strip().endswith(",")
+            is_comma_opener = len(words) == 1 and c_dur <= 1.7 and ct.strip().endswith(",")
             is_short_nonterm = len(words) <= 2 and c_dur < 1.5 and not re.search(r"[.?!]$", ct.strip())
             if (
                 (is_comma_opener or is_short_nonterm)

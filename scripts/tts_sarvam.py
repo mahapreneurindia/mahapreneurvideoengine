@@ -81,6 +81,25 @@ LAST_SARVAM_REASON: str = "none"
 LAST_RULES_TOTAL: int = 0
 LAST_TENANT_RULES_TOTAL: int = 0
 LAST_RULES_SKIPPED: int = 0
+PINNED_EDGE_VOICE: str | None = None
+LAST_EDGE_VOICE_USED: str = ""
+
+
+def reset_edge_voice_lock() -> None:
+    """Reset sticky per-job edge-tts fallback voice state at job start."""
+    global PINNED_EDGE_VOICE, LAST_EDGE_VOICE_USED
+    PINNED_EDGE_VOICE = None
+    LAST_EDGE_VOICE_USED = ""
+
+
+def get_pinned_edge_voice() -> str | None:
+    """Return the pinned fallback edge-tts voice for the current job, if switched."""
+    return PINNED_EDGE_VOICE
+
+
+def get_last_edge_voice_used() -> str:
+    """Return the edge-tts voice that succeeded on the most recent synthesis call."""
+    return LAST_EDGE_VOICE_USED
 
 
 def is_sarvam_quota_exhausted() -> bool:
@@ -509,6 +528,52 @@ def _create_silence_wav(output_path: str, seconds: int = 3) -> str:
     return output_path
 
 
+def _concat_wav_parts(chunk_paths: list[str], output_path: str) -> None:
+    """Concatenate multiple WAV chunk files into output_path with 0.03s acrossfade."""
+    if len(chunk_paths) == 1:
+        if os.path.abspath(chunk_paths[0]) != os.path.abspath(output_path):
+            subprocess.run(
+                ["ffmpeg", "-i", chunk_paths[0], "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        return
+    if len(chunk_paths) <= 12:
+        try:
+            af_cmd = ["ffmpeg", "-y"]
+            for cp in chunk_paths:
+                af_cmd.extend(["-i", cp])
+            filters = [f"[{i}:a]aresample=22050[a{i}]" for i in range(len(chunk_paths))]
+            prev = "a0"
+            for i in range(1, len(chunk_paths)):
+                out_lbl = "aout" if i == len(chunk_paths) - 1 else f"ax{i}"
+                filters.append(f"[{prev}][a{i}]acrossfade=d=0.03:c1=tri:c2=tri[{out_lbl}]")
+                prev = out_lbl
+            af_cmd.extend(["-filter_complex", ";".join(filters), "-map", f"[{prev}]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", output_path])
+            subprocess.run(af_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except Exception:
+            pass
+    list_file = f"{output_path}.parts.txt"
+    with open(list_file, "w", encoding="utf-8") as lf:
+        for cp in chunk_paths:
+            lf.write(f"file '{os.path.abspath(cp)}'\n")
+    try:
+        subprocess.run(
+            ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    finally:
+        if os.path.isfile(list_file):
+            try:
+                os.remove(list_file)
+            except OSError:
+                pass
+
+
 def _synthesize_edge_tts(
     text: str,
     output_path: str,
@@ -517,16 +582,15 @@ def _synthesize_edge_tts(
     label: str = "audio",
     brand_name: str = "",
 ) -> bool:
-    """Synthesize speech via edge-tts and convert to WAV."""
+    """Synthesize speech via edge-tts (<=480-char chunks when >500 chars) and convert to WAV."""
     try:
         import edge_tts
     except ImportError:
         print("edge-tts package not installed; skipping edge-tts fallback.")
         return False
 
-    mp3_path = f"{output_path}.edge.mp3"
+    global PINNED_EDGE_VOICE, LAST_EDGE_VOICE_USED
     words_json_path = f"{output_path}.words.json"
-    word_events: list[dict[str, Any]] = []
     final_text = str(text or "").strip()
     b_clean = str(brand_name or "").strip()
     if b_clean:
@@ -545,70 +609,116 @@ def _synthesize_edge_tts(
     )
     import time
 
-    voices_to_try = _edge_fallback_voices_for(voice)
+    chunks = (
+        _split_tts_chunks(final_text, MAX_SARVAM_CHUNK_CHARS)
+        if len(final_text) > 500
+        else [final_text]
+    )
+    if not chunks:
+        chunks = [final_text]
+
+    primary_voice = str(voice or DEFAULT_EDGE_VOICE).strip()
+    raw_cands = _edge_fallback_voices_for(primary_voice)
+    if PINNED_EDGE_VOICE:
+        voices_to_try = [PINNED_EDGE_VOICE] + [
+            v for v in raw_cands if v.lower() != PINNED_EDGE_VOICE.lower() and v.lower() != primary_voice.lower()
+        ]
+    else:
+        voices_to_try = raw_cands
+
     last_err = ""
     for cand_voice in voices_to_try:
         for attempt in range(1, 4):
-            word_events.clear()
+            all_word_events: list[dict[str, Any]] = []
+            part_wavs: list[str] = []
+            chunk_offset_s = 0.0
+            cand_ok = True
             try:
-                async def _run(v: str = cand_voice) -> None:
-                    communicate = edge_tts.Communicate(final_text, v)
-                    with open(mp3_path, "wb") as mp3_fh:
-                        async for chunk in communicate.stream():
-                            ctype = chunk.get("type")
-                            if ctype == "audio":
-                                mp3_fh.write(chunk["data"])
-                            elif ctype == "WordBoundary":
-                                st_s = float(chunk.get("offset") or 0) / 10_000_000.0
-                                dur_s = float(chunk.get("duration") or 0) / 10_000_000.0
-                                wtxt = str(chunk.get("text") or "").strip()
-                                if wtxt:
-                                    word_events.append({
-                                        "text": wtxt,
-                                        "start": round(st_s, 3),
-                                        "end": round(max(st_s + 0.04, st_s + dur_s), 3),
-                                    })
+                for c_idx, chunk_txt in enumerate(chunks):
+                    mp3_path = f"{output_path}.edge.{c_idx}.mp3"
+                    part_wav = output_path if len(chunks) == 1 else f"{output_path}.edge_part{c_idx}.wav"
+                    chunk_events: list[dict[str, Any]] = []
+                    try:
+                        async def _run(txt: str = chunk_txt, v: str = cand_voice, mp3_p: str = mp3_path, evs: list[dict[str, Any]] = chunk_events) -> None:
+                            communicate = edge_tts.Communicate(txt, v)
+                            with open(mp3_p, "wb") as mp3_fh:
+                                async for chunk in communicate.stream():
+                                    ctype = chunk.get("type")
+                                    if ctype == "audio":
+                                        mp3_fh.write(chunk["data"])
+                                    elif ctype == "WordBoundary":
+                                        st_s = float(chunk.get("offset") or 0) / 10_000_000.0
+                                        dur_s = float(chunk.get("duration") or 0) / 10_000_000.0
+                                        wtxt = str(chunk.get("text") or "").strip()
+                                        if wtxt:
+                                            evs.append({
+                                                "text": wtxt,
+                                                "start": round(st_s, 3),
+                                                "end": round(max(st_s + 0.04, st_s + dur_s), 3),
+                                            })
 
-                asyncio.run(_run())
-                if not os.path.isfile(mp3_path) or os.path.getsize(mp3_path) <= 0:
-                    last_err = "empty_audio_bytes"
-                    print(
-                        f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(final_text)} reason={last_err}",
-                        flush=True,
-                    )
+                        asyncio.run(_run())
+                        if not os.path.isfile(mp3_path) or os.path.getsize(mp3_path) <= 0:
+                            last_err = "empty_audio_bytes"
+                            print(
+                                f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(chunk_txt)} reason={last_err}",
+                                flush=True,
+                            )
+                            cand_ok = False
+                            break
+
+                        subprocess.run(
+                            ["ffmpeg", "-i", mp3_path, "-ar", "22050", "-ac", "1", "-y", part_wav],
+                            check=True,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+                        rms = _wav_rms_amplitude(part_wav)
+                        if rms >= 0.0 and rms < 15.0 and len(chunk_txt) >= 12:
+                            last_err = f"near_silent_rms_{rms:.1f}"
+                            print(
+                                f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(chunk_txt)} reason={last_err}",
+                                flush=True,
+                            )
+                            cand_ok = False
+                            break
+
+                        for ev in chunk_events:
+                            all_word_events.append({
+                                "text": ev["text"],
+                                "start": round(chunk_offset_s + float(ev["start"]), 3),
+                                "end": round(chunk_offset_s + float(ev["end"]), 3),
+                            })
+                        part_wavs.append(part_wav)
+                        if len(chunks) > 1:
+                            chunk_offset_s += max(0.0, _probe_wav_duration(part_wav) - 0.03)
+                    finally:
+                        if os.path.isfile(mp3_path):
+                            try:
+                                os.remove(mp3_path)
+                            except OSError:
+                                pass
+
+                if not cand_ok:
                     if attempt < 3:
-                        time.sleep(0.35 * attempt)
+                        time.sleep(0.8 * attempt)
                     continue
 
-                subprocess.run(
-                    ["ffmpeg", "-i", mp3_path, "-ar", "22050", "-ac", "1", "-y", output_path],
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                try:
-                    os.remove(mp3_path)
-                except OSError:
-                    pass
-
-                rms = _wav_rms_amplitude(output_path)
-                if rms >= 0.0 and rms < 15.0 and len(final_text) >= 12:
-                    last_err = f"near_silent_rms_{rms:.1f}"
-                    print(
-                        f"[TTS-Retry] target={label} voice={cand_voice} attempt={attempt}/3 chars={len(final_text)} reason={last_err}",
-                        flush=True,
-                    )
-                    if attempt < 3:
-                        time.sleep(0.35 * attempt)
-                    continue
-
-                if word_events:
+                if len(part_wavs) > 1:
+                    _concat_wav_parts(part_wavs, output_path)
+                if all_word_events:
                     try:
                         with open(words_json_path, "w", encoding="utf-8") as wf:
-                            json.dump(word_events, wf, ensure_ascii=False)
+                            json.dump(all_word_events, wf, ensure_ascii=False)
                     except Exception:
                         pass
-                print(f"Generated edge-tts fallback audio ({cand_voice}, words={len(word_events)}) -> {output_path}", flush=True)
+                LAST_EDGE_VOICE_USED = cand_voice
+                if cand_voice.lower() != primary_voice.lower() and not PINNED_EDGE_VOICE:
+                    PINNED_EDGE_VOICE = cand_voice
+                print(
+                    f"Generated edge-tts fallback audio ({cand_voice}, words={len(all_word_events)}, chunks={len(chunks)}) -> {output_path}",
+                    flush=True,
+                )
                 return True
             except Exception as exc:
                 last_err = f"{type(exc).__name__}:{exc}"
@@ -617,13 +727,14 @@ def _synthesize_edge_tts(
                     flush=True,
                 )
                 if attempt < 3:
-                    time.sleep(0.35 * attempt)
+                    time.sleep(0.8 * attempt)
             finally:
-                if os.path.isfile(mp3_path):
-                    try:
-                        os.remove(mp3_path)
-                    except OSError:
-                        pass
+                for pw in part_wavs:
+                    if pw != output_path and os.path.isfile(pw):
+                        try:
+                            os.remove(pw)
+                        except OSError:
+                            pass
     print(
         f"[TTS-Error] target={label} voice={voice} chars={len(final_text)} error={last_err or 'all_attempts_failed'}",
         flush=True,
@@ -754,38 +865,7 @@ def _request_sarvam_chunks(
 
     if chunk_paths:
         if len(chunk_paths) > 1:
-            # Apply smooth 0.03s acrossfade between chunks for natural cadence
-            if len(chunk_paths) <= 12:
-                try:
-                    af_cmd = ["ffmpeg", "-y"]
-                    for cp in chunk_paths:
-                        af_cmd.extend(["-i", cp])
-                    filters = [f"[{i}:a]aresample=22050[a{i}]" for i in range(len(chunk_paths))]
-                    prev = "a0"
-                    for i in range(1, len(chunk_paths)):
-                        out_lbl = "aout" if i == len(chunk_paths) - 1 else f"ax{i}"
-                        filters.append(f"[{prev}][a{i}]acrossfade=d=0.03:c1=tri:c2=tri[{out_lbl}]")
-                        prev = out_lbl
-                    af_cmd.extend(["-filter_complex", ";".join(filters), "-map", f"[{prev}]", "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", output_path])
-                    subprocess.run(af_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except Exception:
-                    list_file = f"{output_path}.parts.txt"
-                    with open(list_file, "w", encoding="utf-8") as lf:
-                        for cp in chunk_paths:
-                            lf.write(f"file '{os.path.abspath(cp)}'\n")
-                    subprocess.run(
-                        ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path],
-                        check=True,
-                    )
-            else:
-                list_file = f"{output_path}.parts.txt"
-                with open(list_file, "w", encoding="utf-8") as lf:
-                    for cp in chunk_paths:
-                        lf.write(f"file '{os.path.abspath(cp)}'\n")
-                subprocess.run(
-                    ["ffmpeg", "-f", "concat", "-safe", "0", "-i", list_file, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", "-y", output_path],
-                    check=True,
-                )
+            _concat_wav_parts(chunk_paths, output_path)
         dur = _probe_wav_duration(output_path)
         print(f"Generated Sarvam TTS for {label} ({model}/{speaker}, chunks={len(chunk_paths)}, dur={dur:.2f}s) -> {output_path}")
         return True

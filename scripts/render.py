@@ -65,7 +65,14 @@ from media_fetcher import fetch_scene_broll
 from overlay_renderer import composite_scene_overlays, stitch_scenes_with_xfade
 from prep_assets import prepare_chapter_card
 from themes import select_theme
-from tts_sarvam import resolve_scene_speaker, sanitize_tts_text, synthesize_marathi_tts, tighten_wav_silence
+from tts_sarvam import (
+    get_pinned_edge_voice,
+    reset_edge_voice_lock,
+    resolve_scene_speaker,
+    sanitize_tts_text,
+    synthesize_marathi_tts,
+    tighten_wav_silence,
+)
 
 WIDTH = 1920
 HEIGHT = 1080
@@ -2725,6 +2732,7 @@ def main() -> None:
         or payload.get("use_stock_broll")
     )
     first_body_speaker: str | None = None
+    reset_edge_voice_lock()
     for i, chapter in enumerate(chapters):
         scene_title = str(
             chapter.get("scene") or chapter.get("title") or f"प्रकरण {i + 1}"
@@ -2773,6 +2781,7 @@ def main() -> None:
         )
         if first_body_speaker is None and resolved_voice:
             first_body_speaker = resolved_voice
+        prev_pinned = get_pinned_edge_voice()
         audio_file = get_sarvam_audio(
             narration,
             i,
@@ -2788,6 +2797,49 @@ def main() -> None:
             brand_name=brand_kit.get("brand_name", ""),
             brand_pronunciation=brand_pronunciation,
         )
+        curr_pinned = get_pinned_edge_voice()
+        if not prev_pinned and curr_pinned:
+            resynth_count = 0
+            if i > 0:
+                new_cursor = 0.0
+                for prev_idx in range(i):
+                    prev_item = timeline_items[prev_idx]
+                    prev_ch = prev_item["scene_data"]
+                    prev_speaker = str(prev_ch.get("speaker") or prev_ch.get("voice_speaker") or "").strip()
+                    _, prev_voice = resolve_scene_speaker(
+                        scene_speaker=prev_speaker,
+                        speaker_voices=speaker_voices if isinstance(speaker_voices, dict) else None,
+                        fallback_speaker=tts_speaker,
+                    )
+                    re_wav = get_sarvam_audio(
+                        prev_item["narration"],
+                        prev_idx,
+                        api_key,
+                        tts_model=tts_model,
+                        speaker=prev_voice,
+                        speaker_slot=str(prev_ch.get("speaker_slot") or "primary"),
+                        ugc_config=ugc_config if render_style == "ugc_clone" else None,
+                        lang_code=job_language,
+                        pronunciation_overrides=_cache_pron_overrides,
+                        tts_provider=tts_provider,
+                        voice_gender=voice_gender,
+                        brand_name=brand_kit.get("brand_name", ""),
+                        brand_pronunciation=brand_pronunciation,
+                    )
+                    if pacing_preset == "zack_explainer":
+                        re_wav = tighten_wav_silence(re_wav)
+                    re_dur = get_audio_duration(re_wav)
+                    audio_files[prev_idx] = re_wav
+                    prev_item["duration"] = re_dur
+                    prev_item["start_sec"] = new_cursor
+                    prev_item["end_sec"] = new_cursor + re_dur
+                    new_cursor += re_dur
+                    resynth_count += 1
+                cursor_sec = new_cursor
+            print(
+                f"[TTS-VoiceLock] pinned={curr_pinned} reason=primary_exhausted resynthesized={resynth_count}",
+                flush=True,
+            )
         if pacing_preset == "zack_explainer":
             audio_file = tighten_wav_silence(audio_file)
         duration = get_audio_duration(audio_file)

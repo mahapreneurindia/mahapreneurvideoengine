@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import os
 import re
@@ -15,7 +14,9 @@ if SCRIPTS_DIR not in sys.path:
 
 from tts_sarvam import (
     DEFAULT_TTS_PROVIDER,
+    MAX_SARVAM_CHUNK_CHARS,
     _split_tts_chunks,
+    _synthesize_edge_tts as _shared_synthesize_edge_tts,
     is_sarvam_quota_exhausted,
     mark_sarvam_quota_exhausted,
     normalize_text_for_tts,
@@ -213,7 +214,7 @@ def _synthesize_sarvam(
     lang, speaker, _ = resolve_sarvam_language_and_voice(language=language, speaker=voice_id)
     _, speaker = resolve_tts_model_and_speaker(tts_model="bulbul:v3", speaker=speaker, lang_code=lang)
     norm_text = normalize_text_for_tts(normalize_pause_punctuation(text), language=lang)
-    chunks = _split_tts_chunks(norm_text, max_chars=1500)
+    chunks = _split_tts_chunks(norm_text, max_chars=MAX_SARVAM_CHUNK_CHARS)
     if not chunks:
         return False, "empty_text"
 
@@ -275,52 +276,15 @@ def _synthesize_edge_tts(
     language: str,
     voice_id: str | None,
 ) -> bool:
-    """Synthesize speech via edge-tts and convert to 22.05kHz mono WAV."""
-    try:
-        import edge_tts
-    except ImportError:
-        print("edge-tts package is not installed.")
-        return False
-
+    """Synthesize speech via shared edge-tts helper (retries, backoff, <=480-char chunking, voice lock)."""
     lang, _, default_edge = resolve_sarvam_language_and_voice(language=language, speaker=None)
     voice = (voice_id or "").strip() or default_edge
-    mp3_path = f"{output_path}.edge.mp3"
-
-    try:
-        async def _run() -> None:
-            comm = edge_tts.Communicate(text, voice)
-            await comm.save(mp3_path)
-
-        asyncio.run(_run())
-        if os.path.isfile(mp3_path) and os.path.getsize(mp3_path) > 0:
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-i",
-                    mp3_path,
-                    "-ar",
-                    "22050",
-                    "-ac",
-                    "1",
-                    "-c:a",
-                    "pcm_s16le",
-                    "-y",
-                    output_path,
-                ],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            return True
-    except Exception as exc:
-        print(f"edge-tts synthesis failed ({voice}): {exc}")
-    finally:
-        if os.path.isfile(mp3_path):
-            try:
-                os.remove(mp3_path)
-            except OSError:
-                pass
-    return False
+    return _shared_synthesize_edge_tts(
+        text,
+        output_path,
+        voice=voice,
+        label=f"course_{lang}",
+    )
 
 
 def synthesize_chapter_audio(

@@ -17,6 +17,7 @@ from course_engine.slide_renderer import draw_brand_pill_skia
 from engine.course_slates import parse_course_meta
 from engine.gamma_deck import (
     _resize_pad_card,
+    _trim_words_clean,
     align_gamma_card_count,
     apply_logo_watermark_pil,
     apply_static_watermark_post_xfade,
@@ -988,6 +989,173 @@ class TestGammaDeck(unittest.TestCase):
             with open(srt_p, "r", encoding="utf-8") as fh:
                 content = fh.read()
             self.assertIn("Proper storage; keeps", content)
+
+    def test_sticky_edge_voice_lock_and_resynthesis_contract(self) -> None:
+        tts_sarvam.reset_edge_voice_lock()
+        seen_voices: list[tuple[str, str]] = []
+
+        class _FakeComm:
+            def __init__(self, text: str, voice: str) -> None:
+                self.text = text
+                self.voice = voice
+                seen_voices.append((text, voice))
+
+            async def stream(self):
+                if self.voice == "en-IN-PrabhatNeural":
+                    raise RuntimeError("ConnectionClosedBeforeAudio 1006")
+                # Emit tiny non-silent payload-like chunk via mocked ffmpeg/rms
+                yield {"type": "audio", "data": b"ID3fakeaudio"}
+
+        def _fake_run(cmd, *args, **kwargs):
+            # Write dummy output file when ffmpeg converts mp3 -> wav
+            out_p = cmd[-1]
+            if isinstance(out_p, str) and out_p.endswith(".wav"):
+                with open(out_p, "wb") as f:
+                    f.write(b"RIFFfakewav")
+            return MagicMock(returncode=0)
+
+        fake_edge = MagicMock(Communicate=_FakeComm)
+        with tempfile.TemporaryDirectory() as td, \
+             patch.dict(sys.modules, {"edge_tts": fake_edge}), \
+             patch("tts_sarvam.subprocess.run", side_effect=_fake_run), \
+             patch("tts_sarvam._wav_rms_amplitude", return_value=200.0), \
+             patch("time.sleep") as mock_sleep:
+            # Chapter 0 fails 3x on PrabhatNeural -> falls back to NeerjaNeural & pins
+            self.assertTrue(tts_sarvam._synthesize_edge_tts("Hello world chapter zero.", os.path.join(td, "c0.wav"), "en-IN-PrabhatNeural", label="ch0"))
+            self.assertEqual(tts_sarvam.get_pinned_edge_voice(), "en-IN-NeerjaNeural")
+            self.assertTrue(any(c.args == (0.8,) for c in mock_sleep.call_args_list))
+            self.assertTrue(any(c.args == (1.6,) for c in mock_sleep.call_args_list))
+
+            # Chapters 1..2 must go straight to pinned NeerjaNeural (never retry PrabhatNeural)
+            seen_voices.clear()
+            self.assertTrue(tts_sarvam._synthesize_edge_tts("Chapter one text.", os.path.join(td, "c1.wav"), "en-IN-PrabhatNeural", label="ch1"))
+            self.assertTrue(tts_sarvam._synthesize_edge_tts("Chapter two text.", os.path.join(td, "c2.wav"), "en-IN-PrabhatNeural", label="ch2"))
+            self.assertEqual([v for _, v in seen_voices], ["en-IN-NeerjaNeural", "en-IN-NeerjaNeural"])
+        tts_sarvam.reset_edge_voice_lock()
+
+    def test_edge_tts_chunking_480_and_course_tts_engine_parity(self) -> None:
+        from course_engine import tts_engine as course_tts
+        tts_sarvam.reset_edge_voice_lock()
+        captured_texts: list[str] = []
+
+        class _CaptureComm:
+            def __init__(self, text: str, voice: str) -> None:
+                captured_texts.append(text)
+
+            async def stream(self):
+                yield {"type": "audio", "data": b"ID3chunk"}
+
+        def _fake_run(cmd, *args, **kwargs):
+            out_p = cmd[-1]
+            if isinstance(out_p, str) and out_p.endswith(".wav"):
+                with open(out_p, "wb") as f:
+                    f.write(b"RIFFchunk")
+            return MagicMock(returncode=0)
+
+        long_text = (
+            "Maintain target temperature at 71.7°C for 2.5 minutes and verify threshold 4.6 before advancing. "
+            "Operators must confirm calibration logs, verify drift margins, and record exact timestamps in the batch ledger. "
+        ) * 5
+        self.assertGreater(len(long_text), 900)
+        fake_edge = MagicMock(Communicate=_CaptureComm)
+        with tempfile.TemporaryDirectory() as td, \
+             patch.dict(sys.modules, {"edge_tts": fake_edge}), \
+             patch("tts_sarvam.subprocess.run", side_effect=_fake_run), \
+             patch("tts_sarvam._wav_rms_amplitude", return_value=200.0), \
+             patch("tts_sarvam._probe_wav_duration", return_value=1.0), \
+             patch("tts_sarvam._concat_wav_parts") as mock_concat:
+            # tts_sarvam.py edge-tts chunks >500 chars into <=480-char parts
+            self.assertTrue(tts_sarvam._synthesize_edge_tts(long_text, os.path.join(td, "long_s.wav"), "en-IN-PrabhatNeural"))
+            self.assertGreaterEqual(len(captured_texts), 2)
+            self.assertTrue(all(len(t) <= 480 for t in captured_texts))
+            self.assertIn("71.7°C", " ".join(captured_texts))
+            self.assertIn("4.6", " ".join(captured_texts))
+            mock_concat.assert_called_once()
+
+            # <=500 chars stays single-shot
+            captured_texts.clear()
+            self.assertTrue(tts_sarvam._synthesize_edge_tts("Short sentence at 4.6 value.", os.path.join(td, "short_s.wav"), "en-IN-PrabhatNeural"))
+            self.assertEqual(len(captured_texts), 1)
+
+            # course_engine/tts_engine.py shares edge-tts chunking parity
+            captured_texts.clear()
+            self.assertTrue(course_tts._synthesize_edge_tts(long_text, os.path.join(td, "long_c.wav"), "en-IN", "en-IN-PrabhatNeural"))
+            self.assertGreaterEqual(len(captured_texts), 2)
+            self.assertTrue(all(len(t) <= 480 for t in captured_texts))
+
+        # course_engine/tts_engine.py uses MAX_SARVAM_CHUNK_CHARS (480) for Sarvam too
+        with patch.object(course_tts, "_split_tts_chunks", return_value=["ok"]) as mock_split, \
+             patch.object(course_tts.requests, "post") as mock_post:
+            mock_resp = MagicMock(status_code=200)
+            mock_resp.json.return_value = {"audios": ["UklGRg=="]}
+            mock_post.return_value = mock_resp
+            with tempfile.TemporaryDirectory() as td:
+                ok, _ = course_tts._synthesize_sarvam("Check 4.6 spec.", os.path.join(td, "sv.wav"), "en-IN", "shubh", "fake-key")
+                self.assertTrue(ok)
+            self.assertEqual(mock_split.call_args.kwargs.get("max_chars"), 480)
+        tts_sarvam.reset_edge_voice_lock()
+
+    def test_prose_to_ranges_decimal_trim_and_brief_budget(self) -> None:
+        metrics = extract_key_metrics_verbatim("Store 6 to 10 days; heat 116°C to 121°C; hold 2.5 to 4.0 min.", max_items=6)
+        self.assertIn("6 to 10 days", metrics)
+        self.assertIn("116°C to 121°C", metrics)
+        self.assertIn("2.5 to 4.0 min", metrics)
+        self.assertNotIn("10 days", metrics)
+
+        trimmed = _trim_words_clean("Verify items with a value above 4.6 before moving ahead to sealing", 7)
+        self.assertNotRegex(trimmed, r"\babove\s+4$")
+        self.assertIn("4.6", trimmed)
+
+        two_clause = (
+            "Primary controls focus on keeping baseline metrics stable across every production shift while avoiding premature overrides. "
+            "Secondary checks protect sugar balance, fat dispersion, and cold chain continuity during extended regional distribution windows."
+        )
+        bullets = condense_slide_brief("Control Summary", two_clause)
+        joined = " ".join(bullets).lower()
+        self.assertIn("cold chain continuity", joined)
+
+    def test_uniform_white_card_solid_pad_vs_noisy_blur_and_1_7s_opener(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Uniform white 2122x1350 card with dark inner box -> solid white pad (no dark scrim)
+            white_src = os.path.join(td, "white_card.png")
+            white_dst = os.path.join(td, "white_16x9.png")
+            im_w = Image.new("RGB", (2122, 1350), (255, 255, 255))
+            for x in range(400, 1720):
+                for y in range(250, 1100):
+                    im_w.putpixel((x, y), (20, 40, 80))
+            im_w.save(white_src, "PNG")
+            _resize_pad_card(white_src, white_dst, 1920, 1080, (15, 23, 42))
+            with Image.open(white_dst) as out_w:
+                self.assertEqual(out_w.size, (1920, 1080))
+                l_px = out_w.getpixel((10, 540))
+                r_px = out_w.getpixel((1910, 540))
+                self.assertGreater(min(l_px), 240)
+                self.assertGreater(min(r_px), 240)
+
+            # 2. Noisy multi-color photo card -> blurred dark fill (not solid white)
+            noisy_src = os.path.join(td, "noisy_card.png")
+            noisy_dst = os.path.join(td, "noisy_16x9.png")
+            import numpy as np
+            rng_arr = np.zeros((1350, 1000, 3), dtype=np.uint8)
+            rng_arr[::2, :, 0] = 240
+            rng_arr[1::2, :, 1] = 220
+            rng_arr[:, ::2, 2] = 200
+            Image.fromarray(rng_arr, mode="RGB").save(noisy_src, "PNG")
+            _resize_pad_card(noisy_src, noisy_dst, 1920, 1080, (15, 23, 42))
+            with Image.open(noisy_dst) as out_n:
+                self.assertEqual(out_n.size, (1920, 1080))
+                # Scrim darkens blurred edge significantly below 240
+                self.assertLess(max(out_n.getpixel((10, 540))), 200)
+
+            # 3. Comma opener "Specifically," (~1.58s) merges forward into 52-char clause
+            srt_p = os.path.join(td, "spec.srt")
+            items = [{"duration": 6.4, "display_narration": "Specifically, a temperature of 121°C for 2.5 minutes."}]
+            self.assertTrue(write_gamma_srt(items, srt_p))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn("Specifically, a temperature of", content)
+            self.assertIn("121°C for 2.5 minutes.", content)
+            self.assertNotIn("\n2\n", content)
 
 
 if __name__ == "__main__":
