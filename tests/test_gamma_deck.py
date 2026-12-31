@@ -35,6 +35,7 @@ from engine.gamma_deck import (
     render_static_watermark_overlay_png,
     resolve_logo_backdrop,
     search_gamma_explore_template,
+    should_skip_redundant_overlay,
     write_gamma_srt,
 )
 
@@ -947,6 +948,46 @@ class TestGammaDeck(unittest.TestCase):
             for phrase in ("-18°C or below", "pH of 4.6 or below", "pH above 4.6", "121°C for 2.5 minutes", "71.7°C for 15 seconds"):
                 self.assertIn(phrase, content, f"Compound phrase split: {phrase!r}")
             self.assertIn("Conversely, check", content)
+
+    def test_sarvam_480_chunking_redundant_overlay_skip_and_short_opener_merge(self) -> None:
+        # 1. 946-char chapter splits into >= 2 chunks, every chunk <= 480 chars, decimals intact
+        long_text = (
+            "Maintain target temperature at 71.7°C for 2.5 minutes during every scheduled verification run. "
+            "Operators must confirm calibration logs, verify sensor drift margins, and record exact timestamps before advancing the batch. "
+        ) * 5
+        self.assertGreater(len(long_text), 900)
+        self.assertEqual(tts_sarvam.MAX_SARVAM_CHUNK_CHARS, 480)
+        chunks = tts_sarvam._split_tts_chunks(long_text, tts_sarvam.MAX_SARVAM_CHUNK_CHARS)
+        self.assertGreaterEqual(len(chunks), 2)
+        for ch in chunks:
+            self.assertLessEqual(len(ch), 480)
+        joined = " ".join(chunks)
+        self.assertIn("71.7°C", joined)
+        self.assertIn("2.5 minutes", joined)
+
+        # 2. Skip redundant overlay on multi-metric card or Key Parameters duplicate; allow single-metric slide
+        multi_item = {
+            "scene": "Core Spec",
+            "narration": "Keep at 0°C, heat to 121°C for 2.5 min, or hold at 71.7°C.",
+        }
+        self.assertEqual(should_skip_redundant_overlay(multi_item, "121°C"), "multi_metric_card")
+        dup_item = {
+            "scene": "Heat Step",
+            "narration": "Run 121°C process cycle.",
+            "locked_facts": ["Heat step at 121°C.", "Chill step at 0°C."],
+        }
+        self.assertEqual(should_skip_redundant_overlay(dup_item, "121°C"), "already_displayed_in_key_parameters")
+        single_item = {"scene": "Summary", "narration": "Keep cold storage at 0°C."}
+        self.assertIsNone(should_skip_redundant_overlay(single_item, "0°C"))
+
+        # 3. 2-word non-terminal opener < 1.5s merges forward into the next cue
+        with tempfile.TemporaryDirectory() as td:
+            srt_p = os.path.join(td, "opener.srt")
+            items = [{"duration": 5.5, "display_narration": "Proper storage; keeps quality stable longer."}]
+            self.assertTrue(write_gamma_srt(items, srt_p))
+            with open(srt_p, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn("Proper storage; keeps", content)
 
 
 if __name__ == "__main__":

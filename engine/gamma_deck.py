@@ -1368,17 +1368,20 @@ def write_gamma_srt(
             else:
                 timed_cues.append((cue_txt, seg_start, seg_end))
             seg_start = seg_end + 0.02
-        # Duration-aware merge for any standalone 1-word opener <= 1.4s
+        # Duration-aware forward-merge for short standalone openers (<=1.4s comma opener, OR <1.5s <=2-word non-terminal cue)
         merged_timed: list[tuple[str, float, float]] = []
         ti = 0
         while ti < len(timed_cues):
             ct, ts, te = timed_cues[ti]
+            c_dur = te - ts
+            words = ct.split()
+            is_comma_opener = len(words) == 1 and c_dur <= 1.4 and ct.strip().endswith(",")
+            is_short_nonterm = len(words) <= 2 and c_dur < 1.5 and not re.search(r"[.?!]$", ct.strip())
             if (
-                len(ct.split()) == 1
-                and (te - ts) <= 1.4
-                and ct.strip().endswith(",")
+                (is_comma_opener or is_short_nonterm)
                 and ti + 1 < len(timed_cues)
                 and len(ct) + 1 + len(timed_cues[ti + 1][0]) <= 82
+                and (timed_cues[ti + 1][2] - ts) <= 7.0
             ):
                 nxt_ct, _, nxt_te = timed_cues[ti + 1]
                 merged_timed.append((f"{ct} {nxt_ct}", ts, nxt_te))
@@ -1415,6 +1418,39 @@ def _is_valid_stat_candidate(cand: str) -> bool:
 def _normalize_stat_key(val: str) -> str:
     """Normalize a stat string for cross-card deduplication (keeps digits + unit/word tokens)."""
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9.%°/-]+", " ", str(val or "").lower())).strip()
+
+
+def should_skip_redundant_overlay(
+    item: dict[str, Any],
+    stat_val: str,
+    locked_facts: list[str] | None = None,
+) -> str | None:
+    """Skip KEY FACT overlays on multi-metric cards or when the stat already sits in Key Parameters."""
+    beat_blob = " ".join([
+        str(item.get("scene") or item.get("title") or ""),
+        str(item.get("display_narration") or item.get("narration") or item.get("marathi_narration") or item.get("script") or ""),
+        " ".join(str(b) for b in (item.get("bullets") or [])),
+    ])
+    card_metrics = extract_key_metrics_verbatim(beat_blob, max_items=6)
+    if len(card_metrics) >= 3:
+        return "multi_metric_card"
+
+    stat_norm = _normalize_stat_key(stat_val)
+    card_facts = [str(f).strip() for f in (item.get("locked_facts") or []) if str(f).strip()]
+    fact_metrics: set[str] = set()
+    for cf in card_facts:
+        for fm in extract_key_metrics_verbatim(cf, max_items=6):
+            fact_metrics.add(_normalize_stat_key(fm))
+    for lf in (locked_facts or []):
+        lfs = str(lf or "").strip()
+        if not lfs:
+            continue
+        for fm in extract_key_metrics_verbatim(lfs, max_items=6):
+            if re.search(rf"(?<![-\d.]){re.escape(fm.strip())}(?!\d)", beat_blob, re.IGNORECASE):
+                fact_metrics.add(_normalize_stat_key(fm))
+    if len(fact_metrics) >= 2 and stat_norm in fact_metrics:
+        return "already_displayed_in_key_parameters"
+    return None
 
 
 def extract_verified_numeric_stat(
@@ -1679,6 +1715,18 @@ def render_gamma_deck_video(
             stat_val, stat_src = stat_res if isinstance(stat_res, tuple) else (stat_res, "none")
             if stat_val:
                 stat_key = _normalize_stat_key(stat_val)
+                skip_reason = should_skip_redundant_overlay(timeline_items[idx], stat_val, locked_facts=locked_facts)
+                if skip_reason:
+                    overlays_skipped += 1
+                    overlay_reason = skip_reason
+                    print(
+                        f"[GammaDeck] Overlay idx={idx} stat={stat_key} pos=skip reason={skip_reason}",
+                        flush=True,
+                    )
+                    scene_mp4s.append(mp4_p)
+                    planned_shots.append({"start_sec": round(cursor, 3), "end_sec": round(cursor + dur, 3), "shot_type": "gamma_deck"})
+                    cursor += dur
+                    continue
                 # Actual painted citation_stat_card box at 0.62x scale (~500x300, NOT full 1190x670 canvas)
                 ov_w_card = int(round(780 * 0.62)) + 16
                 ov_h_card = int(round(460 * 0.62)) + 16

@@ -34,7 +34,7 @@ LEGACY_VOICE_TO_V3: dict[str, str] = {
 }
 DEFAULT_TTS_PROVIDER = "edge-tts"
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
-MAX_SARVAM_CHUNK_CHARS = 1500
+MAX_SARVAM_CHUNK_CHARS = 480
 DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "shubh", "expert": "ritu"}
 
 _EDGE_VOICES: dict[str, dict[str, str]] = {
@@ -360,7 +360,7 @@ def normalize_text_for_tts(
 
 
 def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> list[str]:
-    """Paragraph-aware chunking up to ~1500 chars, preserving paragraph/sentence boundaries."""
+    """Sentence/clause-aware chunking strictly <= max_chars (default 480 for Sarvam bulbul:v3 <= 500 cap)."""
     raw = (text or "").strip()
     if not raw:
         return []
@@ -368,13 +368,28 @@ def _split_tts_chunks(text: str, max_chars: int = MAX_SARVAM_CHUNK_CHARS) -> lis
     if len(cleaned) <= max_chars:
         return [cleaned]
 
+    # Protect decimals (71.7, 2.5) and common abbreviations before sentence splitting
     paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n+", raw) if p.strip()]
     units: list[str] = []
     for para in paragraphs:
         if len(para) <= max_chars:
             units.append(para)
         else:
-            units.extend(s.strip() for s in re.split(r"(?<=[।.!?])\s+", para) if s.strip())
+            prot = re.sub(r"(?<=\d)\.(?=\d)", "\x00", para)
+            prot = re.sub(
+                r"\b(e\.g|i\.e|Dr|Mr|Mrs|Ms|Prof|vs|No|Rs|U\.S|U\.K|etc)\.",
+                lambda m: m.group(0).replace(".", "\x00"),
+                prot,
+                flags=re.IGNORECASE,
+            )
+            sents = [s.replace("\x00", ".").strip() for s in re.split(r"(?<=[।.!?])\s+", prot) if s.strip()]
+            for s in sents:
+                if len(s) <= max_chars:
+                    units.append(s)
+                else:
+                    # Split overly long sentences at clause/comma boundaries first
+                    clauses = [c.strip() for c in re.split(r"(?<=[,;:])\s+", s) if c.strip()]
+                    units.extend(clauses)
 
     chunks: list[str] = []
     buf = ""
