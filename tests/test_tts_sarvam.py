@@ -138,6 +138,47 @@ class TestTtsProviderAndProsody(unittest.TestCase):
                 self.assertTrue(all(len(c["text"]) <= 480 and c["rate"] == "+1%" and c["pitch"] == "+1Hz" for c in calls))
                 mock_concat.assert_called_once()
 
+    def test_per_language_edge_voices_map_locale_guard_and_course_meta(self) -> None:
+        vmap = {
+            "en": "en-IN-PrabhatNeural",
+            "hi": "hi-IN-MadhurNeural",
+            "mr": "mr-IN-ManoharNeural",
+        }
+        payload = {"edge_voices": vmap}
+        self.assertEqual(tts_sarvam.resolve_edge_voice(language="en-IN", payload_or_config=payload), "en-IN-PrabhatNeural")
+        self.assertEqual(tts_sarvam.resolve_edge_voice(language="hi-IN", payload_or_config=payload), "hi-IN-MadhurNeural")
+        self.assertEqual(tts_sarvam.resolve_edge_voice(language="mr-IN", payload_or_config=payload), "mr-IN-ManoharNeural")
+
+        # Cross-language mismatch guard blocks English voice on Marathi & vice versa
+        self.assertEqual(
+            tts_sarvam.resolve_edge_voice(language="mr-IN", edge_voice="en-IN-PrabhatNeural"),
+            "mr-IN-AarohiNeural",
+        )
+        self.assertEqual(
+            tts_sarvam.resolve_edge_voice(language="en-IN", edge_voice="mr-IN-ManoharNeural"),
+            "en-IN-NeerjaExpressiveNeural",
+        )
+        self.assertEqual(
+            tts_sarvam.resolve_edge_voice(language="hi-IN", edge_voice="en-IN-NeerjaNeural"),
+            "hi-IN-SwaraNeural",
+        )
+
+        # Same-language fallback ordering keeps tenant voice first
+        mr_fbs = tts_sarvam._edge_fallback_voices_for("mr-IN-ManoharNeural", lang="mr")
+        self.assertEqual(mr_fbs[0], "mr-IN-ManoharNeural")
+        self.assertTrue(all(v.startswith("mr-") for v in mr_fbs))
+        hi_fbs = tts_sarvam._edge_fallback_voices_for("hi-IN-MadhurNeural", lang="hi")
+        self.assertEqual(hi_fbs[0], "hi-IN-MadhurNeural")
+        self.assertTrue(all(v.startswith("hi-") for v in hi_fbs))
+        en_fbs = tts_sarvam._edge_fallback_voices_for("en-IN-PrabhatNeural", lang="en")
+        self.assertEqual(en_fbs[0], "en-IN-PrabhatNeural")
+        self.assertTrue(all(v.startswith("en-") for v in en_fbs))
+
+        # course_meta.tts_provider and course_meta.edge_voice honored
+        cm_payload = {"course_meta": {"tts_provider": "edge-tts", "edge_voice": "hi-IN-MadhurNeural"}}
+        self.assertEqual(tts_sarvam.resolve_tts_provider(cm_payload), "edge_tts")
+        self.assertEqual(tts_sarvam.resolve_edge_voice(language="hi-IN", payload_or_config=cm_payload), "hi-IN-MadhurNeural")
+
 
 if __name__ == "__main__":
     unittest.main()

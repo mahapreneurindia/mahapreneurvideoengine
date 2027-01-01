@@ -67,9 +67,47 @@ _LANG_TTS_PROFILES: dict[str, tuple[str, str, str]] = {
 }
 
 
+_EDGE_DEFAULT_BY_LANG: dict[str, str] = {
+    "en": "en-IN-NeerjaExpressiveNeural",
+    "hi": "hi-IN-SwaraNeural",
+    "mr": "mr-IN-AarohiNeural",
+}
+_EDGE_FALLBACKS_BY_LANG: dict[str, tuple[str, ...]] = {
+    "en": ("en-IN-NeerjaNeural", "en-IN-PrabhatNeural", "en-US-AriaNeural"),
+    "hi": ("hi-IN-SwaraNeural", "hi-IN-MadhurNeural"),
+    "mr": ("mr-IN-AarohiNeural", "mr-IN-ManoharNeural"),
+}
+
+
+def _collect_tts_sources(payload_or_config: dict[str, Any] | None) -> list[dict[str, Any]]:
+    sources: list[dict[str, Any]] = []
+    if not isinstance(payload_or_config, dict):
+        return sources
+    sources.append(payload_or_config)
+    nested_keys = ("script_data", "data", "job_config", "course_meta", "brand_kit")
+    cp = payload_or_config.get("client_payload") if isinstance(payload_or_config.get("client_payload"), dict) else None
+    if cp:
+        sources.append(cp)
+        for nested in nested_keys:
+            sub = cp.get(nested)
+            if isinstance(sub, dict):
+                sources.append(sub)
+    for nested in nested_keys:
+        sub = payload_or_config.get(nested)
+        if isinstance(sub, dict):
+            sources.append(sub)
+    return sources
+
+
 def is_valid_edge_voice_id(voice_id: str | None) -> bool:
     """Return True if voice_id matches Azure/Edge Neural voice ID pattern."""
     return bool(voice_id and _EDGE_VOICE_ID_RE.match(str(voice_id).strip()))
+
+
+def _edge_voice_matches_lang(voice_id: str | None, short_lang: str) -> bool:
+    if not is_valid_edge_voice_id(voice_id):
+        return False
+    return str(voice_id).strip().lower().startswith(f"{short_lang}-")
 
 
 def resolve_tts_provider(payload_or_config: dict[str, Any] | str | None = None) -> str:
@@ -80,22 +118,7 @@ def resolve_tts_provider(payload_or_config: dict[str, Any] | str | None = None) 
             return "sarvam"
         return "edge_tts"
 
-    sources: list[dict[str, Any]] = []
-    if isinstance(payload_or_config, dict):
-        sources.append(payload_or_config)
-        cp = payload_or_config.get("client_payload") if isinstance(payload_or_config.get("client_payload"), dict) else None
-        if cp:
-            sources.append(cp)
-            for nested in ("script_data", "data", "job_config", "brand_kit"):
-                sub = cp.get(nested)
-                if isinstance(sub, dict):
-                    sources.append(sub)
-        for nested in ("script_data", "data", "job_config", "brand_kit"):
-            sub = payload_or_config.get(nested)
-            if isinstance(sub, dict):
-                sources.append(sub)
-
-    for src in sources:
+    for src in _collect_tts_sources(payload_or_config):
         for key in ("tts_provider", "ttsProvider", "voice_provider", "voiceProvider"):
             val = str(src.get(key) or "").strip().lower()
             if val in ("sarvam", "sarvam_ai"):
@@ -140,15 +163,56 @@ def resolve_edge_voice(
     voice_gender: str | None = None,
     speaker: str | None = None,
     edge_voice: str | None = None,
+    payload_or_config: dict[str, Any] | None = None,
 ) -> str:
-    """Resolve Indian edge-tts neural voice from override, language (en/hi/mr), and optional gender."""
-    if is_valid_edge_voice_id(edge_voice):
-        return str(edge_voice).strip()
-    if is_valid_edge_voice_id(speaker):
-        return str(speaker).strip()
+    """Resolve Indian edge-tts neural voice with per-language edge_voices map & strict locale guard."""
     short = (language or "en").split("-")[0].strip().lower()
     if short not in _EDGE_VOICES:
         short = "en"
+
+    saw_mismatch = False
+    # 1. Explicit edge_voice argument
+    if edge_voice and is_valid_edge_voice_id(edge_voice):
+        if _edge_voice_matches_lang(edge_voice, short):
+            return str(edge_voice).strip()
+        saw_mismatch = True
+
+    # 2. Explicit speaker argument (if Azure/Edge neural voice ID)
+    if speaker and is_valid_edge_voice_id(speaker):
+        if _edge_voice_matches_lang(speaker, short):
+            return str(speaker).strip()
+        saw_mismatch = True
+
+    # 3. Config/payload lookup: edge_voice/edgeVoice -> edge_voices[lang]/edgeVoices[lang] -> voice_id/voiceId
+    if isinstance(payload_or_config, dict):
+        sources = _collect_tts_sources(payload_or_config)
+        for src in sources:
+            for key in ("edge_voice", "edgeVoice"):
+                cand = src.get(key)
+                if cand and is_valid_edge_voice_id(cand):
+                    if _edge_voice_matches_lang(cand, short):
+                        return str(cand).strip()
+                    saw_mismatch = True
+        for src in sources:
+            for map_key in ("edge_voices", "edgeVoices"):
+                vmap = src.get(map_key)
+                if isinstance(vmap, dict):
+                    cand = vmap.get(short) or vmap.get(str(language or "").strip().lower())
+                    if cand and is_valid_edge_voice_id(cand):
+                        if _edge_voice_matches_lang(cand, short):
+                            return str(cand).strip()
+                        saw_mismatch = True
+        for src in sources:
+            for key in ("voice_id", "voiceId"):
+                cand = src.get(key)
+                if cand and is_valid_edge_voice_id(cand):
+                    if _edge_voice_matches_lang(cand, short):
+                        return str(cand).strip()
+                    saw_mismatch = True
+
+    if saw_mismatch:
+        return _EDGE_DEFAULT_BY_LANG[short]
+
     g = (voice_gender or "").strip().lower()
     if g not in ("male", "female"):
         sp = (speaker or "").strip().lower()
@@ -157,7 +221,7 @@ def resolve_edge_voice(
         elif sp:
             g = "male"
         else:
-            g = "female" if short == "mr" else "male"
+            return _EDGE_DEFAULT_BY_LANG[short]
     return _EDGE_VOICES[short][g]
 
 sarvam_quota_exhausted: bool = False
@@ -590,13 +654,20 @@ def _wav_rms_amplitude(path: str) -> float:
         return -1.0
 
 
-def _edge_fallback_voices_for(primary_voice: str) -> list[str]:
+def _edge_fallback_voices_for(primary_voice: str, lang: str | None = None) -> list[str]:
     v = str(primary_voice or DEFAULT_EDGE_VOICE).strip()
-    cands = [v]
-    if v.lower().startswith("en-"):
-        for fb in ("en-IN-NeerjaNeural", "en-US-AriaNeural"):
-            if fb.lower() != v.lower():
-                cands.append(fb)
+    if lang:
+        short = str(lang).split("-")[0].strip().lower()
+    elif "-" in v:
+        short = v.split("-")[0].strip().lower()
+    else:
+        short = "en"
+    if short not in _EDGE_FALLBACKS_BY_LANG:
+        short = "en"
+    cands = [v] if _edge_voice_matches_lang(v, short) else [_EDGE_DEFAULT_BY_LANG[short]]
+    for fb in _EDGE_FALLBACKS_BY_LANG[short]:
+        if fb.lower() != cands[0].lower() and fb.lower() not in [c.lower() for c in cands]:
+            cands.append(fb)
     return cands
 
 

@@ -280,10 +280,11 @@ def _synthesize_edge_tts(
     *,
     rate: str = "+0%",
     pitch: str = "+0Hz",
+    payload_or_config: dict | None = None,
 ) -> bool:
     """Synthesize speech via shared edge-tts helper (retries, backoff, <=480-char chunking, voice lock, prosody)."""
     lang, _, _ = resolve_sarvam_language_and_voice(language=language, speaker=None)
-    voice = resolve_edge_voice(language=lang, edge_voice=voice_id)
+    voice = resolve_edge_voice(language=lang, edge_voice=voice_id, payload_or_config=payload_or_config)
     return _shared_synthesize_edge_tts(
         text,
         output_path,
@@ -307,6 +308,7 @@ def synthesize_chapter_audio(
     chapter_idx: int = 0,
     total_chapters: int = 1,
     edge_prosody_enabled: bool = True,
+    payload_or_config: dict | None = None,
 ) -> tuple[str, float]:
     """Synthesize chapter narration WAV and return (wav_path, duration_sec)."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -330,12 +332,12 @@ def synthesize_chapter_audio(
     if provider == "sarvam":
         ok, reason = _synthesize_sarvam(cleaned, output_path, language, voice_id, key)
         if not ok:
-            edge_fallback_voice = resolve_edge_voice(language=language, edge_voice=edge_voice) or DEFAULT_EDGE_VOICES.get(language, "en-IN-PrabhatNeural")
+            edge_fallback_voice = resolve_edge_voice(language=language, edge_voice=edge_voice, payload_or_config=payload_or_config) or DEFAULT_EDGE_VOICES.get(language, "en-IN-PrabhatNeural")
             print(f"Falling back to edge-tts ({edge_fallback_voice}) [reason={reason}]...", flush=True)
-            ok = _synthesize_edge_tts(cleaned, output_path, language, edge_fallback_voice, rate=rate, pitch=pitch)
+            ok = _synthesize_edge_tts(cleaned, output_path, language, edge_fallback_voice, rate=rate, pitch=pitch, payload_or_config=payload_or_config)
     else:
         # Strict zero-Sarvam-HTTP guarantee when edge_tts is active
-        ok = _synthesize_edge_tts(cleaned, output_path, language, resolved_edge_v, rate=rate, pitch=pitch)
+        ok = _synthesize_edge_tts(cleaned, output_path, language, resolved_edge_v, rate=rate, pitch=pitch, payload_or_config=payload_or_config)
 
     if not ok:
         print("WARNING: All TTS providers failed; generating 3s silence.")

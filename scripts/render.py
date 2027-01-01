@@ -68,6 +68,7 @@ from themes import select_theme
 from tts_sarvam import (
     get_pinned_edge_voice,
     reset_edge_voice_lock,
+    resolve_edge_voice,
     resolve_scene_speaker,
     resolve_tts_provider,
     sanitize_tts_text,
@@ -2494,9 +2495,12 @@ def main() -> None:
     )
     include_outro = False if (args.chapter_index is not None or str(raw_inc_outro).strip().lower() in ("false", "0", "no") or raw_inc_outro is False) else True
     tts_provider = resolve_tts_provider({**payload, "data": data, "script_data": script_data, "brand_kit": brand_kit})
-    edge_voice_override = str(
-        script_data.get("edge_voice") or data.get("edge_voice") or payload.get("edge_voice") or ""
-    ).strip() or None
+    _tts_cfg_ctx = {**payload, "data": data, "script_data": script_data, "brand_kit": brand_kit}
+    edge_voice_override = resolve_edge_voice(
+        language=str(script_data.get("ttsLanguageCode") or script_data.get("language") or data.get("language") or payload.get("language") or "en"),
+        voice_gender=str(script_data.get("voice_gender") or data.get("voice_gender") or payload.get("voice_gender") or "").strip().lower() or None,
+        payload_or_config=_tts_cfg_ctx,
+    )
     edge_prosody_enabled = bool(
         script_data.get("edge_prosody_enabled", data.get("edge_prosody_enabled", payload.get("edge_prosody_enabled", True)))
     )
@@ -3101,6 +3105,7 @@ def main() -> None:
             if srt_written and os.path.isfile(srt_out):
                 meta_d["srt_path"] = srt_out
             meta_d["captions_burned"] = bool(captions_burned)
+            meta_d["tts_voice"] = str(edge_voice_override if tts_provider == "edge_tts" else (tts_speaker or "default"))
             if body_video_dur > 0:
                 meta_d["body_duration"] = round(body_video_dur, 2)
             if final_video_dur > 0:
@@ -3122,9 +3127,14 @@ def main() -> None:
         _text_mode = str(result_gamma.get("text_mode") or "preserve")
         _cfg_bd = result_gamma.get("logo_backdrop", gamma_backdrop)
         _app_bd = result_gamma.get("logo_backdrop_applied", _cfg_bd)
+        _resolved_qa_voice = (
+            resolve_edge_voice(language=gamma_opts["language_code"], voice_gender=voice_gender, edge_voice=edge_voice_override, payload_or_config=_tts_cfg_ctx)
+            if tts_provider == "edge_tts"
+            else str(tts_speaker or "default")
+        )
         print(
             f"[RenderQA] path=gamma_deck lang={gamma_opts['language_code']} "
-            f"tts_provider={tts_provider} edge_prosody={'enabled' if edge_prosody_enabled else 'flat'} "
+            f"tts_provider={tts_provider} tts_voice={_resolved_qa_voice} edge_prosody={'enabled' if edge_prosody_enabled else 'flat'} "
             f"sarvam_reason={_s_reason} rules_total={_r_tenant}(dict={_r_dict}) rules_skipped={_r_skipped} "
             f"logo_backdrop={_cfg_bd}(applied={_app_bd}) "
             f"watermark={result_gamma.get('watermark', False)} gamma_condensed={_text_mode != 'preserve'} "

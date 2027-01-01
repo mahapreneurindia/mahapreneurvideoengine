@@ -20,7 +20,7 @@ from course_engine.tts_engine import synthesize_chapter_audio
 _SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
-from tts_sarvam import resolve_tts_provider  # noqa: E402
+from tts_sarvam import resolve_edge_voice, resolve_tts_provider  # noqa: E402
 
 WORK_DIR = "/tmp/course-batch"
 
@@ -475,7 +475,7 @@ def main() -> None:
     language = str(payload.get("language") or "en-IN")
     voice_provider = resolve_tts_provider(payload)
     voice_id = payload.get("voice_id")
-    edge_voice_override = str(payload.get("edge_voice") or "").strip() or None
+    edge_voice_override = resolve_edge_voice(language=language, payload_or_config=payload)
     edge_prosody_enabled = bool(payload.get("edge_prosody_enabled", True))
     bg_music_enabled = bool(payload.get("bg_music_enabled", False))
     nextjs_app_url = (os.getenv("NEXTJS_APP_URL") or "").strip()
@@ -544,17 +544,23 @@ def main() -> None:
             for c_idx, ch in enumerate(chapters):
                 narration = str(ch.get("narration") or ch.get("text") or "")
                 wav_path = os.path.join(lesson_dir, f"ch_{c_idx}.wav")
+                _eff_lesson_voice = resolve_edge_voice(
+                    language=language,
+                    edge_voice=lesson.get("edge_voice") or edge_voice_override,
+                    payload_or_config={**payload, "course_meta": payload.get("course_meta") if isinstance(payload.get("course_meta"), dict) else {}},
+                )
                 _, dur = synthesize_chapter_audio(
                     text=narration,
                     output_path=wav_path,
                     language=language,
                     voice_provider=voice_provider,
                     voice_id=voice_id,
-                    edge_voice=lesson.get("edge_voice") or edge_voice_override,
+                    edge_voice=_eff_lesson_voice,
                     scene_role=str(ch.get("scene") or ch.get("title") or ch.get("heading") or ""),
                     chapter_idx=c_idx,
                     total_chapters=len(chapters),
                     edge_prosody_enabled=edge_prosody_enabled,
+                    payload_or_config=payload,
                 )
                 audio_files.append(wav_path)
                 timeline.append(
@@ -675,9 +681,15 @@ def main() -> None:
                     total_duration=cursor,
                     output_path=out_mp4,
                 )
+            _qa_tts_voice = (
+                resolve_edge_voice(language=language, edge_voice=lesson.get("edge_voice") or edge_voice_override, payload_or_config=payload)
+                if voice_provider == "edge_tts"
+                else str(voice_id or "default")
+            )
+            _render_qa["tts_voice"] = _qa_tts_voice
             print(
                 f"[RenderQA] path={_render_qa.get('renderer', 'course_engine')} lang={language} tts_provider={voice_provider} "
-                f"edge_prosody={'enabled' if edge_prosody_enabled else 'flat'} "
+                f"tts_voice={_qa_tts_voice} edge_prosody={'enabled' if edge_prosody_enabled else 'flat'} "
                 f"sarvam_reason=logged_per_chapter rules_skipped=0 logo_backdrop={_logo_backdrop} "
                 f"watermark={bool(_bk.get('brand_name') or payload.get('brand_name'))} "
                 f"gamma_condensed=False overlays={_render_qa.get('overlays', 0)} intro={_include_intro} outro={_include_outro}",
