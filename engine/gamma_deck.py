@@ -171,9 +171,9 @@ def _trim_words_clean(text: str, max_words: int) -> str:
 def condense_slide_brief(
     heading: str,
     narration_or_bullets: str | list[str],
-    max_bullets: int = 4,
-    max_words_per_bullet: int = 20,
-    max_card_words: int = 70,
+    max_bullets: int = 5,
+    max_words_per_bullet: int = 24,
+    max_card_words: int = 95,
 ) -> list[str]:
     """Condense verbatim narration into crisp non-redundant bullets while keeping decimals intact."""
     if isinstance(narration_or_bullets, list):
@@ -329,10 +329,48 @@ def build_gamma_deck_input(
         concise_bullets = condense_slide_brief(
             heading,
             raw_bullets if raw_bullets else narration,
-            max_bullets=4,
-            max_words_per_bullet=20,
-            max_card_words=70,
+            max_bullets=5,
+            max_words_per_bullet=24,
+            max_card_words=95,
         )
+        # Grounded sparse-slide enrichment: when explicit bullets total < 32 words and narration is rich,
+        # pull 1-2 non-duplicate supporting sentences directly from this chapter's own narration.
+        body_words = sum(len(b.split()) for b in concise_bullets)
+        if raw_bullets and body_words < 32 and len(narration.split()) >= 25 and len(concise_bullets) < 5:
+            used_words = len(heading.split()) + body_words
+            existing_sigs = [re.sub(r"\W+", "", b.lower()) for b in concise_bullets]
+            existing_tok_sets = [
+                {t for t in re.findall(r"\w+", b.lower()) if len(t) > 2}
+                for b in concise_bullets
+            ]
+            added = 0
+            for sent in _split_sentences_decimal_safe(narration):
+                if added >= 2 or len(concise_bullets) >= 5:
+                    break
+                cleaned_s = _FILLER_LEAD_RE.sub("", sent).strip(" -•*\t")
+                if not cleaned_s:
+                    continue
+                sig_s = re.sub(r"\W+", "", cleaned_s.lower())
+                if not sig_s or any(sig_s == es or (es and es in sig_s) for es in existing_sigs):
+                    continue
+                s_toks = {t for t in re.findall(r"\w+", cleaned_s.lower()) if len(t) > 2}
+                if s_toks and any(
+                    len(s_toks & et) / float(max(1, min(len(s_toks), len(et)))) >= 0.72
+                    for et in existing_tok_sets if et
+                ):
+                    continue
+                remaining = 95 - used_words
+                if remaining < 5:
+                    break
+                cap = min(24, remaining)
+                enriched = _trim_words_clean(cleaned_s, cap)
+                if not enriched or len(enriched.split()) < 4:
+                    continue
+                concise_bullets.append(enriched)
+                existing_sigs.append(re.sub(r"\W+", "", enriched.lower()))
+                existing_tok_sets.append({t for t in re.findall(r"\w+", enriched.lower()) if len(t) > 2})
+                used_words += len(enriched.split())
+                added += 1
         stat = str(ch.get("highlight_stat") or "").strip()
         low = f"{heading} {narration}".lower()
 

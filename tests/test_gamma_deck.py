@@ -1244,6 +1244,53 @@ class TestGammaDeck(unittest.TestCase):
             with open(in_mp4, "rb") as f:
                 self.assertEqual(f.read(), b"origmp4")
 
+    def test_gamma_slide_budgets_95_words_and_sparse_enrichment(self) -> None:
+        # 1. Rich 4-bullet slide (~75 words total, with decimals & 'to' range) passes intact
+        rich_bullets = [
+            "Evaluate every incoming batch against documented threshold limits including pH above 4.6 before releasing downstream steps.",
+            "Confirm cold-chain holding windows remain steady from 6 to 10 days across calibrated distribution units.",
+            "Record sensor calibration offsets, operator sign-offs, and exact inspection timestamps inside the central quality ledger.",
+            "Flag any recurring variance immediately so supervisors can initiate corrective verification during the active shift.",
+        ]
+        rich_txt, n1 = build_gamma_deck_input(
+            "Operations Guide",
+            [{"scene": "Core Controls", "bullets": rich_bullets, "narration": "Summary narration."}],
+            language="English",
+            language_code="en",
+        )
+        self.assertEqual(n1, 1)
+        for rb in rich_bullets:
+            self.assertIn(rb, rich_txt)
+        self.assertIn("pH above 4.6", rich_txt)
+        self.assertIn("6 to 10 days", rich_txt)
+
+        # 2. Sparse slide (3 tiny bullets, 13 words) + rich 55-word narration enriches to >= 35 and <= 95 words
+        sparse_bullets = [
+            "Check sensor drift.",
+            "Log daily readings.",
+            "Verify batch hold.",
+        ]
+        rich_narration = (
+            "Teams frequently overlook minor calibration drift until an entire regional delivery batch fails downstream acceptance checks. "
+            "Standardizing pre-shift verification helps operators catch deviations early, document objective evidence, and maintain traceable compliance records. "
+            "When anomalies appear, isolate the affected lot promptly and escalate for supervisor review before shipment resumes."
+        )
+        enriched_txt, n2 = build_gamma_deck_input(
+            "Operations Guide",
+            [{"scene": "Field Checks", "bullets": sparse_bullets, "narration": rich_narration}],
+            language="English",
+            language_code="en",
+        )
+        self.assertEqual(n2, 1)
+        bullet_lines = [ln[2:].strip() for ln in enriched_txt.splitlines() if ln.startswith("- ")]
+        self.assertGreaterEqual(len(bullet_lines), 4)
+        self.assertLessEqual(len(bullet_lines), 5)
+        body_word_count = sum(len(b.split()) for b in bullet_lines)
+        self.assertGreaterEqual(body_word_count, 35)
+        self.assertLessEqual(body_word_count, 95)
+        for banned in ("tuple", "verbatim", "never separate", "paired requirement", "do not"):
+            self.assertNotIn(banned, enriched_txt.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
