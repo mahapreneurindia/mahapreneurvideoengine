@@ -321,6 +321,94 @@ class TestCourseBatchManifest(unittest.TestCase):
             self.assertEqual(completed_fb["render_qa"]["renderer"], "skia_slides")
             self.assertEqual(completed_fb["render_qa"]["fallback_reason"], "missing_gamma_api_key")
 
+    def test_ast_all_local_imports_exist_in_render_course(self) -> None:
+        import ast
+        import importlib
+
+        rc_path = _REPO_ROOT / "course_engine" / "render_course.py"
+        tree = ast.parse(rc_path.read_text(encoding="utf-8"))
+        local_prefixes = ("engine", "course_engine", "scripts", "tts_sarvam", "upload_to_supabase")
+        scripts_dir = str(_REPO_ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+
+        checked = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(local_prefixes):
+                mod = importlib.import_module(node.module)
+                for alias in node.names:
+                    self.assertTrue(
+                        hasattr(mod, alias.name),
+                        f"Missing export {alias.name!r} in {node.module} (render_course.py:{node.lineno})",
+                    )
+                    checked += 1
+        self.assertGreaterEqual(checked, 10)
+
+    def test_try_render_gamma_lesson_real_imports_and_slate_splice_signature(self) -> None:
+        from course_engine.render_course import _try_render_gamma_lesson
+
+        with tempfile.TemporaryDirectory() as td:
+            out_mp4 = os.path.join(td, "lesson_1_1.mp4")
+            body_mp4 = os.path.join(td, "gamma_body.mp4")
+            intro_mp4 = os.path.join(td, "intro.mp4")
+            outro_mp4 = os.path.join(td, "outro.mp4")
+            audio_wav = os.path.join(td, "audio.wav")
+            for p in (audio_wav, intro_mp4, outro_mp4):
+                with open(p, "wb") as f:
+                    f.write(b"\x00\x00\x00\x18ftyp")
+
+            def _fake_render_gamma(**kwargs):
+                with open(kwargs["output_mp4"], "wb") as f:
+                    f.write(b"\x00\x00\x00\x18ftyp")
+                srt_p = os.path.join(kwargs["work_dir"], "captions.srt")
+                with open(srt_p, "w", encoding="utf-8") as sf:
+                    sf.write("1\n00:00:00,000 --> 00:00:02,000\nHello.\n")
+                return {"srt_path": srt_p, "overlays_applied": 0}
+
+            def _fake_splice(**kwargs):
+                # Assert exact real signature kwargs from engine.compositor.splice_course_slates_onto_video
+                self.assertEqual(kwargs["body_mp4"], body_mp4)
+                self.assertEqual(kwargs["intro_mp4"], intro_mp4)
+                self.assertEqual(kwargs["outro_mp4"], outro_mp4)
+                self.assertEqual(kwargs["width"], 1920)
+                self.assertEqual(kwargs["height"], 1080)
+                with open(kwargs["out_mp4"], "wb") as f:
+                    f.write(b"\x00\x00\x00\x18ftyp")
+                return kwargs["out_mp4"]
+
+            with patch.dict(os.environ, {"GAMMA_API_KEY": "fake-key-for-offline-test"}), \
+                 patch("engine.gamma_deck.generate_gamma_deck_pngs", return_value=[os.path.join(td, "c0.png")]), \
+                 patch("engine.gamma_deck.render_gamma_deck_video", side_effect=_fake_render_gamma), \
+                 patch("engine.course_slates.render_lesson_slates", return_value={"intro_mp4": intro_mp4, "outro_mp4": outro_mp4}), \
+                 patch("engine.compositor.splice_course_slates_onto_video", side_effect=_fake_splice), \
+                 patch("course_engine.render_course.subprocess.check_output", return_value="2.50\n"):
+                ok, srt, qa, reason = _try_render_gamma_lesson(
+                    payload={"course_project_id": "cp1"},
+                    lesson={"lesson_id": "l1"},
+                    chapters=[{"heading": "H1", "narration": "Hello."}],
+                    timeline=[{"index": 0, "narration": "Hello.", "start_sec": 0.0, "end_sec": 2.0, "duration": 2.0}],
+                    lesson_audio=audio_wav,
+                    lesson_dir=td,
+                    out_mp4=out_mp4,
+                    course_title="Course",
+                    lesson_title="Lesson 1",
+                    lesson_index=1,
+                    total_lessons=3,
+                    include_intro=True,
+                    include_outro=True,
+                    outro_cta="Next up.",
+                    next_lesson_title="Lesson 2",
+                    logo_backdrop="auto",
+                    brand_kit={"brand_name": "Acme"},
+                    language="en-IN",
+                    voice_provider="edge-tts",
+                    bgm_enabled=False,
+                )
+            self.assertTrue(ok, f"Expected ok=True, got reason={reason!r}")
+            self.assertEqual(qa["renderer"], "gamma_deck")
+            self.assertIn("Hello.", srt)
+            self.assertTrue(os.path.isfile(out_mp4))
+
 
 if __name__ == "__main__":
     unittest.main()

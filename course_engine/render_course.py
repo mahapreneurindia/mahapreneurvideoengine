@@ -85,43 +85,44 @@ def _try_render_gamma_lesson(
     bgm_enabled: bool,
 ) -> tuple[bool, str, dict, str]:
     """Attempt Playwright-free GammaDeck lesson render. Returns (ok, srt_content, render_qa, fail_reason)."""
-    from engine.course_slates import parse_course_meta, splice_course_slates_onto_video
-    from engine.gamma_deck import (
-        extract_gamma_options,
-        generate_gamma_deck_pngs,
-        render_gamma_deck_video,
-        resolve_gamma_api_key,
-        resolve_logo_backdrop,
-        write_gamma_srt,
-    )
-
-    merged_ctx: dict = dict(payload)
-    merged_ctx["chapters"] = chapters
-    merged_ctx["language"] = lesson.get("gammaLanguage") or lesson.get("language") or payload.get("gammaLanguage") or language
-    merged_ctx["ttsLanguageCode"] = lesson.get("ttsLanguageCode") or payload.get("ttsLanguageCode") or language
-    merged_ctx["brand_kit"] = brand_kit
-    for k in (
-        "gamma_template_id", "gamma_template_url", "gamma_theme_id", "gamma_theme_hint",
-        "detected_subject", "locked_facts", "fact_refs", "logo_backdrop", "pronunciation_overrides",
-    ):
-        if lesson.get(k) is not None:
-            merged_ctx[k] = lesson.get(k)
-
-    gamma_api_key = resolve_gamma_api_key(merged_ctx)
-    if not gamma_api_key:
-        return (False, "", {}, "missing_gamma_api_key")
-
-    gamma_opts = extract_gamma_options(merged_ctx)
-    eff_backdrop = resolve_logo_backdrop(brand_kit, merged_ctx) if logo_backdrop == "auto" else logo_backdrop
-    theme = {
-        "name": str(lesson.get("theme") or payload.get("theme") or "business_pro"),
-        "primary": str(brand_kit.get("primary_color") or brand_kit.get("brand_primary_color") or "#0F766E"),
-        "accent": str(brand_kit.get("accent_color") or brand_kit.get("brand_accent_color") or "#F59E0B"),
-        "header_pill": str(brand_kit.get("brand_name") or ""),
-    }
-    locked_facts = list(lesson.get("locked_facts") or lesson.get("fact_refs") or payload.get("locked_facts") or payload.get("fact_refs") or [])
-
     try:
+        from engine.compositor import splice_course_slates_onto_video
+        from engine.course_slates import parse_course_meta, render_lesson_slates
+        from engine.gamma_deck import (
+            extract_gamma_options,
+            generate_gamma_deck_pngs,
+            render_gamma_deck_video,
+            resolve_gamma_api_key,
+            resolve_logo_backdrop,
+            write_gamma_srt,
+        )
+
+        merged_ctx: dict = dict(payload)
+        merged_ctx["chapters"] = chapters
+        merged_ctx["language"] = lesson.get("gammaLanguage") or lesson.get("language") or payload.get("gammaLanguage") or language
+        merged_ctx["ttsLanguageCode"] = lesson.get("ttsLanguageCode") or payload.get("ttsLanguageCode") or language
+        merged_ctx["brand_kit"] = brand_kit
+        for k in (
+            "gamma_template_id", "gamma_template_url", "gamma_theme_id", "gamma_theme_hint",
+            "detected_subject", "locked_facts", "fact_refs", "logo_backdrop", "pronunciation_overrides",
+        ):
+            if lesson.get(k) is not None:
+                merged_ctx[k] = lesson.get(k)
+
+        gamma_api_key = resolve_gamma_api_key(merged_ctx)
+        if not gamma_api_key:
+            return (False, "", {}, "missing_gamma_api_key")
+
+        gamma_opts = extract_gamma_options(merged_ctx)
+        eff_backdrop = resolve_logo_backdrop(brand_kit, merged_ctx) if logo_backdrop == "auto" else logo_backdrop
+        theme = {
+            "name": str(lesson.get("theme") or payload.get("theme") or "business_pro"),
+            "primary": str(brand_kit.get("primary_color") or brand_kit.get("brand_primary_color") or "#0F766E"),
+            "accent": str(brand_kit.get("accent_color") or brand_kit.get("brand_accent_color") or "#F59E0B"),
+            "header_pill": str(brand_kit.get("brand_name") or ""),
+        }
+        locked_facts = list(lesson.get("locked_facts") or lesson.get("fact_refs") or payload.get("locked_facts") or payload.get("fact_refs") or [])
+
         png_cards = generate_gamma_deck_pngs(
             video_title=lesson_title,
             chapters=chapters,
@@ -180,9 +181,7 @@ def _try_render_gamma_lesson(
             "outro_cta": outro_cta,
         })
         if course_meta and (include_intro or include_outro):
-            stitched = splice_course_slates_onto_video(
-                body_mp4=body_mp4,
-                out_mp4=out_mp4,
+            slates = render_lesson_slates(
                 course_meta=course_meta,
                 theme=theme,
                 brand_kit=brand_kit,
@@ -190,11 +189,29 @@ def _try_render_gamma_lesson(
                 height=1080,
                 work_dir=lesson_dir,
             )
-            if isinstance(stitched, dict):
-                final_src = str(stitched.get("output_mp4") or out_mp4)
-                intro_offset = float(stitched.get("intro_offset_sec") or 0.0)
-            else:
-                final_src = str(stitched or body_mp4)
+            if slates.get("intro_mp4") or slates.get("outro_mp4"):
+                final_src = splice_course_slates_onto_video(
+                    body_mp4=body_mp4,
+                    intro_mp4=slates.get("intro_mp4"),
+                    outro_mp4=slates.get("outro_mp4"),
+                    width=1920,
+                    height=1080,
+                    out_mp4=out_mp4,
+                    work_dir=lesson_dir,
+                    fade_sec=0.25,
+                )
+                if slates.get("intro_mp4") and os.path.isfile(str(slates["intro_mp4"])):
+                    try:
+                        intro_dur = subprocess.check_output(
+                            [
+                                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                "-of", "default=noprint_wrappers=1:nokey=1", str(slates["intro_mp4"]),
+                            ],
+                            text=True,
+                        ).strip()
+                        intro_offset = max(0.0, float(intro_dur) - 0.25)
+                    except Exception:
+                        intro_offset = 2.25
         if os.path.abspath(final_src) != os.path.abspath(out_mp4) and os.path.isfile(final_src):
             import shutil
             shutil.copy2(final_src, out_mp4)
