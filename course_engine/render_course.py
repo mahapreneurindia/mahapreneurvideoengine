@@ -17,6 +17,11 @@ if REPO_ROOT not in sys.path:
 from course_engine.slide_renderer import render_lesson_video
 from course_engine.tts_engine import synthesize_chapter_audio
 
+_SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from tts_sarvam import resolve_tts_provider  # noqa: E402
+
 WORK_DIR = "/tmp/course-batch"
 
 
@@ -468,8 +473,10 @@ def main() -> None:
     active_job_token = extract_and_export_job_token(payload)
     course_title = str(payload.get("course_title") or "Course")
     language = str(payload.get("language") or "en-IN")
-    voice_provider = str(payload.get("voice_provider") or "sarvam")
+    voice_provider = resolve_tts_provider(payload)
     voice_id = payload.get("voice_id")
+    edge_voice_override = str(payload.get("edge_voice") or "").strip() or None
+    edge_prosody_enabled = bool(payload.get("edge_prosody_enabled", True))
     bg_music_enabled = bool(payload.get("bg_music_enabled", False))
     nextjs_app_url = (os.getenv("NEXTJS_APP_URL") or "").strip()
     callback_url = payload.get("callback_url") or (
@@ -543,6 +550,11 @@ def main() -> None:
                     language=language,
                     voice_provider=voice_provider,
                     voice_id=voice_id,
+                    edge_voice=lesson.get("edge_voice") or edge_voice_override,
+                    scene_role=str(ch.get("scene") or ch.get("title") or ch.get("heading") or ""),
+                    chapter_idx=c_idx,
+                    total_chapters=len(chapters),
+                    edge_prosody_enabled=edge_prosody_enabled,
                 )
                 audio_files.append(wav_path)
                 timeline.append(
@@ -665,6 +677,7 @@ def main() -> None:
                 )
             print(
                 f"[RenderQA] path={_render_qa.get('renderer', 'course_engine')} lang={language} tts_provider={voice_provider} "
+                f"edge_prosody={'enabled' if edge_prosody_enabled else 'flat'} "
                 f"sarvam_reason=logged_per_chapter rules_skipped=0 logo_backdrop={_logo_backdrop} "
                 f"watermark={bool(_bk.get('brand_name') or payload.get('brand_name'))} "
                 f"gamma_condensed=False overlays={_render_qa.get('overlays', 0)} intro={_include_intro} outro={_include_outro}",

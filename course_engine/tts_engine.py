@@ -13,15 +13,17 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 from tts_sarvam import (
-    DEFAULT_TTS_PROVIDER,
     MAX_SARVAM_CHUNK_CHARS,
     _split_tts_chunks,
     _synthesize_edge_tts as _shared_synthesize_edge_tts,
     is_sarvam_quota_exhausted,
     mark_sarvam_quota_exhausted,
     normalize_text_for_tts,
+    resolve_edge_prosody,
+    resolve_edge_voice,
     resolve_sarvam_language_and_voice,
     resolve_tts_model_and_speaker,
+    resolve_tts_provider,
 )
 
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
@@ -275,15 +277,20 @@ def _synthesize_edge_tts(
     output_path: str,
     language: str,
     voice_id: str | None,
+    *,
+    rate: str = "+0%",
+    pitch: str = "+0Hz",
 ) -> bool:
-    """Synthesize speech via shared edge-tts helper (retries, backoff, <=480-char chunking, voice lock)."""
-    lang, _, default_edge = resolve_sarvam_language_and_voice(language=language, speaker=None)
-    voice = (voice_id or "").strip() or default_edge
+    """Synthesize speech via shared edge-tts helper (retries, backoff, <=480-char chunking, voice lock, prosody)."""
+    lang, _, _ = resolve_sarvam_language_and_voice(language=language, speaker=None)
+    voice = resolve_edge_voice(language=lang, edge_voice=voice_id)
     return _shared_synthesize_edge_tts(
         text,
         output_path,
         voice=voice,
         label=f"course_{lang}",
+        rate=rate,
+        pitch=pitch,
     )
 
 
@@ -294,6 +301,12 @@ def synthesize_chapter_audio(
     voice_provider: str | None = None,
     voice_id: str | None = None,
     sarvam_api_key: str | None = None,
+    *,
+    edge_voice: str | None = None,
+    scene_role: str = "",
+    chapter_idx: int = 0,
+    total_chapters: int = 1,
+    edge_prosody_enabled: bool = True,
 ) -> tuple[str, float]:
     """Synthesize chapter narration WAV and return (wav_path, duration_sec)."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
@@ -302,20 +315,27 @@ def synthesize_chapter_audio(
         create_silence_wav(output_path, seconds=3.0)
         return output_path, get_audio_duration(output_path)
 
-    provider = (voice_provider or os.environ.get("TTS_PROVIDER") or DEFAULT_TTS_PROVIDER).strip().lower()
+    provider = resolve_tts_provider(voice_provider)
     key = (sarvam_api_key if sarvam_api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
+    rate, pitch = resolve_edge_prosody(
+        scene_role=scene_role,
+        chapter_idx=chapter_idx,
+        total_chapters=total_chapters,
+        text=cleaned,
+        enabled=edge_prosody_enabled,
+    )
+    resolved_edge_v = edge_voice or voice_id
 
     ok = False
     if provider == "sarvam":
         ok, reason = _synthesize_sarvam(cleaned, output_path, language, voice_id, key)
         if not ok:
-            edge_fallback_voice = DEFAULT_EDGE_VOICES.get(language, "en-IN-PrabhatNeural")
+            edge_fallback_voice = resolve_edge_voice(language=language, edge_voice=edge_voice) or DEFAULT_EDGE_VOICES.get(language, "en-IN-PrabhatNeural")
             print(f"Falling back to edge-tts ({edge_fallback_voice}) [reason={reason}]...", flush=True)
-            ok = _synthesize_edge_tts(cleaned, output_path, language, edge_fallback_voice)
+            ok = _synthesize_edge_tts(cleaned, output_path, language, edge_fallback_voice, rate=rate, pitch=pitch)
     else:
-        ok = _synthesize_edge_tts(cleaned, output_path, language, voice_id)
-        if not ok and key and not is_sarvam_quota_exhausted():
-            ok, _ = _synthesize_sarvam(cleaned, output_path, language, None, key)
+        # Strict zero-Sarvam-HTTP guarantee when edge_tts is active
+        ok = _synthesize_edge_tts(cleaned, output_path, language, resolved_edge_v, rate=rate, pitch=pitch)
 
     if not ok:
         print("WARNING: All TTS providers failed; generating 3s silence.")

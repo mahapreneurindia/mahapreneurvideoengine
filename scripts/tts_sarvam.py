@@ -32,10 +32,21 @@ LEGACY_VOICE_TO_V3: dict[str, str] = {
     "manisha": "kavya",
     "vidya": "ritu",
 }
-DEFAULT_TTS_PROVIDER = "edge-tts"
+DEFAULT_TTS_PROVIDER = "edge_tts"
 DEFAULT_EDGE_VOICE = "mr-IN-AarohiNeural"
 MAX_SARVAM_CHUNK_CHARS = 480
 DEFAULT_SPEAKER_VOICES: dict[str, str] = {"host": "shubh", "expert": "ritu"}
+
+SUPPORTED_EDGE_VOICES: tuple[str, ...] = (
+    "en-IN-NeerjaExpressiveNeural",
+    "en-IN-NeerjaNeural",
+    "en-IN-PrabhatNeural",
+    "hi-IN-SwaraNeural",
+    "hi-IN-MadhurNeural",
+    "mr-IN-AarohiNeural",
+    "mr-IN-ManoharNeural",
+)
+_EDGE_VOICE_ID_RE = re.compile(r"^[a-z]{2,3}-[A-Z]{2}-[A-Za-z]+Neural$")
 
 _EDGE_VOICES: dict[str, dict[str, str]] = {
     "en": {"male": "en-IN-PrabhatNeural", "female": "en-IN-NeerjaNeural"},
@@ -56,19 +67,92 @@ _LANG_TTS_PROFILES: dict[str, tuple[str, str, str]] = {
 }
 
 
+def is_valid_edge_voice_id(voice_id: str | None) -> bool:
+    """Return True if voice_id matches Azure/Edge Neural voice ID pattern."""
+    return bool(voice_id and _EDGE_VOICE_ID_RE.match(str(voice_id).strip()))
+
+
+def resolve_tts_provider(payload_or_config: dict[str, Any] | str | None = None) -> str:
+    """Normalize TTS provider to 'edge_tts' (default) or 'sarvam' with zero accidental paid calls."""
+    if isinstance(payload_or_config, str):
+        raw = payload_or_config.strip().lower()
+        if raw in ("sarvam", "sarvam_ai"):
+            return "sarvam"
+        return "edge_tts"
+
+    sources: list[dict[str, Any]] = []
+    if isinstance(payload_or_config, dict):
+        sources.append(payload_or_config)
+        cp = payload_or_config.get("client_payload") if isinstance(payload_or_config.get("client_payload"), dict) else None
+        if cp:
+            sources.append(cp)
+            for nested in ("script_data", "data", "job_config", "brand_kit"):
+                sub = cp.get(nested)
+                if isinstance(sub, dict):
+                    sources.append(sub)
+        for nested in ("script_data", "data", "job_config", "brand_kit"):
+            sub = payload_or_config.get(nested)
+            if isinstance(sub, dict):
+                sources.append(sub)
+
+    for src in sources:
+        for key in ("tts_provider", "ttsProvider", "voice_provider", "voiceProvider"):
+            val = str(src.get(key) or "").strip().lower()
+            if val in ("sarvam", "sarvam_ai"):
+                return "sarvam"
+            if val in ("edge-tts", "edge_tts", "edge"):
+                return "edge_tts"
+
+    env_val = (os.environ.get("TTS_PROVIDER") or "").strip().lower()
+    if env_val in ("sarvam", "sarvam_ai"):
+        return "sarvam"
+    return "edge_tts"
+
+
+def resolve_edge_prosody(
+    scene_role: str = "",
+    chapter_idx: int = 0,
+    total_chapters: int = 1,
+    text: str = "",
+    enabled: bool = True,
+) -> tuple[str, str]:
+    """Return beat-aware (rate, pitch) prosody tuple for edge_tts.Communicate()."""
+    if not enabled:
+        return ("+0%", "+0Hz")
+    role_low = str(scene_role or "").strip().lower()
+    txt_clean = str(text or "").strip()
+
+    if chapter_idx == 0 or re.search(r"\b(hook|intro|opener|opening)\b", role_low):
+        return ("+4%", "+2Hz")
+    if (
+        (total_chapters > 1 and chapter_idx == total_chapters - 1)
+        or re.search(r"\b(takeaway|summary|action|outro|closing|next)\b", role_low)
+        or txt_clean.endswith("?")
+    ):
+        return ("-2%", "+2Hz")
+    if re.search(r"\b(case|example|story|scenario)\b", role_low):
+        return ("+1%", "+1Hz")
+    return ("-4%", "-1Hz")
+
+
 def resolve_edge_voice(
     language: str = "en",
     voice_gender: str | None = None,
     speaker: str | None = None,
+    edge_voice: str | None = None,
 ) -> str:
-    """Resolve Indian edge-tts neural voice from language (en/hi/mr) and optional gender."""
+    """Resolve Indian edge-tts neural voice from override, language (en/hi/mr), and optional gender."""
+    if is_valid_edge_voice_id(edge_voice):
+        return str(edge_voice).strip()
+    if is_valid_edge_voice_id(speaker):
+        return str(speaker).strip()
     short = (language or "en").split("-")[0].strip().lower()
     if short not in _EDGE_VOICES:
         short = "en"
     g = (voice_gender or "").strip().lower()
     if g not in ("male", "female"):
         sp = (speaker or "").strip().lower()
-        if sp in _FEMALE_HINT_NAMES or "female" in sp or "neural" in sp and any(fn in sp for fn in ("neerja", "swara", "aarohi")):
+        if sp in _FEMALE_HINT_NAMES or "female" in sp or ("neural" in sp and any(fn in sp for fn in ("neerja", "swara", "aarohi"))):
             g = "female"
         elif sp:
             g = "male"
@@ -581,8 +665,10 @@ def _synthesize_edge_tts(
     *,
     label: str = "audio",
     brand_name: str = "",
+    rate: str = "+0%",
+    pitch: str = "+0Hz",
 ) -> bool:
-    """Synthesize speech via edge-tts (<=480-char chunks when >500 chars) and convert to WAV."""
+    """Synthesize speech via edge-tts (<=480-char chunks when >500 chars) with rate/pitch prosody."""
     try:
         import edge_tts
     except ImportError:
@@ -639,8 +725,11 @@ def _synthesize_edge_tts(
                     part_wav = output_path if len(chunks) == 1 else f"{output_path}.edge_part{c_idx}.wav"
                     chunk_events: list[dict[str, Any]] = []
                     try:
-                        async def _run(txt: str = chunk_txt, v: str = cand_voice, mp3_p: str = mp3_path, evs: list[dict[str, Any]] = chunk_events) -> None:
-                            communicate = edge_tts.Communicate(txt, v)
+                        async def _run(txt: str = chunk_txt, v: str = cand_voice, mp3_p: str = mp3_path, evs: list[dict[str, Any]] = chunk_events, r_val: str = rate, p_val: str = pitch) -> None:
+                            try:
+                                communicate = edge_tts.Communicate(txt, v, rate=r_val, pitch=p_val)
+                            except TypeError:
+                                communicate = edge_tts.Communicate(txt, v)
                             with open(mp3_p, "wb") as mp3_fh:
                                 async for chunk in communicate.stream():
                                     ctype = chunk.get("type")
@@ -887,8 +976,13 @@ def synthesize_marathi_tts(
     voice_gender: str | None = None,
     brand_name: str = "",
     brand_pronunciation: str = "",
+    edge_voice: str | None = None,
+    scene_role: str = "",
+    chapter_idx: int = 0,
+    total_chapters: int = 1,
+    edge_prosody_enabled: bool = True,
 ) -> str:
-    """Generate WAV audio via primary edge-tts (Rs 0) or opt-in Sarvam AI with 402 circuit breaker."""
+    """Generate WAV audio via primary edge_tts (Rs 0) or opt-in Sarvam AI with 402 circuit breaker."""
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
 
     target_lang, lang_default_speaker, _ = resolve_sarvam_language_and_voice(
@@ -899,6 +993,7 @@ def synthesize_marathi_tts(
         language=target_lang,
         voice_gender=voice_gender,
         speaker=speaker,
+        edge_voice=edge_voice,
     )
     cleaned_input = sanitize_tts_text(text or "")
     cleaned_input = normalize_text_for_tts(
@@ -913,10 +1008,17 @@ def synthesize_marathi_tts(
         return _create_silence_wav(output_path, seconds=3)
     text = cleaned_input
 
-    provider = (tts_provider or os.environ.get("TTS_PROVIDER") or DEFAULT_TTS_PROVIDER).strip().lower()
+    provider = resolve_tts_provider(tts_provider)
     is_budget_degraded = (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes")
     if is_budget_degraded:
-        provider = "edge-tts"
+        provider = "edge_tts"
+    prosody_rate, prosody_pitch = resolve_edge_prosody(
+        scene_role=scene_role or label,
+        chapter_idx=chapter_idx,
+        total_chapters=total_chapters,
+        text=text,
+        enabled=edge_prosody_enabled,
+    )
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
     effective_speaker = (
         resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config, default_speaker=lang_default_speaker)
@@ -980,6 +1082,8 @@ def synthesize_marathi_tts(
             voice=edge_fallback_voice,
             label=label,
             brand_name=brand_name,
+            rate=prosody_rate,
+            pitch=prosody_pitch,
         ):
             try:
                 from engine.telemetry import set_tts_provider

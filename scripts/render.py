@@ -69,6 +69,7 @@ from tts_sarvam import (
     get_pinned_edge_voice,
     reset_edge_voice_lock,
     resolve_scene_speaker,
+    resolve_tts_provider,
     sanitize_tts_text,
     synthesize_marathi_tts,
     tighten_wav_silence,
@@ -135,8 +136,13 @@ def get_sarvam_audio(
     voice_gender: str | None = None,
     brand_name: str = "",
     brand_pronunciation: str = "",
+    edge_voice: str | None = None,
+    scene_role: str = "",
+    chapter_idx: int = 0,
+    total_chapters: int = 1,
+    edge_prosody_enabled: bool = True,
 ) -> str:
-    """Generate voiceover audio via primary edge-tts or opt-in Sarvam AI TTS."""
+    """Generate voiceover audio via primary edge_tts or opt-in Sarvam AI TTS."""
     audio_path = os.path.join(WORK_DIR, f"audio_{index}.wav")
     return synthesize_marathi_tts(
         text=text,
@@ -153,6 +159,11 @@ def get_sarvam_audio(
         voice_gender=voice_gender,
         brand_name=brand_name,
         brand_pronunciation=brand_pronunciation,
+        edge_voice=edge_voice,
+        scene_role=scene_role,
+        chapter_idx=chapter_idx,
+        total_chapters=total_chapters,
+        edge_prosody_enabled=edge_prosody_enabled,
     )
 
 
@@ -2418,7 +2429,7 @@ def main() -> None:
             or payload.get("language")
             or "mr-IN"
         ).strip()
-        tts_provider = str(script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or "").strip().lower() or None
+        tts_provider = resolve_tts_provider({**payload, "data": data, "script_data": script_data, "brand_kit": brand_kit})
         voice_gender = str(script_data.get("voice_gender") or data.get("voice_gender") or payload.get("voice_gender") or "").strip().lower() or None
         tts_model = str(script_data.get("tts_model") or data.get("tts_model") or payload.get("tts_model") or "").strip() or None
         tts_speaker = str(
@@ -2482,9 +2493,13 @@ def main() -> None:
         else (data.get("include_outro") if "include_outro" in data else payload.get("include_outro", True))
     )
     include_outro = False if (args.chapter_index is not None or str(raw_inc_outro).strip().lower() in ("false", "0", "no") or raw_inc_outro is False) else True
-    tts_provider = str(
-        script_data.get("tts_provider") or data.get("tts_provider") or payload.get("tts_provider") or ""
-    ).strip().lower() or None
+    tts_provider = resolve_tts_provider({**payload, "data": data, "script_data": script_data, "brand_kit": brand_kit})
+    edge_voice_override = str(
+        script_data.get("edge_voice") or data.get("edge_voice") or payload.get("edge_voice") or ""
+    ).strip() or None
+    edge_prosody_enabled = bool(
+        script_data.get("edge_prosody_enabled", data.get("edge_prosody_enabled", payload.get("edge_prosody_enabled", True)))
+    )
     budget_degraded = bool(
         pdata.get("budget_degraded")
         or script_data.get("budget_degraded")
@@ -2492,7 +2507,7 @@ def main() -> None:
         or (os.environ.get("BUDGET_DEGRADED") or "").strip().lower() in ("1", "true", "yes")
     )
     if budget_degraded:
-        tts_provider = "edge-tts"
+        tts_provider = "edge_tts"
         os.environ["BUDGET_DEGRADED"] = "1"
         try:
             from engine.telemetry import add_fallback, set_degraded_by_budget, set_tts_provider
@@ -2796,6 +2811,11 @@ def main() -> None:
             voice_gender=voice_gender,
             brand_name=brand_kit.get("brand_name", ""),
             brand_pronunciation=brand_pronunciation,
+            edge_voice=edge_voice_override,
+            scene_role=scene_title,
+            chapter_idx=i,
+            total_chapters=len(chapters),
+            edge_prosody_enabled=edge_prosody_enabled,
         )
         curr_pinned = get_pinned_edge_voice()
         if not prev_pinned and curr_pinned:
@@ -3104,7 +3124,7 @@ def main() -> None:
         _app_bd = result_gamma.get("logo_backdrop_applied", _cfg_bd)
         print(
             f"[RenderQA] path=gamma_deck lang={gamma_opts['language_code']} "
-            f"tts_provider={str(data.get('tts_provider') or script_data.get('tts_provider') or 'edge-tts')} "
+            f"tts_provider={tts_provider} edge_prosody={'enabled' if edge_prosody_enabled else 'flat'} "
             f"sarvam_reason={_s_reason} rules_total={_r_tenant}(dict={_r_dict}) rules_skipped={_r_skipped} "
             f"logo_backdrop={_cfg_bd}(applied={_app_bd}) "
             f"watermark={result_gamma.get('watermark', False)} gamma_condensed={_text_mode != 'preserve'} "
