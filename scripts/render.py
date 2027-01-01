@@ -2320,37 +2320,56 @@ def main() -> None:
 
     api_key = os.environ.get("SARVAM_API_KEY", "")
 
+    data, script_data, chapters, video_title = extract_chapters(payload)
+
+    _early_style = str(
+        script_data.get("render_style") or data.get("render_style") or payload.get("render_style") or ""
+    ).strip().lower()
+    _early_lang = str(
+        script_data.get("ttsLanguageCode")
+        or script_data.get("language")
+        or data.get("language")
+        or payload.get("language")
+        or "mr-IN"
+    ).strip().lower().split("-")[0]
+    _skip_mukta_download = _early_style == "gamma_deck" and _early_lang == "en"
     font_path = os.path.join(WORK_DIR, "Mukta-Bold.ttf")
     if not os.path.isfile(font_path):
-        print("Downloading Marathi font...")
-        try:
-            urllib.request.urlretrieve(
-                "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
-                font_path,
-            )
-        except Exception as exc:
-            print(f"Font download failed ({exc}); searching local system Devanagari fonts...", flush=True)
-            for cand in (
-                "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
-                "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
-                "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
-                "C:/Windows/Fonts/Nirmala.ttf",
-                "C:/Windows/Fonts/arial.ttf",
-            ):
-                if os.path.isfile(cand):
-                    font_path = cand
-                    break
-            else:
-                try:
-                    fc_out = subprocess.check_output(
-                        ["fc-match", "Noto Sans Devanagari", "-f", "%{file}"],
-                        text=True,
-                        timeout=5,
-                    ).strip()
-                    if fc_out and os.path.isfile(fc_out):
-                        font_path = fc_out
-                except Exception:
-                    pass
+        bundled_deva = os.path.join(REPO_ROOT, "assets", "fonts", "NotoSansDevanagari-Bold.ttf")
+        if _skip_mukta_download and os.path.isfile(bundled_deva):
+            font_path = bundled_deva
+        elif _skip_mukta_download:
+            font_path = os.path.join(REPO_ROOT, "assets", "fonts", "Inter-Bold.ttf")
+        else:
+            print("Downloading Marathi font...")
+            try:
+                urllib.request.urlretrieve(
+                    "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf",
+                    font_path,
+                )
+            except Exception as exc:
+                print(f"Font download failed ({exc}); searching local system Devanagari fonts...", flush=True)
+                for cand in (
+                    "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+                    "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+                    "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
+                    "C:/Windows/Fonts/Nirmala.ttf",
+                    "C:/Windows/Fonts/arial.ttf",
+                ):
+                    if os.path.isfile(cand):
+                        font_path = cand
+                        break
+                else:
+                    try:
+                        fc_out = subprocess.check_output(
+                            ["fc-match", "Noto Sans Devanagari", "-f", "%{file}"],
+                            text=True,
+                            timeout=5,
+                        ).strip()
+                        if fc_out and os.path.isfile(fc_out):
+                            font_path = fc_out
+                    except Exception:
+                        pass
 
     typeface = skia.Typeface.MakeFromFile(font_path) or skia.Typeface.MakeDefault()
     hb_font, upem = create_hb_font(font_path)
@@ -2359,8 +2378,6 @@ def main() -> None:
 
     print("=== INCOMING NEXT.JS PAYLOAD ===")
     print(f"Top-level payload keys: {list(payload.keys())}")
-
-    data, script_data, chapters, video_title = extract_chapters(payload)
     if args.chapter_index is not None:
         if args.chapter_index < 0 or args.chapter_index >= len(chapters):
             raise ValueError(f"--chapter-index {args.chapter_index} out of range for {len(chapters)} chapters")
@@ -2785,12 +2802,19 @@ def main() -> None:
             or ""
         )
 
-        print(
-            f"Chapter {i}: keys={list(chapter.keys())}, "
-            f"scene={scene_title!r}, narration_chars={len(narration)}, "
-            f"custom_image_url={custom_image_url!r}, highlight_stat={highlight_stat!r}, "
-            f"wiki_image_search={wiki_query!r}, map_location={map_location!r}"
-        )
+        if render_style == "gamma_deck":
+            print(
+                f"Chapter {i}: keys={list(chapter.keys())}, "
+                f"scene={scene_title!r}, narration_chars={len(narration)}, "
+                f"custom_image_url={custom_image_url!r}, highlight_stat={highlight_stat!r}"
+            )
+        else:
+            print(
+                f"Chapter {i}: keys={list(chapter.keys())}, "
+                f"scene={scene_title!r}, narration_chars={len(narration)}, "
+                f"custom_image_url={custom_image_url!r}, highlight_stat={highlight_stat!r}, "
+                f"wiki_image_search={wiki_query!r}, map_location={map_location!r}"
+            )
 
         raw_scene_speaker = str(chapter.get("speaker") or chapter.get("voice_speaker") or "").strip()
         speaker_role, resolved_voice = resolve_scene_speaker(

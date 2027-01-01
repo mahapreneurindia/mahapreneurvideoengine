@@ -17,9 +17,13 @@ DEFAULT_SARVAM_MODEL = "bulbul:v3"
 V4_SARVAM_MODEL = "bulbul:v4-flash"
 MODEL_VALID_VOICES: dict[str, set[str]] = {
     "bulbul:v3": {
-        "shubh", "ritu", "kavya", "priya", "meera", "pavithra", "maitreyi",
-        "arvind", "amol", "amartya", "diya", "neel", "misha", "vian",
-        "arjun", "maya", "arya", "karun", "hitesh",
+        # Male (23)
+        "shubh", "aditya", "rahul", "rohan", "amit", "dev", "ratan", "varun",
+        "manan", "sumit", "kabir", "aayan", "ashutosh", "advait", "anand",
+        "tarun", "sunny", "mani", "gokul", "vijay", "mohit", "rehan", "soham",
+        # Female (14)
+        "ritu", "priya", "neha", "pooja", "simran", "kavya", "ishita",
+        "shreya", "roopa", "tanya", "shruti", "suhani", "kavitha", "rupali",
     },
     "bulbul:v4-flash": {
         "shubh", "ritu", "kavya", "priya", "meera", "amelia", "rohan",
@@ -153,7 +157,7 @@ def resolve_edge_prosody(
         or txt_clean.endswith("?")
     ):
         return ("-2%", "+2Hz")
-    if re.search(r"\b(case|example|story|scenario)\b", role_low):
+    if re.search(r"\b(case|example|story|scenario|build|check|checklist|step|apply|practice|audit)\b", role_low):
         return ("+1%", "+1Hz")
     return ("-4%", "-1Hz")
 
@@ -738,6 +742,7 @@ def _synthesize_edge_tts(
     brand_name: str = "",
     rate: str = "+0%",
     pitch: str = "+0Hz",
+    is_fallback: bool = False,
 ) -> bool:
     """Synthesize speech via edge-tts (<=480-char chunks when >500 chars) with rate/pitch prosody."""
     try:
@@ -875,8 +880,9 @@ def _synthesize_edge_tts(
                 LAST_EDGE_VOICE_USED = cand_voice
                 if cand_voice.lower() != primary_voice.lower() and not PINNED_EDGE_VOICE:
                     PINNED_EDGE_VOICE = cand_voice
+                mode_label = "fallback" if is_fallback else "primary"
                 print(
-                    f"Generated edge-tts fallback audio ({cand_voice}, words={len(all_word_events)}, chunks={len(chunks)}) -> {output_path}",
+                    f"Generated edge-tts audio ({cand_voice}, mode={mode_label}, rate={rate}, pitch={pitch}, words={len(all_word_events)}, chunks={len(chunks)}) -> {output_path}",
                     flush=True,
                 )
                 return True
@@ -1091,17 +1097,18 @@ def synthesize_marathi_tts(
         enabled=edge_prosody_enabled,
     )
     key = (api_key if api_key is not None else os.environ.get("SARVAM_API_KEY", "")).strip()
-    effective_speaker = (
-        resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config, default_speaker=lang_default_speaker)
-        if (ugc_config is not None or str(speaker_slot).lower() == "secondary")
-        else lang_default_speaker
-    )
-    model, resolved_speaker = resolve_tts_model_and_speaker(
-        tts_model=tts_model, speaker=effective_speaker, lang_code=target_lang
-    )
-
     global LAST_SARVAM_REASON
+    _used_edge_fallback = False
     if provider == "sarvam":
+        _used_edge_fallback = True
+        effective_speaker = (
+            resolve_ugc_speaker(speaker_slot=speaker_slot, explicit_speaker=speaker, ugc_config=ugc_config, default_speaker=lang_default_speaker)
+            if (ugc_config is not None or str(speaker_slot).lower() == "secondary")
+            else lang_default_speaker
+        )
+        model, resolved_speaker = resolve_tts_model_and_speaker(
+            tts_model=tts_model, speaker=effective_speaker, lang_code=target_lang
+        )
         if key and not is_sarvam_quota_exhausted():
             chunks = _split_tts_chunks(text.strip(), MAX_SARVAM_CHUNK_CHARS)
 
@@ -1155,6 +1162,7 @@ def synthesize_marathi_tts(
             brand_name=brand_name,
             rate=prosody_rate,
             pitch=prosody_pitch,
+            is_fallback=_used_edge_fallback,
         ):
             try:
                 from engine.telemetry import set_tts_provider

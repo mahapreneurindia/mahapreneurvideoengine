@@ -179,6 +179,85 @@ class TestTtsProviderAndProsody(unittest.TestCase):
         self.assertEqual(tts_sarvam.resolve_tts_provider(cm_payload), "edge_tts")
         self.assertEqual(tts_sarvam.resolve_edge_voice(language="hi-IN", payload_or_config=cm_payload), "hi-IN-MadhurNeural")
 
+    def test_sarvam_gating_37_speakers_practical_prosody_and_mode_logs(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        # 1. All 37 official bulbul:v3 speakers accepted without remapping
+        v3 = tts_sarvam.MODEL_VALID_VOICES["bulbul:v3"]
+        self.assertEqual(len(v3), 37)
+        for sp in ("advait", "anand", "kabir", "neha", "ritu", "shubh", "priya", "ishita", "ratan", "ashutosh"):
+            model, chosen = tts_sarvam.resolve_tts_model_and_speaker("bulbul:v3", sp, "en-IN")
+            self.assertEqual(model, "bulbul:v3")
+            self.assertEqual(chosen, sp)
+
+        # 2. Practical/checklist slide gets upbeat (+1%, +1Hz) instead of heavy-theory (-4%, -1Hz)
+        self.assertEqual(
+            tts_sarvam.resolve_edge_prosody(
+                scene_role="Build Your Six-Factor Check Sheet",
+                chapter_idx=4,
+                total_chapters=6,
+            ),
+            ("+1%", "+1Hz"),
+        )
+
+        # 3. edge_tts primary emits zero [SarvamTTS] log and logs mode=primary + rate=/pitch=
+        class _DummyComm:
+            def __init__(self, text: str, voice: str, rate: str = "+0%", pitch: str = "+0Hz") -> None:
+                pass
+
+            async def stream(self):
+                yield {"type": "audio", "data": b"ID3ok"}
+
+        def _fake_run(cmd, *args, **kwargs):
+            out_p = cmd[-1]
+            if isinstance(out_p, str) and out_p.endswith(".wav"):
+                with open(out_p, "wb") as f:
+                    f.write(b"RIFFok")
+            return MagicMock(returncode=0)
+
+        fake_edge = MagicMock(Communicate=_DummyComm)
+        with tempfile.TemporaryDirectory() as td, \
+             patch.dict(sys.modules, {"edge_tts": fake_edge}), \
+             patch("tts_sarvam.subprocess.run", side_effect=_fake_run), \
+             patch("tts_sarvam._wav_rms_amplitude", return_value=200.0), \
+             patch("tts_sarvam._probe_wav_duration", return_value=1.0):
+            buf_p = io.StringIO()
+            with redirect_stdout(buf_p):
+                tts_sarvam.synthesize_marathi_tts(
+                    "Start with clear controls.",
+                    os.path.join(td, "p.wav"),
+                    lang_code="en-IN",
+                    speaker="totally_unknown_sarvam_name",
+                    tts_provider="edge_tts",
+                    scene_role="Opening Hook",
+                    chapter_idx=0,
+                    total_chapters=3,
+                )
+            out_p = buf_p.getvalue()
+            self.assertNotIn("[SarvamTTS]", out_p)
+            self.assertIn("mode=primary", out_p)
+            self.assertIn("rate=+4%", out_p)
+            self.assertIn("pitch=+2Hz", out_p)
+
+            # 4. sarvam fallback emits mode=fallback
+            buf_f = io.StringIO()
+            with redirect_stdout(buf_f), patch("tts_sarvam.requests.post", side_effect=RuntimeError("offline")):
+                tts_sarvam.synthesize_marathi_tts(
+                    "Check threshold 4.6.",
+                    os.path.join(td, "f.wav"),
+                    api_key="fake-key",
+                    lang_code="en-IN",
+                    speaker="advait",
+                    tts_provider="sarvam",
+                    scene_role="Core Specification",
+                    chapter_idx=1,
+                    total_chapters=3,
+                )
+            out_f = buf_f.getvalue()
+            self.assertIn("mode=fallback", out_f)
+            self.assertNotIn("invalid for bulbul:v3", out_f)
+
 
 if __name__ == "__main__":
     unittest.main()
