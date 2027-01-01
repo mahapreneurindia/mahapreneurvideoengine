@@ -89,9 +89,11 @@ def _try_render_gamma_lesson(
         from engine.compositor import splice_course_slates_onto_video
         from engine.course_slates import parse_course_meta, render_lesson_slates
         from engine.gamma_deck import (
+            burn_srt_onto_video,
             extract_gamma_options,
             generate_gamma_deck_pngs,
             render_gamma_deck_video,
+            resolve_burn_captions,
             resolve_gamma_api_key,
             resolve_logo_backdrop,
             write_gamma_srt,
@@ -225,6 +227,11 @@ def _try_render_gamma_lesson(
         if os.path.isfile(srt_path):
             with open(srt_path, "r", encoding="utf-8", errors="replace") as sf:
                 srt_content = sf.read()
+        captions_burned = False
+        if resolve_burn_captions({**merged_ctx, "lesson": lesson}) and os.path.isfile(srt_path):
+            captions_burned, _ = burn_srt_onto_video(
+                out_mp4, srt_path, out_mp4, lang=str(gamma_opts.get("language_code") or language)
+            )
 
         render_qa = {
             "renderer": "gamma_deck",
@@ -235,6 +242,7 @@ def _try_render_gamma_lesson(
             "intro": bool(include_intro),
             "outro": bool(include_outro),
             "overlays": int(meta.get("overlays_applied") or 0),
+            "captions_burned": bool(captions_burned),
         }
         return (True, srt_content, render_qa, "")
     except Exception as exc:

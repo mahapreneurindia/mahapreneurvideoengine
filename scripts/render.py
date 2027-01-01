@@ -3060,17 +3060,27 @@ def main() -> None:
         srt_out = os.path.join(WORK_DIR, "captions.srt")
         srt_written = False
         try:
-            from engine.gamma_deck import write_gamma_srt
+            from engine.gamma_deck import burn_srt_onto_video, resolve_burn_captions, write_gamma_srt
             srt_written = write_gamma_srt(
                 timeline_items, srt_out, intro_offset_sec=actual_intro_offset, max_end_sec=max_srt_end
             )
+            burn_requested = resolve_burn_captions(
+                {**payload, "data": data, "script_data": script_data, "course_meta": course_meta, "brand_kit": brand_kit}
+            )
         except Exception as srt_exc:
+            burn_requested = False
             print(f"[GammaDeck] SRT rewrite skipped ({type(srt_exc).__name__})")
+        captions_burned = False
+        if burn_requested and srt_written and os.path.isfile(srt_out):
+            captions_burned, _ = burn_srt_onto_video(
+                args.output, srt_out, args.output, lang=gamma_opts["language_code"]
+            )
         try:
             meta_p = os.path.join(WORK_DIR, "render_meta.json")
             meta_d = json.load(open(meta_p, "r", encoding="utf-8")) if os.path.isfile(meta_p) else {}
             if srt_written and os.path.isfile(srt_out):
                 meta_d["srt_path"] = srt_out
+            meta_d["captions_burned"] = bool(captions_burned)
             if body_video_dur > 0:
                 meta_d["body_duration"] = round(body_video_dur, 2)
             if final_video_dur > 0:
@@ -3098,12 +3108,12 @@ def main() -> None:
             f"sarvam_reason={_s_reason} rules_total={_r_tenant}(dict={_r_dict}) rules_skipped={_r_skipped} "
             f"logo_backdrop={_cfg_bd}(applied={_app_bd}) "
             f"watermark={result_gamma.get('watermark', False)} gamma_condensed={_text_mode != 'preserve'} "
-            f"template_status={_tpl_status} srt_written={srt_written} "
+            f"template_status={_tpl_status} srt_written={srt_written} captions_burned={captions_burned} "
             f"intro_offset={actual_intro_offset:.2f} final_duration={final_video_dur:.2f} "
             f"overlays={result_gamma.get('overlays_applied', 0)} intro={b_intro} outro={b_outro}",
             flush=True,
         )
-        summary_gamma = {**result_gamma, "final_duration": round(final_video_dur, 2)}
+        summary_gamma = {**result_gamma, "final_duration": round(final_video_dur, 2), "captions_burned": bool(captions_burned)}
         summary_gamma.pop("total_duration", None)
         print(f"Final gamma_deck video saved to {args.output}: {summary_gamma}", flush=True)
         return

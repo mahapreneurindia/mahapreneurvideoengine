@@ -17,12 +17,15 @@ from course_engine.slide_renderer import draw_brand_pill_skia
 from engine.course_slates import parse_course_meta
 from engine.gamma_deck import (
     _resize_pad_card,
+    _strip_solid_side_bars,
     _trim_words_clean,
     align_gamma_card_count,
     apply_logo_watermark_pil,
     apply_static_watermark_post_xfade,
+    build_burn_srt_ffmpeg_cmd,
     build_gamma_deck_input,
     build_ken_burns_vf,
+    burn_srt_onto_video,
     choose_effective_backdrop,
     clean_slide_heading_label,
     compute_overlay_composite_offset,
@@ -34,6 +37,7 @@ from engine.gamma_deck import (
     is_threshold_stat_value,
     pick_quietest_overlay_position,
     render_static_watermark_overlay_png,
+    resolve_burn_captions,
     resolve_logo_backdrop,
     search_gamma_explore_template,
     should_skip_redundant_overlay,
@@ -1156,6 +1160,89 @@ class TestGammaDeck(unittest.TestCase):
             self.assertIn("Specifically, a temperature of", content)
             self.assertIn("121°C for 2.5 minutes.", content)
             self.assertNotIn("\n2\n", content)
+
+    def test_native_16x9_margins_preserved_and_contrasting_pillarbox_stripped(self) -> None:
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Native 2400x1350 full-bleed blue card with 150px left / 106px right uniform blue margins
+            #    matching top/bottom blue canvas -> MUST NOT crop!
+            arr_full = np.full((1350, 2400, 3), (18, 52, 98), dtype=np.uint8)
+            arr_full[160:1190, 150:2294, :] = (240, 245, 250)  # inner content card
+            im_full = Image.fromarray(arr_full, mode="RGB")
+            stripped_full = _strip_solid_side_bars(im_full, target_ratio=16.0 / 9.0)
+            self.assertEqual(stripped_full.size, (2400, 1350))
+
+            src_full = os.path.join(td, "full_2400.png")
+            dst_full = os.path.join(td, "full_1920.png")
+            im_full.save(src_full, "PNG")
+            _resize_pad_card(src_full, dst_full, 1920, 1080, (15, 23, 42))
+            with Image.open(dst_full) as out_f:
+                self.assertEqual(out_f.size, (1920, 1080))
+                # Edge pixels keep exact native blue (no dark blur seam)
+                px = out_f.getpixel((10, 540))
+                self.assertLess(abs(px[0] - 18), 5)
+                self.assertLess(abs(px[1] - 52), 5)
+                self.assertLess(abs(px[2] - 98), 5)
+
+            # 2. Contrasting dark-navy pillarboxes (450px each side) framing a white interior card -> MUST strip & matte white
+            arr_pill = np.full((1350, 2400, 3), (255, 255, 255), dtype=np.uint8)
+            arr_pill[:, :450, :] = (10, 20, 42)
+            arr_pill[:, 1950:, :] = (10, 20, 42)
+            arr_pill[200:1150, 600:1800, :] = (40, 120, 110)
+            src_pill = os.path.join(td, "pill_2400.png")
+            dst_pill = os.path.join(td, "pill_1920.png")
+            Image.fromarray(arr_pill, mode="RGB").save(src_pill, "PNG")
+            _resize_pad_card(src_pill, dst_pill, 1920, 1080, (15, 23, 42))
+            with Image.open(dst_pill) as out_p:
+                self.assertEqual(out_p.size, (1920, 1080))
+                self.assertGreater(min(out_p.getpixel((10, 540))), 240)
+
+            # 3. Non-uniform photographic 1200x1350 portrait card still uses blurred fill
+            arr_photo = np.zeros((1350, 1200, 3), dtype=np.uint8)
+            arr_photo[::2, :, 0] = 240
+            arr_photo[1::2, :, 1] = 220
+            arr_photo[:, ::2, 2] = 200
+            src_ph = os.path.join(td, "photo_1200.png")
+            dst_ph = os.path.join(td, "photo_1920.png")
+            Image.fromarray(arr_photo, mode="RGB").save(src_ph, "PNG")
+            _resize_pad_card(src_ph, dst_ph, 1920, 1080, (15, 23, 42))
+            with Image.open(dst_ph) as out_ph:
+                self.assertEqual(out_ph.size, (1920, 1080))
+                self.assertLess(max(out_ph.getpixel((10, 540))), 200)
+
+    def test_burn_captions_resolver_cmd_and_fail_soft(self) -> None:
+        self.assertFalse(resolve_burn_captions({}))
+        self.assertFalse(resolve_burn_captions(None))
+        self.assertTrue(resolve_burn_captions({"burn_captions": True}))
+        self.assertTrue(resolve_burn_captions({"script_data": {"burnCaptions": "true"}}))
+        self.assertTrue(resolve_burn_captions({"course_meta": {"captions_mode": "burned"}}))
+        self.assertTrue(resolve_burn_captions({"data": {"captions_mode": "both"}}))
+        self.assertFalse(resolve_burn_captions({"captions_mode": "srt_only"}))
+        self.assertFalse(resolve_burn_captions({"burn_captions": False, "script_data": {"captions_mode": "burned"}}))
+
+        cmd_en = build_burn_srt_ffmpeg_cmd("in.mp4", "/tmp/a:b/captions.srt", "out.mp4", lang="en")
+        self.assertIn("Noto Sans", " ".join(cmd_en))
+        self.assertIn("-c:a", cmd_en)
+        self.assertIn("copy", cmd_en)
+        cmd_mr = build_burn_srt_ffmpeg_cmd("in.mp4", "C:\\tmp\\captions.srt", "out.mp4", lang="mr")
+        self.assertIn("Noto Sans Devanagari", " ".join(cmd_mr))
+        self.assertIn("C\\:/tmp/captions.srt", " ".join(cmd_mr))
+
+        with tempfile.TemporaryDirectory() as td:
+            in_mp4 = os.path.join(td, "in.mp4")
+            srt_p = os.path.join(td, "captions.srt")
+            with open(in_mp4, "wb") as f:
+                f.write(b"origmp4")
+            with open(srt_p, "w", encoding="utf-8") as f:
+                f.write("1\n00:00:00,000 --> 00:00:01,000\nHello\n")
+            mock_fail = MagicMock(returncode=1, stderr="No such filter: 'subtitles'")
+            with patch("engine.gamma_deck.subprocess.run", return_value=mock_fail):
+                ok, reason = burn_srt_onto_video(in_mp4, srt_p, in_mp4, lang="en")
+            self.assertFalse(ok)
+            self.assertEqual(reason, "no_subtitles_filter")
+            with open(in_mp4, "rb") as f:
+                self.assertEqual(f.read(), b"origmp4")
 
 
 if __name__ == "__main__":

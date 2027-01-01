@@ -385,8 +385,12 @@ def build_gamma_deck_input(
     return input_text, num_cards
 
 
-def _strip_solid_side_bars(im_rgb: Image.Image, bar_min_ratio: float = 0.04) -> Image.Image:
-    """Detect and crop symmetric solid uniform left/right pillarbox bars before scaling."""
+def _strip_solid_side_bars(
+    im_rgb: Image.Image,
+    bar_min_ratio: float = 0.04,
+    target_ratio: float | None = 16.0 / 9.0,
+) -> Image.Image:
+    """Detect and crop true contrasting pillarbox bars while preserving native 16:9 slide margins."""
     import numpy as np
     arr = np.asarray(im_rgb)
     h, w, _ = arr.shape
@@ -394,22 +398,44 @@ def _strip_solid_side_bars(im_rgb: Image.Image, bar_min_ratio: float = 0.04) -> 
         return im_rgb
     col_std = arr.std(axis=0).max(axis=1)
     col_mean = arr.mean(axis=0)
+    max_scan = int(w * 0.30)
     # Count flat low-variance uniform columns on left and right matching outer edge color
     left = 0
-    while left < int(w * 0.22) and col_std[left] < 6.0 and np.abs(col_mean[left] - col_mean[0]).max() < 10.0:
+    while left < max_scan and col_std[left] < 6.0 and np.abs(col_mean[left] - col_mean[0]).max() < 10.0:
         left += 1
     right = 0
-    while right < int(w * 0.22) and col_std[w - 1 - right] < 6.0 and np.abs(col_mean[w - 1 - right] - col_mean[w - 1]).max() < 10.0:
+    while right < max_scan and col_std[w - 1 - right] < 6.0 and np.abs(col_mean[w - 1 - right] - col_mean[w - 1]).max() < 10.0:
         right += 1
     min_px = int(w * bar_min_ratio)
-    if left > 260 or right > 260:
-        return im_rgb
     if max(left, right) > 220 and abs(left - right) > 120:
         return im_rgb
-    if left >= min_px and right >= min_px and (w - left - right) >= int(w * 0.5):
-        print(f"[GammaDeck] Stripped solid pillarbox bars (left={left}px, right={right}px).")
-        return im_rgb.crop((left, 0, w - right, h))
-    return im_rgb
+    if left < min_px or right < min_px or (w - left - right) < int(w * 0.38):
+        return im_rgb
+
+    # Guard: verify side bands CONTRAST with inner top/bottom canvas (native margins != pillarboxes)
+    side_rgb = np.vstack([
+        arr[:, :left, :].reshape(-1, 3),
+        arr[:, w - right:, :].reshape(-1, 3),
+    ])
+    side_med = np.median(side_rgb, axis=0)
+    edge_h = max(8, min(24, int(h * 0.03)))
+    top_inner = arr[:edge_h, left:w - right, :].reshape(-1, 3)
+    bot_inner = arr[h - edge_h:, left:w - right, :].reshape(-1, 3)
+    top_med = np.median(top_inner, axis=0)
+    bot_med = np.median(bot_inner, axis=0)
+    top_max_diff = float(np.abs(side_med - top_med).max())
+    bot_max_diff = float(np.abs(side_med - bot_med).max())
+    top_euclid = float(np.linalg.norm(side_med - top_med))
+    bot_euclid = float(np.linalg.norm(side_med - bot_med))
+    matches_canvas = (
+        top_max_diff <= 28.0 or bot_max_diff <= 28.0
+        or top_euclid <= 40.0 or bot_euclid <= 40.0
+    )
+    if matches_canvas:
+        return im_rgb
+
+    print(f"[GammaDeck] Stripped solid pillarbox bars (left={left}px, right={right}px).")
+    return im_rgb.crop((left, 0, w - right, h))
 
 
 def _detect_uniform_edge_pad_rgb(im: Image.Image) -> tuple[int, int, int] | None:
@@ -419,7 +445,7 @@ def _detect_uniform_edge_pad_rgb(im: Image.Image) -> tuple[int, int, int] | None
     h, w, _ = arr_rgba.shape
     if w < 40 or h < 40:
         return None
-    strip_w = max(6, min(12, int(w * 0.02)))
+    strip_w = max(8, min(16, int(w * 0.02)))
     left_strip = arr_rgba[:, :strip_w, :].reshape(-1, 4)
     right_strip = arr_rgba[:, w - strip_w:, :].reshape(-1, 4)
     left_rgb = left_strip[left_strip[:, 3] >= 16][:, :3]
@@ -428,7 +454,7 @@ def _detect_uniform_edge_pad_rgb(im: Image.Image) -> tuple[int, int, int] | None
         return None
     left_std = float(left_rgb.std(axis=0).max())
     right_std = float(right_rgb.std(axis=0).max())
-    if left_std >= 12.0 or right_std >= 12.0:
+    if left_std > 14.0 or right_std > 14.0:
         return None
     left_med = np.median(left_rgb, axis=0)
     right_med = np.median(right_rgb, axis=0)
@@ -445,11 +471,11 @@ def _resize_pad_card(
     height: int,
     bg_rgb: tuple[int, int, int],
 ) -> str:
+    target_ratio = width / max(1.0, float(height))
     with Image.open(src_png) as im:
-        im_rgb = _strip_solid_side_bars(im.convert("RGB"))
+        im_rgb = _strip_solid_side_bars(im.convert("RGB"), target_ratio=target_ratio)
         sw, sh = im_rgb.size
         src_ratio = sw / max(1.0, float(sh))
-        target_ratio = width / max(1.0, float(height))
         is_off_ratio = abs(src_ratio - target_ratio) > 0.08
         if width > height and is_off_ratio:
             solid_rgb = _detect_uniform_edge_pad_rgb(im_rgb)
@@ -1119,6 +1145,118 @@ _SLIDE_PREFIX_RE = re.compile(
     r"^\s*(?:beat|slide|step|section|part|chapter)\s*\d+\s*(?:[—–\-:]\s*)+",
     re.IGNORECASE,
 )
+
+
+def resolve_burn_captions(payload: dict[str, Any] | None) -> bool:
+    """Resolve opt-in burn_captions flag across nested payload/config dicts (default False)."""
+    if not isinstance(payload, dict):
+        return False
+    sources: list[dict[str, Any]] = [payload]
+    cp = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else None
+    if cp:
+        sources.append(cp)
+        for nested in ("script_data", "data", "job_config", "course_meta", "brand_kit"):
+            sub = cp.get(nested)
+            if isinstance(sub, dict):
+                sources.append(sub)
+    for nested in ("script_data", "data", "job_config", "course_meta", "brand_kit"):
+        sub = payload.get(nested)
+        if isinstance(sub, dict):
+            sources.append(sub)
+
+    for src in sources:
+        for key in ("burn_captions", "burnCaptions"):
+            if key in src and src[key] is not None:
+                val = src[key]
+                if isinstance(val, bool):
+                    return val
+                low = str(val).strip().lower()
+                if low in ("true", "1", "yes", "on", "burned", "burn", "both"):
+                    return True
+                if low in ("false", "0", "no", "off", "srt_only", "sidecar"):
+                    return False
+        mode = str(src.get("captions_mode") or src.get("captionsMode") or "").strip().lower()
+        if mode in ("burned", "burn", "both"):
+            return True
+        if mode in ("srt_only", "sidecar", "off"):
+            return False
+    return False
+
+
+def _escape_ffmpeg_subtitles_path(path: str) -> str:
+    """Escape POSIX/Windows file path safely for FFmpeg subtitles= filter."""
+    s = str(path or "").replace("\\", "/")
+    s = s.replace(":", "\\:")
+    s = s.replace("'", "\\'")
+    s = s.replace("[", "\\[").replace("]", "\\]")
+    return s
+
+
+def build_burn_srt_ffmpeg_cmd(
+    input_mp4: str,
+    srt_path: str,
+    output_mp4: str,
+    lang: str = "en",
+) -> list[str]:
+    """Build broadcast-styled FFmpeg command burning SRT onto 1920x1080 MP4 with audio copy."""
+    lang_low = str(lang or "en").strip().lower()
+    font_name = "Noto Sans Devanagari" if lang_low.startswith(("hi", "mr")) else "Noto Sans"
+    esc_srt = _escape_ffmpeg_subtitles_path(os.path.abspath(srt_path))
+    style = (
+        f"FontName={font_name},FontSize=20,Alignment=2,"
+        "BorderStyle=4,BackColour=&H90000000,OutlineColour=&H90000000,"
+        "PrimaryColour=&H00FFFFFF,Outline=1,Shadow=0,MarginV=36,MarginL=80,MarginR=80"
+    )
+    vf = f"subtitles='{esc_srt}':force_style='{style}',setsar=1,format=yuv420p"
+    return [
+        "ffmpeg", "-y",
+        "-i", input_mp4,
+        "-vf", vf,
+        "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        output_mp4,
+    ]
+
+
+def burn_srt_onto_video(
+    input_mp4: str,
+    srt_path: str,
+    output_mp4: str,
+    lang: str = "en",
+) -> tuple[bool, str]:
+    """Fail-soft burn of synchronized SRT captions onto final MP4 (preserves clean MP4 on error)."""
+    if not os.path.isfile(input_mp4) or not os.path.isfile(srt_path):
+        print("[GammaDeck] Burn captions skipped (missing_input_or_srt); keeping clean MP4 + .srt", flush=True)
+        return (False, "missing_input_or_srt")
+    same_path = os.path.abspath(input_mp4) == os.path.abspath(output_mp4)
+    tmp_out = f"{output_mp4}.burned.tmp.mp4" if same_path else output_mp4
+    cmd = build_burn_srt_ffmpeg_cmd(input_mp4, srt_path, tmp_out, lang=lang)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if proc.returncode != 0 or not os.path.isfile(tmp_out) or os.path.getsize(tmp_out) <= 0:
+            err_tail = (proc.stderr or "").lower()
+            reason = "no_subtitles_filter" if ("no such filter" in err_tail or "libass" in err_tail) else f"ffmpeg_exit_{proc.returncode}"
+            if same_path and os.path.isfile(tmp_out):
+                try:
+                    os.remove(tmp_out)
+                except OSError:
+                    pass
+            print(f"[GammaDeck] Burn captions skipped ({reason}); keeping clean MP4 + .srt", flush=True)
+            return (False, reason)
+        if same_path:
+            os.replace(tmp_out, output_mp4)
+        return (True, "ok")
+    except Exception as exc:
+        if same_path and os.path.isfile(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
+        reason = type(exc).__name__
+        print(f"[GammaDeck] Burn captions skipped ({reason}); keeping clean MP4 + .srt", flush=True)
+        return (False, reason)
 
 
 def clean_slide_heading_label(heading: str) -> str:
