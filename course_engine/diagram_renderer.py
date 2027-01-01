@@ -23,13 +23,29 @@ DIAGRAM_MOTIFS: tuple[str, ...] = (
     "checklist_board",
 )
 
-_TIME_KW_RE = re.compile(r"\b(mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|secs?|seconds?|phase|schedule|timeline|deadline)\b", re.IGNORECASE)
+_CONCEPTUAL_MOTIFS: tuple[str, ...] = (
+    "step_pathway",
+    "comparison_split",
+    "cycle_loop",
+    "checklist_board",
+)
+
+_TIME_KW_RE = re.compile(
+    r"\b(sec|secs|seconds?|min|mins|minutes?|hr|hrs|hours?|day|days|week|weeks|month|months|year|years|hold|shelf|duration|timeline|schedule|phase|before|after)\b",
+    re.IGNORECASE,
+)
 _COMPARE_KW_RE = re.compile(r"\b(vs|versus|before|after|compare|mistake|avoid|wrong|right|better|difference)\b", re.IGNORECASE)
 _CYCLE_KW_RE = re.compile(r"\b(cycle|loop|repeat|retain|feedback|monitor|continuous|renew|workflow|ongoing)\b", re.IGNORECASE)
 _STEP_KW_RE = re.compile(r"\b(step|process|flow|stage|first|next|then|finally|roadmap|method|procedure)\b", re.IGNORECASE)
 _BAR_KW_RE = re.compile(r"\b(growth|metric|score|rate|volume|compare|trend|level|result|performance|share|ratio)\b", re.IGNORECASE)
 _CHECK_KW_RE = re.compile(r"\b(check|checklist|list|verify|ensure|require|document|rule|standard|item)\b", re.IGNORECASE)
 _NUMERIC_TOKEN_RE = re.compile(r"([₹$€£]?\s*\d+(?:\.\d+)?\s*(?:%|°C|°F|x|X|mins?|hr|hrs|days?|sec|kg|g|mg|L|K|M|B)?)")
+_LIST_INDEX_PREFIX_RE = re.compile(r"^\s*\d{1,2}\s*[.):\-–]\s*")
+_DANGLING_LABEL_WORDS = frozenset({
+    "a", "an", "the", "and", "or", "but", "of", "to", "for", "with", "in", "on", "at",
+    "by", "from", "as", "is", "are", "be", "not", "no", "than", "that", "this", "one",
+    "two", "three", "four", "five", "can", "may", "will", "into", "over", "under",
+})
 
 
 def parse_hex_rgb(val: str | None, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -61,22 +77,118 @@ def extract_first_kpi(heading: str, bullets: list[str]) -> tuple[str, float, str
     return (raw, num, unit, is_pct)
 
 
-def short_word_label(text: str, max_len: int = 12) -> str:
-    """Truncate cleanly at a word boundary without mid-word chopping."""
+def extract_numeric_bar_points(bullets: list[str], heading: str = "") -> list[tuple[str, str, float]]:
+    """Extract up to 4 real (label, display_val, numeric_val) points for bar_analytics.
+
+    Strips leading list indices like '1.'/'2)' so numbered qualitative bullets never trigger fake bars.
+    """
+    pts: list[tuple[str, str, float]] = []
+    seen_vals: set[tuple[str, float]] = set()
+    for raw_b in bullets or []:
+        b = _LIST_INDEX_PREFIX_RE.sub("", str(raw_b or "").strip()).strip()
+        if not b:
+            continue
+        m = _NUMERIC_TOKEN_RE.search(b)
+        if not m:
+            continue
+        disp = " ".join(m.group(1).split())
+        nm = re.search(r"(\d+(?:\.\d+)?)", disp)
+        if not nm:
+            continue
+        val = float(nm.group(1))
+        # Build clean concise label removing the numeric token
+        lbl = (b[:m.start()] + " " + b[m.end():]).strip(" ,:;-–—")
+        lbl = re.sub(r"\s+", " ", lbl).strip() or "Metric"
+        key = (lbl.lower(), val)
+        if key not in seen_vals:
+            seen_vals.add(key)
+            pts.append((lbl, disp, val))
+            if len(pts) >= 4:
+                break
+    return pts
+
+
+def has_explicit_time_cue(text: str) -> bool:
+    """Return True only when text contains explicit time/duration/schedule cues."""
+    blob = str(text or "")
+    if _TIME_KW_RE.search(blob):
+        return True
+    if re.search(r"\bstep\s+\d+\b", blob, re.IGNORECASE) and re.search(r"\d+\s*(?:s|m|h|d|sec|min|hr|day)", blob, re.IGNORECASE):
+        return True
+    return False
+
+
+def trim_clean_phrase(text: str, max_words: int = 8) -> str:
+    """Trim cleanly at a word/phrase boundary without dangling connectors or mid-word clips."""
     cleaned = re.sub(r"\s+", " ", str(text or "").strip())
     if not cleaned:
         return ""
     words = cleaned.split(" ")
+    if len(words) > max_words:
+        words = words[:max(1, max_words)]
+    while len(words) > 2:
+        last_clean = re.sub(r"[,;:.!?\"'()]+$", "", words[-1]).lower()
+        if last_clean in _DANGLING_LABEL_WORDS:
+            words.pop()
+        else:
+            break
+    out = " ".join(words).rstrip(" ,;:-–—")
+    return out
+
+
+def short_word_label(text: str, max_len: int = 12) -> str:
+    """Truncate cleanly at a word boundary without mid-word chopping or dangling connectors."""
+    cleaned = re.sub(r"\s+", " ", str(text or "").strip())
+    if not cleaned:
+        return ""
+    words = cleaned.split(" ")
+    picked: list[str] = []
     acc = ""
     for w in words:
         cand = f"{acc} {w}".strip() if acc else w
         if len(cand) <= max_len:
             acc = cand
-        elif not acc:
-            return w[: max_len - 1] + "…"
+            picked.append(w)
+        elif not picked:
+            return w[: max(1, max_len - 1)] + "…"
         else:
             break
-    return acc or words[0][:max_len]
+    while len(picked) > 2:
+        last_clean = re.sub(r"[,;:.!?\"'()]+$", "", picked[-1]).lower()
+        if last_clean in _DANGLING_LABEL_WORDS:
+            picked.pop()
+        else:
+            break
+    return " ".join(picked).rstrip(" ,;:-–—") or words[0][:max_len]
+
+
+def wrap_label_lines(
+    text: str,
+    fit_lines: Callable[[str, float, float, float, int], tuple[float, list[str]]],
+    max_fs: float,
+    min_fs: float,
+    max_w: float,
+    max_lines: int = 2,
+    max_words: int = 10,
+) -> tuple[float, list[str]]:
+    """Measure and wrap a label cleanly to at most max_lines without mid-word or dangling cuts."""
+    cleaned = re.sub(r"\s+", " ", str(text or "").strip())
+    if not cleaned:
+        return (min_fs, [])
+    # First try full cleaned text with auto-fit; only trim phrase if it genuinely overflows
+    fs, lines = fit_lines(cleaned, max_fs, min_fs, max_w, max_lines)
+    if lines:
+        joined_words = " ".join(lines).split()
+        orig_words = cleaned.split()
+        if len(joined_words) < len(orig_words):
+            trimmed = trim_clean_phrase(" ".join(orig_words[: len(joined_words) + 1]), max_words=max_words)
+            fs, lines = fit_lines(trimmed, max_fs, min_fs, max_w, max_lines)
+        if lines:
+            last_words = lines[-1].split()
+            while len(last_words) > 2 and re.sub(r"[,;:.!?\"'()]+$", "", last_words[-1]).lower() in _DANGLING_LABEL_WORDS:
+                last_words.pop()
+            lines[-1] = " ".join(last_words).rstrip(" ,;:-–—")
+    return (fs, [ln for ln in lines if ln])
 
 
 def _seed_hash(visual_seed: int, key: str) -> int:
@@ -90,31 +202,43 @@ def select_diagram_motif(
     visual_seed: int = 0,
     prev_motif: str | None = None,
 ) -> str:
-    """Deterministically select a universal cross-industry diagram motif without repeating prev_motif."""
+    """Deterministically select a motif strictly gated on real numeric/time cues."""
     blist = [str(b or "").strip() for b in (bullets or []) if str(b or "").strip()]
     blob = " ".join([str(heading or "")] + blist)
     has_num = is_numeric_kpi(blob)
+    has_time = has_explicit_time_cue(blob)
+    bar_pts = extract_numeric_bar_points(blist, heading)
+    has_bars = len(bar_pts) >= 2
 
     candidates: list[str] = []
-    if has_num and _TIME_KW_RE.search(blob):
+    if has_bars and _BAR_KW_RE.search(blob):
+        candidates.append("bar_analytics")
+    if has_num and has_time:
         candidates.append("timeline_clock")
     if has_num:
         candidates.append("radial_gauge")
+    if has_bars:
+        candidates.append("bar_analytics")
     if _COMPARE_KW_RE.search(blob):
         candidates.append("comparison_split")
     if _CYCLE_KW_RE.search(blob):
         candidates.append("cycle_loop")
-    if _TIME_KW_RE.search(blob):
+    if has_time:
         candidates.append("timeline_clock")
     if _STEP_KW_RE.search(blob):
         candidates.append("step_pathway")
-    if _BAR_KW_RE.search(blob):
-        candidates.append("bar_analytics")
     if _CHECK_KW_RE.search(blob):
         candidates.append("checklist_board")
 
-    # Fill remainder in deterministic seeded order (excluding radial_gauge if non-numeric)
-    base_pool = [m for m in DIAGRAM_MOTIFS if m != "radial_gauge" or has_num]
+    # Fallback pool strictly limited to conceptual motifs unless gated cues exist
+    base_pool = list(_CONCEPTUAL_MOTIFS)
+    if has_num:
+        base_pool.append("radial_gauge")
+    if has_time:
+        base_pool.append("timeline_clock")
+    if has_bars:
+        base_pool.append("bar_analytics")
+
     order_idx = _seed_hash(visual_seed, heading)
     rotated = [base_pool[(order_idx + i) % len(base_pool)] for i in range(len(base_pool))]
     for m in rotated:
@@ -196,7 +320,7 @@ def draw_diagram_stage(
     elif motif == "cycle_loop":
         _draw_cycle_loop(canvas, cx, cy, bullets, t, breathe, p_col, a_col, white_col, track_col, measure_text, draw_text, fit_lines)
     elif motif == "bar_analytics":
-        _draw_bar_analytics(canvas, rect, bullets, t, active_idx, p_col, a_col, white_col, muted_col, track_col, measure_text, draw_text)
+        _draw_bar_analytics(canvas, rect, heading, bullets, t, active_idx, p_col, a_col, white_col, muted_col, track_col, measure_text, draw_text, fit_lines)
     elif motif == "timeline_clock":
         _draw_timeline_clock(canvas, rect, cx, cy - 10.0, heading, bullets, t, p_col, a_col, white_col, muted_col, track_col, measure_text, draw_text, fit_lines)
     else:
@@ -261,22 +385,21 @@ def _draw_radial_gauge(canvas, rect, cx, cy, heading, bullets, t, eased, breathe
         draw_text(canvas, vlines[0], cx - vw * 0.5, cy + vsize * 0.34, vsize, skia.Paint(Color=white_col, AntiAlias=True))
 
     # Wrapped unit/context label cleanly underneath ring
-    sub = short_word_label(unit, 32)
-    if sub:
-        ssize, slines = fit_lines(sub, 26.0, 18.0, rect.width() - 80.0, 2)
+    if unit:
+        ssize, slines = wrap_label_lines(unit, fit_lines, 24.0, 17.0, rect.width() - 80.0, max_lines=2, max_words=10)
         for li, ln in enumerate(slines):
             sw = measure_text(ln, ssize)
-            draw_text(canvas, ln, cx - sw * 0.5, cy + r + 76.0 + li * (ssize + 8.0), ssize, skia.Paint(Color=muted_col, AntiAlias=True))
+            draw_text(canvas, ln, cx - sw * 0.5, cy + r + 72.0 + li * (ssize + 8.0), ssize, skia.Paint(Color=muted_col, AntiAlias=True))
 
 
 def _draw_step_pathway(canvas, rect, cx, cy, bullets, t, breathe, p_col, a_col, white_col, track_col, measure_text, draw_text, fit_lines) -> None:
-    labels = [short_word_label(b, 14) for b in bullets[:4]] or ["Input", "Process", "Output"]
+    labels = [re.sub(r"\s+", " ", str(b or "").strip()) for b in bullets[:4] if str(b or "").strip()] or ["Input", "Process", "Output"]
     n = max(2, len(labels))
     pad_y = 92.0
     top_y = rect.top() + pad_y
     bot_y = rect.bottom() - pad_y
     step_y = (bot_y - top_y) / max(1, n - 1)
-    line_x = rect.left() + 110.0
+    line_x = rect.left() + 100.0
 
     # Background track + animated vertical progress line
     canvas.drawLine(line_x, top_y, line_x, bot_y, skia.Paint(Color=track_col, StrokeWidth=8.0, StrokeCap=skia.Paint.kRound_Cap, AntiAlias=True))
@@ -290,24 +413,27 @@ def _draw_step_pathway(canvas, rect, cx, cy, bullets, t, breathe, p_col, a_col, 
         ny = top_y + i * step_y
         reached = t >= (i / max(1, n)) * 0.9
         is_act = i == active_i
-        rad = 30.0 if is_act else 24.0
+        rad = 28.0 if is_act else 22.0
         fill = a_col if is_act else (p_col if reached else skia.ColorSetRGB(30, 41, 59))
         canvas.drawCircle(line_x, ny, rad, skia.Paint(Color=fill, AntiAlias=True))
         canvas.drawCircle(line_x, ny, rad, skia.Paint(Color=white_col, Style=skia.Paint.kStroke_Style, StrokeWidth=3.0, AntiAlias=True))
         ntxt = str(i + 1)
-        nw = measure_text(ntxt, 24.0)
+        nw = measure_text(ntxt, 22.0)
         nc = skia.ColorSetRGB(15, 23, 42) if is_act else white_col
-        draw_text(canvas, ntxt, line_x - nw * 0.5, ny + 8.0, 24.0, skia.Paint(Color=nc, AntiAlias=True))
+        draw_text(canvas, ntxt, line_x - nw * 0.5, ny + 8.0, 22.0, skia.Paint(Color=nc, AntiAlias=True))
 
-        pill_x = line_x + 56.0
-        pill_w = rect.right() - 48.0 - pill_x
-        p_rect = skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(pill_x, ny - 30.0, pill_w, 60.0), 14, 14)
+        pill_x = line_x + 48.0
+        pill_w = rect.right() - 36.0 - pill_x
+        p_rect = skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(pill_x, ny - 36.0, pill_w, 72.0), 14, 14)
         p_bg = skia.ColorSetARGB(220 if is_act else 95, *(accent_rgb_from(a_col) if is_act else (255, 255, 255)))
         canvas.drawRRect(p_rect, skia.Paint(Color=p_bg, AntiAlias=True))
-        fs, lines = fit_lines(lbl, 24.0, 18.0, pill_w - 30.0, 1)
+        fs, lines = wrap_label_lines(lbl, fit_lines, 21.0, 16.0, pill_w - 28.0, max_lines=2, max_words=10)
         if lines:
             tc = skia.ColorSetRGB(15, 23, 42) if is_act else white_col
-            draw_text(canvas, lines[0], pill_x + 18.0, ny + fs * 0.34, fs, skia.Paint(Color=tc, AntiAlias=True))
+            lh = fs + 5.0
+            start_y = ny + fs * 0.34 - ((len(lines) - 1) * lh * 0.5)
+            for li, ln in enumerate(lines):
+                draw_text(canvas, ln, pill_x + 16.0, start_y + li * lh, fs, skia.Paint(Color=tc, AntiAlias=True))
 
 
 def accent_rgb_from(c: int) -> tuple[int, int, int]:
@@ -315,8 +441,8 @@ def accent_rgb_from(c: int) -> tuple[int, int, int]:
 
 
 def _draw_comparison_split(canvas, rect, cx, cy, bullets, t, breathe, p_col, a_col, white_col, muted_col, measure_text, draw_text, fit_lines) -> None:
-    l_lbl = short_word_label(bullets[0] if bullets else "Before", 18)
-    r_lbl = short_word_label(bullets[1] if len(bullets) > 1 else "After", 18)
+    l_lbl = re.sub(r"\s+", " ", str(bullets[0] if bullets else "Before").strip())
+    r_lbl = re.sub(r"\s+", " ", str(bullets[1] if len(bullets) > 1 else "After").strip())
     gap = 28.0
     card_w = (rect.width() - 96.0 - gap) * 0.5
     card_h = rect.height() * 0.58
@@ -346,10 +472,10 @@ def _draw_comparison_split(canvas, rect, cx, cy, bullets, t, breathe, p_col, a_c
             p.moveTo(ic_cx + 11.0, ic_cy - 11.0)
             p.lineTo(ic_cx - 11.0, ic_cy + 11.0)
         canvas.drawPath(p, skia.Paint(Color=white_col, Style=skia.Paint.kStroke_Style, StrokeWidth=5.0, StrokeCap=skia.Paint.kRound_Cap, AntiAlias=True))
-        fs, lines = fit_lines(lbl, 26.0, 18.0, card_w - 32.0, 2)
+        fs, lines = wrap_label_lines(lbl, fit_lines, 22.0, 16.0, card_w - 30.0, max_lines=2, max_words=8)
         for li, ln in enumerate(lines):
             lw = measure_text(ln, fs)
-            draw_text(canvas, ln, bx + (card_w - lw) * 0.5, top_y + lift + card_h * 0.68 + li * (fs + 8.0), fs, skia.Paint(Color=white_col, AntiAlias=True))
+            draw_text(canvas, ln, bx + (card_w - lw) * 0.5, top_y + lift + card_h * 0.66 + li * (fs + 7.0), fs, skia.Paint(Color=white_col, AntiAlias=True))
 
 
 def _draw_cycle_loop(canvas, cx, cy, bullets, t, breathe, p_col, a_col, white_col, track_col, measure_text, draw_text, fit_lines) -> None:
@@ -376,28 +502,34 @@ def _draw_cycle_loop(canvas, cx, cy, bullets, t, breathe, p_col, a_col, white_co
         nw = measure_text(ntxt, 22.0)
         draw_text(canvas, ntxt, nx - nw * 0.5, ny + 8.0, 22.0, skia.Paint(Color=(skia.ColorSetRGB(15, 23, 42) if i == active_i else white_col), AntiAlias=True))
 
-    lbl = short_word_label(bullets[active_i] if active_i < len(bullets) else "Cycle", 12)
-    fs, lines = fit_lines(lbl, 26.0, 18.0, r * 1.45, 2)
+    raw_lbl = bullets[active_i] if active_i < len(bullets) else "Cycle"
+    fs, lines = wrap_label_lines(raw_lbl, fit_lines, 22.0, 16.0, r * 1.48, max_lines=2, max_words=6)
     for li, ln in enumerate(lines):
         lw = measure_text(ln, fs)
         draw_text(canvas, ln, cx - lw * 0.5, cy + (li - (len(lines) - 1) * 0.5) * (fs + 6.0) + 8.0, fs, skia.Paint(Color=white_col, AntiAlias=True))
 
 
-def _draw_bar_analytics(canvas, rect, bullets, t, active_idx, p_col, a_col, white_col, muted_col, track_col, measure_text, draw_text) -> None:
-    count = 4
-    base_y = rect.bottom() - 108.0
-    max_h = rect.height() - 210.0
-    left_x = rect.left() + 72.0
-    usable_w = rect.width() - 144.0
+def _draw_bar_analytics(canvas, rect, heading, bullets, t, active_idx, p_col, a_col, white_col, muted_col, track_col, measure_text, draw_text, fit_lines) -> None:
+    pts_data = extract_numeric_bar_points(bullets, heading)
+    if len(pts_data) < 2:
+        # Never fabricate synthetic bars or P4 labels if fewer than 2 real metrics exist
+        _draw_checklist_board(canvas, rect, bullets, t, active_idx, p_col, a_col, white_col, muted_col, measure_text, draw_text, fit_lines)
+        return
+
+    count = len(pts_data)
+    base_y = rect.bottom() - 124.0
+    max_h = rect.height() - 240.0
+    left_x = rect.left() + 64.0
+    usable_w = rect.width() - 128.0
     gap = 28.0
     bw = (usable_w - gap * (count - 1)) / count
-    targets = [0.46, 0.68, 0.84, 0.96]
+    max_val = max(v for _, _, v in pts_data) or 1.0
 
     canvas.drawLine(left_x - 16.0, base_y, left_x + usable_w + 16.0, base_y, skia.Paint(Color=track_col, StrokeWidth=3.0, AntiAlias=True))
-    pts: list[tuple[float, float]] = []
-    for i in range(count):
+    for i, (raw_lbl, disp_val, val) in enumerate(pts_data):
+        norm = 0.22 + 0.70 * (max(0.0, val) / max_val)
         local = _ease_out_cubic(max(0.0, min(1.0, (t - i * 0.14) / 0.45)))
-        bh = max(14.0, max_h * targets[i] * local)
+        bh = max(18.0, max_h * norm * local)
         bx = left_x + i * (bw + gap)
         by = base_y - bh
         is_act = i == min(count - 1, int(t * count))
@@ -405,20 +537,17 @@ def _draw_bar_analytics(canvas, rect, bullets, t, active_idx, p_col, a_col, whit
             skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx, by, bw, bh), 12, 12),
             skia.Paint(Color=(a_col if is_act else p_col), AntiAlias=True),
         )
-        pts.append((bx + bw * 0.5, by - 14.0))
-        lbl = short_word_label(bullets[i] if i < len(bullets) else f"P{i + 1}", 8)
-        lw = measure_text(lbl, 19.0)
-        draw_text(canvas, lbl, bx + (bw - lw) * 0.5, base_y + 34.0, 19.0, skia.Paint(Color=(white_col if is_act else muted_col), AntiAlias=True))
+        # Real extracted value above each bar (zero fabricated trend line)
+        vfs, vlines = fit_lines(disp_val, 22.0, 16.0, bw + 12.0, 1)
+        if vlines:
+            vw = measure_text(vlines[0], vfs)
+            draw_text(canvas, vlines[0], bx + (bw - vw) * 0.5, by - 12.0, vfs, skia.Paint(Color=white_col, AntiAlias=True))
 
-    # Sweeping trend line across top of bars
-    if len(pts) > 1:
-        tp = skia.Path()
-        tp.moveTo(*pts[0])
-        for px, py in pts[1:]:
-            tp.lineTo(px, py)
-        canvas.drawPath(tp, skia.Paint(Color=white_col, Style=skia.Paint.kStroke_Style, StrokeWidth=4.0, StrokeCap=skia.Paint.kRound_Cap, StrokeJoin=skia.Paint.kRound_Join, AntiAlias=True))
-        cur_p = pts[min(len(pts) - 1, int(t * len(pts)))]
-        canvas.drawCircle(cur_p[0], cur_p[1], 8.0, skia.Paint(Color=a_col, AntiAlias=True))
+        # Clean wrapped label beneath each bar
+        lfs, llines = wrap_label_lines(raw_lbl, fit_lines, 18.0, 14.0, bw + 14.0, max_lines=2, max_words=5)
+        for li, ln in enumerate(llines):
+            lw = measure_text(ln, lfs)
+            draw_text(canvas, ln, bx + (bw - lw) * 0.5, base_y + 30.0 + li * (lfs + 4.0), lfs, skia.Paint(Color=(white_col if is_act else muted_col), AntiAlias=True))
 
 
 def _draw_timeline_clock(canvas, rect, cx, cy, heading, bullets, t, p_col, a_col, white_col, muted_col, track_col, measure_text, draw_text, fit_lines) -> None:
@@ -442,36 +571,39 @@ def _draw_timeline_clock(canvas, rect, cx, cy, heading, bullets, t, p_col, a_col
     canvas.drawLine(cx, cy, cx + (r - 34.0) * math.cos(hand_ang), cy + (r - 34.0) * math.sin(hand_ang), skia.Paint(Color=white_col, StrokeWidth=6.0, StrokeCap=skia.Paint.kRound_Cap, AntiAlias=True))
     canvas.drawCircle(cx, cy, 10.0, skia.Paint(Color=a_col, AntiAlias=True))
 
-    lbl = short_word_label(heading or (bullets[0] if bullets else "Timeline"), 24)
-    fs, lines = fit_lines(lbl, 26.0, 18.0, rect.width() - 80.0, 2)
+    lbl = str(heading or (bullets[0] if bullets else "Timeline")).strip()
+    fs, lines = wrap_label_lines(lbl, fit_lines, 24.0, 17.0, rect.width() - 80.0, max_lines=2, max_words=10)
     for li, ln in enumerate(lines):
         lw = measure_text(ln, fs)
-        draw_text(canvas, ln, cx - lw * 0.5, cy + r + 76.0 + li * (fs + 8.0), fs, skia.Paint(Color=white_col, AntiAlias=True))
+        draw_text(canvas, ln, cx - lw * 0.5, cy + r + 72.0 + li * (fs + 8.0), fs, skia.Paint(Color=white_col, AntiAlias=True))
 
 
 def _draw_checklist_board(canvas, rect, bullets, t, active_idx, p_col, a_col, white_col, muted_col, measure_text, draw_text, fit_lines) -> None:
-    items = [short_word_label(b, 20) for b in bullets[:4]] or ["Key Point 1", "Key Point 2", "Key Point 3"]
-    bx = rect.left() + 56.0
-    by = rect.top() + 72.0
-    bw = rect.width() - 112.0
-    bh = rect.height() - 144.0
+    items = [re.sub(r"\s+", " ", str(b or "").strip()) for b in bullets[:4] if str(b or "").strip()] or ["Key Point 1", "Key Point 2", "Key Point 3"]
+    bx = rect.left() + 48.0
+    by = rect.top() + 68.0
+    bw = rect.width() - 96.0
+    bh = rect.height() - 136.0
     canvas.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx, by, bw, bh), 20, 20), skia.Paint(Color=skia.ColorSetARGB(150, 15, 23, 42), AntiAlias=True))
     canvas.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx + bw * 0.34, by - 14.0, bw * 0.32, 28.0), 14, 14), skia.Paint(Color=a_col, AntiAlias=True))
     n = len(items)
-    row_h = (bh - 56.0) / max(1, n)
+    row_h = (bh - 52.0) / max(1, n)
     for i, lbl in enumerate(items):
-        ry = by + 34.0 + i * row_h + row_h * 0.5
+        ry = by + 32.0 + i * row_h + row_h * 0.5
         is_act = i == active_idx
         checked = t >= (i / max(1, n)) * 0.78
         if is_act:
-            canvas.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx + 18.0, ry - 30.0, bw - 36.0, 60.0), 12, 12), skia.Paint(Color=skia.ColorSetARGB(65, *accent_rgb_from(a_col)), AntiAlias=True))
-        canvas.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx + 36.0, ry - 16.0, 32.0, 32.0), 8, 8), skia.Paint(Color=(a_col if checked else skia.ColorSetRGB(51, 65, 85)), AntiAlias=True))
+            canvas.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx + 16.0, ry - 36.0, bw - 32.0, 72.0), 12, 12), skia.Paint(Color=skia.ColorSetARGB(65, *accent_rgb_from(a_col)), AntiAlias=True))
+        canvas.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(bx + 32.0, ry - 16.0, 32.0, 32.0), 8, 8), skia.Paint(Color=(a_col if checked else skia.ColorSetRGB(51, 65, 85)), AntiAlias=True))
         if checked:
             p = skia.Path()
-            p.moveTo(bx + 44.0, ry)
-            p.lineTo(bx + 50.0, ry + 7.0)
-            p.lineTo(bx + 61.0, ry - 7.0)
+            p.moveTo(bx + 40.0, ry)
+            p.lineTo(bx + 46.0, ry + 7.0)
+            p.lineTo(bx + 57.0, ry - 7.0)
             canvas.drawPath(p, skia.Paint(Color=skia.ColorSetRGB(15, 23, 42), Style=skia.Paint.kStroke_Style, StrokeWidth=4.0, StrokeCap=skia.Paint.kRound_Cap, AntiAlias=True))
-        fs, lines = fit_lines(lbl, 24.0, 18.0, bw - 116.0, 1)
+        fs, lines = wrap_label_lines(lbl, fit_lines, 21.0, 16.0, bw - 108.0, max_lines=2, max_words=10)
         if lines:
-            draw_text(canvas, lines[0], bx + 86.0, ry + fs * 0.34, fs, skia.Paint(Color=(white_col if is_act or checked else muted_col), AntiAlias=True))
+            lh = fs + 5.0
+            start_y = ry + fs * 0.34 - ((len(lines) - 1) * lh * 0.5)
+            for li, ln in enumerate(lines):
+                draw_text(canvas, ln, bx + 80.0, start_y + li * lh, fs, skia.Paint(Color=(white_col if is_act or checked else muted_col), AntiAlias=True))

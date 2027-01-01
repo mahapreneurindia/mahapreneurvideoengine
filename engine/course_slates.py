@@ -218,8 +218,11 @@ def _render_slate_pillow_fallback(
     inner_x = pad_x + 48
     inner_w = width - 2 * inner_x
     draw.text((inner_x, pad_y + 44), eyebrow, fill=(226, 232, 240, 230), font=eyebrow_font)
-    draw.rounded_rectangle([inner_x, pad_y + 100, inner_x + 380, pad_y + 154], radius=24, fill=(*accent, 255))
-    draw.text((inner_x + 22, pad_y + 112), pill_txt, fill=(11, 31, 58, 255), font=pill_font)
+    tb = draw.textbbox((0, 0), pill_txt, font=pill_font)
+    text_w = max(0, tb[2] - tb[0])
+    pill_w = min(inner_w, max(320, text_w + 56))
+    draw.rounded_rectangle([inner_x, pad_y + 100, inner_x + pill_w, pad_y + 154], radius=24, fill=(*accent, 255))
+    draw.text((inner_x + 28, pad_y + 112), pill_txt, fill=(11, 31, 58, 255), font=pill_font)
 
     y_cursor = pad_y + 200
     for line in wrap_slate_text(main_txt, title_font, inner_w):

@@ -47,6 +47,184 @@ def _load_payload(payload_file: str | None) -> dict:
     raise RuntimeError("No payload provided via --payload-file, COURSE_PAYLOAD_URL, COURSE_PAYLOAD_JSON, or JOB_CONFIG_URL.")
 
 
+def _resolve_effective_lesson_style(lesson: dict, payload: dict) -> str:
+    return (
+        str(
+            lesson.get("recommended_style")
+            or lesson.get("render_style")
+            or payload.get("render_style")
+            or os.getenv("RENDER_STYLE")
+            or ""
+        )
+        .strip()
+        .lower()
+    )
+
+
+def _try_render_gamma_lesson(
+    *,
+    payload: dict,
+    lesson: dict,
+    chapters: list[dict],
+    timeline: list[dict],
+    lesson_audio: str,
+    lesson_dir: str,
+    out_mp4: str,
+    course_title: str,
+    lesson_title: str,
+    lesson_index: int,
+    total_lessons: int,
+    include_intro: bool,
+    include_outro: bool,
+    outro_cta: str,
+    next_lesson_title: str,
+    logo_backdrop: str,
+    brand_kit: dict,
+    language: str,
+    voice_provider: str,
+    bgm_enabled: bool,
+) -> tuple[bool, str, dict, str]:
+    """Attempt Playwright-free GammaDeck lesson render. Returns (ok, srt_content, render_qa, fail_reason)."""
+    from engine.course_slates import parse_course_meta, splice_course_slates_onto_video
+    from engine.gamma_deck import (
+        extract_gamma_options,
+        generate_gamma_deck_pngs,
+        render_gamma_deck_video,
+        resolve_gamma_api_key,
+        resolve_logo_backdrop,
+        write_gamma_srt,
+    )
+
+    merged_ctx: dict = dict(payload)
+    merged_ctx["chapters"] = chapters
+    merged_ctx["language"] = lesson.get("gammaLanguage") or lesson.get("language") or payload.get("gammaLanguage") or language
+    merged_ctx["ttsLanguageCode"] = lesson.get("ttsLanguageCode") or payload.get("ttsLanguageCode") or language
+    merged_ctx["brand_kit"] = brand_kit
+    for k in (
+        "gamma_template_id", "gamma_template_url", "gamma_theme_id", "gamma_theme_hint",
+        "detected_subject", "locked_facts", "fact_refs", "logo_backdrop", "pronunciation_overrides",
+    ):
+        if lesson.get(k) is not None:
+            merged_ctx[k] = lesson.get(k)
+
+    gamma_api_key = resolve_gamma_api_key(merged_ctx)
+    if not gamma_api_key:
+        return (False, "", {}, "missing_gamma_api_key")
+
+    gamma_opts = extract_gamma_options(merged_ctx)
+    eff_backdrop = resolve_logo_backdrop(brand_kit, merged_ctx) if logo_backdrop == "auto" else logo_backdrop
+    theme = {
+        "name": str(lesson.get("theme") or payload.get("theme") or "business_pro"),
+        "primary": str(brand_kit.get("primary_color") or brand_kit.get("brand_primary_color") or "#0F766E"),
+        "accent": str(brand_kit.get("accent_color") or brand_kit.get("brand_accent_color") or "#F59E0B"),
+        "header_pill": str(brand_kit.get("brand_name") or ""),
+    }
+    locked_facts = list(lesson.get("locked_facts") or lesson.get("fact_refs") or payload.get("locked_facts") or payload.get("fact_refs") or [])
+
+    try:
+        png_cards = generate_gamma_deck_pngs(
+            video_title=lesson_title,
+            chapters=chapters,
+            aspect_ratio="16:9",
+            gamma_api_key=gamma_api_key,
+            work_dir=lesson_dir,
+            theme=theme,
+            brand_kit=brand_kit,
+            gamma_template_id=str(gamma_opts.get("gamma_template_id") or ""),
+            gamma_theme_id=str(gamma_opts.get("gamma_theme_id") or ""),
+            gamma_theme_hint=str(gamma_opts.get("gamma_theme_hint") or ""),
+            detected_subject=str(gamma_opts.get("detected_subject") or ""),
+            language=str(gamma_opts.get("language") or "English"),
+            language_code=str(gamma_opts.get("language_code") or "en"),
+            locked_facts=locked_facts or None,
+        )
+        if not png_cards:
+            return (False, "", {}, "empty_gamma_cards")
+
+        # Keep Playwright-free inside render_course_batch.yml
+        has_playwright = False
+        try:
+            import importlib.util
+            has_playwright = importlib.util.find_spec("playwright") is not None
+        except Exception:
+            has_playwright = False
+
+        body_mp4 = os.path.join(lesson_dir, "gamma_body.mp4")
+        meta = render_gamma_deck_video(
+            png_cards=png_cards,
+            timeline_items=timeline,
+            theme_name=theme["name"],
+            theme=theme,
+            canvas_w=1920,
+            canvas_h=1080,
+            work_dir=lesson_dir,
+            master_audio_path=lesson_audio,
+            output_mp4=body_mp4,
+            bgm_enabled=bgm_enabled,
+            brand_kit=brand_kit,
+            enable_stat_overlays=has_playwright,
+            logo_backdrop=eff_backdrop,
+            locked_facts=locked_facts or None,
+        )
+        srt_path = str(meta.get("srt_path") or os.path.join(lesson_dir, "captions.srt"))
+        intro_offset = 0.0
+        final_src = body_mp4
+        course_meta = parse_course_meta({
+            "course_title": course_title,
+            "lesson_number": lesson_index,
+            "total_lessons": total_lessons,
+            "lesson_title": lesson_title,
+            "next_lesson_title": next_lesson_title,
+            "include_intro": include_intro,
+            "include_outro": include_outro,
+            "outro_cta": outro_cta,
+        })
+        if course_meta and (include_intro or include_outro):
+            stitched = splice_course_slates_onto_video(
+                body_mp4=body_mp4,
+                out_mp4=out_mp4,
+                course_meta=course_meta,
+                theme=theme,
+                brand_kit=brand_kit,
+                width=1920,
+                height=1080,
+                work_dir=lesson_dir,
+            )
+            if isinstance(stitched, dict):
+                final_src = str(stitched.get("output_mp4") or out_mp4)
+                intro_offset = float(stitched.get("intro_offset_sec") or 0.0)
+            else:
+                final_src = str(stitched or body_mp4)
+        if os.path.abspath(final_src) != os.path.abspath(out_mp4) and os.path.isfile(final_src):
+            import shutil
+            shutil.copy2(final_src, out_mp4)
+
+        if not os.path.isfile(out_mp4) or os.path.getsize(out_mp4) <= 0:
+            return (False, "", {}, "missing_output_mp4")
+
+        if intro_offset > 0 or not os.path.isfile(srt_path):
+            write_gamma_srt(timeline, srt_path, intro_offset_sec=intro_offset)
+        srt_content = ""
+        if os.path.isfile(srt_path):
+            with open(srt_path, "r", encoding="utf-8", errors="replace") as sf:
+                srt_content = sf.read()
+
+        render_qa = {
+            "renderer": "gamma_deck",
+            "lang": str(gamma_opts.get("language_code") or language),
+            "tts_provider": voice_provider,
+            "logo_backdrop": eff_backdrop,
+            "cards": len(png_cards),
+            "intro": bool(include_intro),
+            "outro": bool(include_outro),
+            "overlays": int(meta.get("overlays_applied") or 0),
+        }
+        return (True, srt_content, render_qa, "")
+    except Exception as exc:
+        reason = f"{type(exc).__name__}"
+        return (False, "", {}, reason)
+
+
 def _post_webhook(
     callback_url: str | None,
     webhook_secret: str | None,
@@ -356,7 +534,19 @@ def main() -> None:
             lesson_audio = _build_lesson_audio(audio_files, cursor, lesson_dir, bg_music_enabled)
             out_mp4 = os.path.join(lesson_dir, f"lesson_{mod_num}_{les_num}.mp4")
 
-            _bk = payload.get("brand_kit") if isinstance(payload.get("brand_kit"), dict) else {}
+            _bk = dict(payload.get("brand_kit")) if isinstance(payload.get("brand_kit"), dict) else {}
+            if isinstance(lesson.get("brand_kit"), dict):
+                _bk.update(lesson["brand_kit"])
+            for _src_k, _dst_k in (
+                ("brand_name", "brand_name"),
+                ("brand_logo_url", "brand_logo_url"),
+                ("brand_primary_color", "primary_color"),
+                ("brand_accent_color", "accent_color"),
+                ("primary_color", "primary_color"),
+                ("accent_color", "accent_color"),
+            ):
+                if not _bk.get(_dst_k) and (lesson.get(_src_k) or payload.get(_src_k)):
+                    _bk[_dst_k] = lesson.get(_src_k) or payload.get(_src_k)
             _include_intro = bool(
                 lesson["include_intro"]
                 if "include_intro" in lesson
@@ -375,43 +565,84 @@ def main() -> None:
             _logo_backdrop = str(
                 _bk.get("logo_backdrop")
                 or _bk.get("logoBackdrop")
+                or lesson.get("logo_backdrop")
                 or payload.get("logo_backdrop")
                 or payload.get("logoBackdrop")
                 or payload.get("brand_logo_backdrop")
                 or "auto"
             ).strip()
-            render_lesson_video(
-                lesson_meta={
-                    "course_title": course_title,
-                    "lesson_title": lesson_title,
-                    "module_number": mod_num,
-                    "lesson_number": les_num,
-                    "lesson_index": int(lesson.get("lesson_index") or (idx + 1)),
-                    "total_lessons": int(lesson.get("total_lessons") or payload.get("total_lessons") or len(lessons)),
-                    "include_intro": _include_intro,
-                    "include_outro": _include_outro,
-                    "outro_cta": str(lesson.get("outro_cta") or payload.get("outro_cta") or "").strip(),
-                    "next_lesson_title": _next_lesson_title,
-                    "brand_name": str(_bk.get("brand_name") or payload.get("brand_name") or ""),
-                    "logo_backdrop": _logo_backdrop,
-                    "primary_color": str(_bk.get("primary_color") or payload.get("primary_color") or ""),
-                    "accent_color": str(_bk.get("accent_color") or payload.get("accent_color") or ""),
-                    "visual_seed": int(
-                        hashlib.sha256(f"{course_project_id}:{lesson_id}".encode("utf-8")).hexdigest()[:8],
-                        16,
+            _lesson_idx = int(lesson.get("lesson_index") or (idx + 1))
+            _total_lessons = int(lesson.get("total_lessons") or payload.get("total_lessons") or len(lessons))
+            _outro_cta = str(lesson.get("outro_cta") or payload.get("outro_cta") or "").strip()
+            _eff_style = _resolve_effective_lesson_style(lesson, payload)
+            _srt_content = ""
+            _render_qa: dict = {"renderer": "skia_slides", "lang": language, "tts_provider": voice_provider}
+            _gamma_ok = False
+            if _eff_style == "gamma_deck":
+                _gamma_ok, _srt_content, _g_qa, _g_reason = _try_render_gamma_lesson(
+                    payload=payload,
+                    lesson=lesson,
+                    chapters=chapters,
+                    timeline=timeline,
+                    lesson_audio=lesson_audio,
+                    lesson_dir=lesson_dir,
+                    out_mp4=out_mp4,
+                    course_title=course_title,
+                    lesson_title=lesson_title,
+                    lesson_index=_lesson_idx,
+                    total_lessons=_total_lessons,
+                    include_intro=_include_intro,
+                    include_outro=_include_outro,
+                    outro_cta=_outro_cta,
+                    next_lesson_title=_next_lesson_title,
+                    logo_backdrop=_logo_backdrop,
+                    brand_kit=_bk,
+                    language=language,
+                    voice_provider=voice_provider,
+                    bgm_enabled=bg_music_enabled,
+                )
+                if _gamma_ok:
+                    _render_qa = _g_qa
+                else:
+                    print(
+                        f"[CourseBatch] GammaDeck unavailable/failed ({_g_reason}); falling back to Skia slides",
+                        flush=True,
                     )
-                    & 0x7FFFFFFF,
-                },
-                timeline=timeline,
-                audio_path=lesson_audio,
-                total_duration=cursor,
-                output_path=out_mp4,
-            )
+                    _render_qa["fallback_reason"] = _g_reason
+
+            if not _gamma_ok:
+                render_lesson_video(
+                    lesson_meta={
+                        "course_title": course_title,
+                        "lesson_title": lesson_title,
+                        "module_number": mod_num,
+                        "lesson_number": les_num,
+                        "lesson_index": _lesson_idx,
+                        "total_lessons": _total_lessons,
+                        "include_intro": _include_intro,
+                        "include_outro": _include_outro,
+                        "outro_cta": _outro_cta,
+                        "next_lesson_title": _next_lesson_title,
+                        "brand_name": str(_bk.get("brand_name") or payload.get("brand_name") or ""),
+                        "logo_backdrop": _logo_backdrop,
+                        "primary_color": str(_bk.get("primary_color") or payload.get("primary_color") or ""),
+                        "accent_color": str(_bk.get("accent_color") or payload.get("accent_color") or ""),
+                        "visual_seed": int(
+                            hashlib.sha256(f"{course_project_id}:{lesson_id}".encode("utf-8")).hexdigest()[:8],
+                            16,
+                        )
+                        & 0x7FFFFFFF,
+                    },
+                    timeline=timeline,
+                    audio_path=lesson_audio,
+                    total_duration=cursor,
+                    output_path=out_mp4,
+                )
             print(
-                f"[RenderQA] path=course_engine lang={language} tts_provider={voice_provider} "
+                f"[RenderQA] path={_render_qa.get('renderer', 'course_engine')} lang={language} tts_provider={voice_provider} "
                 f"sarvam_reason=logged_per_chapter rules_skipped=0 logo_backdrop={_logo_backdrop} "
                 f"watermark={bool(_bk.get('brand_name') or payload.get('brand_name'))} "
-                f"gamma_condensed=False overlays=0 intro={_include_intro} outro={_include_outro}",
+                f"gamma_condensed=False overlays={_render_qa.get('overlays', 0)} intro={_include_intro} outro={_include_outro}",
                 flush=True,
             )
 
@@ -428,16 +659,20 @@ def main() -> None:
                 job_token=active_job_token,
             )
 
+            _webhook_body = {
+                "course_project_id": course_project_id,
+                "lesson_id": lesson_id,
+                "tenant_id": tenant_id,
+                "status": "completed",
+                "video_url": video_url,
+                "render_qa": _render_qa,
+            }
+            if _srt_content:
+                _webhook_body["srt_content"] = _srt_content
             _post_webhook(
                 callback_url,
                 webhook_secret,
-                {
-                    "course_project_id": course_project_id,
-                    "lesson_id": lesson_id,
-                    "tenant_id": tenant_id,
-                    "status": "completed",
-                    "video_url": video_url,
-                },
+                _webhook_body,
                 job_token=active_job_token,
                 output_path=out_mp4,
             )

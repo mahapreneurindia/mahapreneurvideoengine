@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -239,6 +240,86 @@ class TestCourseBatchManifest(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 render_course_main()
         self.assertEqual(ctx.exception.code, 1)
+
+    def test_gamma_deck_routing_and_skia_fallback_in_course_batch(self) -> None:
+        fake_payload = {
+            "course_project_id": "proj_gamma_1",
+            "tenant_id": "tenant_beta",
+            "render_style": "gamma_deck",
+            "lessons": [
+                {
+                    "lesson_id": "les_g1",
+                    "module_number": 1,
+                    "lesson_number": 1,
+                    "lesson_title": "Gamma Lesson",
+                    "recommended_style": "gamma_deck",
+                    "chapters": [{"heading": "Intro", "narration": "Keep verified records."}],
+                }
+            ],
+        }
+        hook_bodies: list[dict] = []
+
+        def _fake_tts(text, output_path, **kwargs):
+            with open(output_path, "wb") as f:
+                f.write(b"RIFF")
+            return output_path, 2.0
+
+        def _fake_audio(audio_files, dur, lesson_dir, bgm):
+            p = os.path.join(lesson_dir, "mix.wav")
+            with open(p, "wb") as f:
+                f.write(b"RIFF")
+            return p
+
+        def _fake_gamma_success(**kwargs):
+            out_p = kwargs["out_mp4"]
+            with open(out_p, "wb") as f:
+                f.write(b"\x00\x00\x00\x18ftyp")
+            return (True, "1\n00:00:00,000 --> 00:00:02,000\nKeep verified records.\n", {"renderer": "gamma_deck", "cards": 1}, "")
+
+        def _fake_skia(**kwargs):
+            out_p = kwargs["output_path"]
+            with open(out_p, "wb") as f:
+                f.write(b"\x00\x00\x00\x18ftyp")
+            return out_p
+
+        def _capture_hook(url, secret, body, **kwargs):
+            hook_bodies.append(body)
+
+        with tempfile.TemporaryDirectory() as td:
+            # Case 1: GammaDeck succeeds -> webhook includes srt_content + render_qa(renderer=gamma_deck)
+            with patch("course_engine.render_course.WORK_DIR", td), \
+                 patch("course_engine.render_course._load_payload", return_value=fake_payload), \
+                 patch("engine.job_config.hydrate_payload_from_job_config", side_effect=lambda p: p), \
+                 patch("course_engine.render_course.synthesize_chapter_audio", side_effect=_fake_tts), \
+                 patch("course_engine.render_course._build_lesson_audio", side_effect=_fake_audio), \
+                 patch("course_engine.render_course._try_render_gamma_lesson", side_effect=_fake_gamma_success), \
+                 patch("course_engine.render_course.render_lesson_video", side_effect=_fake_skia) as mock_skia, \
+                 patch("course_engine.render_course._upload_to_supabase", return_value="https://cdn.example.com/g1.mp4"), \
+                 patch("course_engine.render_course._post_webhook", side_effect=_capture_hook), \
+                 patch.object(sys, "argv", ["render_course.py"]):
+                render_course_main()
+            mock_skia.assert_not_called()
+            completed = [b for b in hook_bodies if b.get("status") == "completed"][-1]
+            self.assertEqual(completed["render_qa"]["renderer"], "gamma_deck")
+            self.assertIn("Keep verified records.", completed["srt_content"])
+
+            # Case 2: GammaDeck fails -> automatically falls back to Skia render_lesson_video()
+            hook_bodies.clear()
+            with patch("course_engine.render_course.WORK_DIR", td), \
+                 patch("course_engine.render_course._load_payload", return_value=fake_payload), \
+                 patch("engine.job_config.hydrate_payload_from_job_config", side_effect=lambda p: p), \
+                 patch("course_engine.render_course.synthesize_chapter_audio", side_effect=_fake_tts), \
+                 patch("course_engine.render_course._build_lesson_audio", side_effect=_fake_audio), \
+                 patch("course_engine.render_course._try_render_gamma_lesson", return_value=(False, "", {}, "missing_gamma_api_key")), \
+                 patch("course_engine.render_course.render_lesson_video", side_effect=_fake_skia) as mock_skia, \
+                 patch("course_engine.render_course._upload_to_supabase", return_value="https://cdn.example.com/s1.mp4"), \
+                 patch("course_engine.render_course._post_webhook", side_effect=_capture_hook), \
+                 patch.object(sys, "argv", ["render_course.py"]):
+                render_course_main()
+            mock_skia.assert_called_once()
+            completed_fb = [b for b in hook_bodies if b.get("status") == "completed"][-1]
+            self.assertEqual(completed_fb["render_qa"]["renderer"], "skia_slides")
+            self.assertEqual(completed_fb["render_qa"]["fallback_reason"], "missing_gamma_api_key")
 
 
 if __name__ == "__main__":

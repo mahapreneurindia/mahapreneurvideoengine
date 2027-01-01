@@ -15,8 +15,11 @@ import skia
 from course_engine.diagram_renderer import (
     DIAGRAM_MOTIFS,
     draw_diagram_stage,
+    extract_numeric_bar_points,
     is_numeric_kpi,
     select_diagram_motif,
+    trim_clean_phrase,
+    wrap_label_lines,
 )
 from course_engine.slide_renderer import (
     HEIGHT,
@@ -259,6 +262,126 @@ class TestCourseSlideRenderer(unittest.TestCase):
             self.assertIn("sample_rate=48000", probe)
             dur_line = [ln for ln in probe.splitlines() if ln.startswith("duration=")][0]
             self.assertGreaterEqual(float(dur_line.split("=", 1)[1]), 5.8)
+
+    def test_qualitative_motif_gating_no_fake_p4_and_clean_label_wrapping(self) -> None:
+        qual_bullets = [
+            "Looks fine is not verified",
+            "Texture felt slightly unusual",
+            "Trap: sanitary and clear appearance",
+        ]
+        for seed in range(50):
+            m = select_diagram_motif("Three Hidden Factors", qual_bullets, visual_seed=seed)
+            self.assertNotIn(m, ("bar_analytics", "radial_gauge", "timeline_clock"))
+            self.assertIn(m, ("step_pathway", "comparison_split", "cycle_loop", "checklist_board"))
+
+        # Numbered qualitative bullets ('1.', '2.') must NOT trigger fake bar charts
+        num_qual = ["1. Visual appearance", "2. Surface texture", "3. Odor check"]
+        self.assertEqual(extract_numeric_bar_points(num_qual), [])
+        self.assertNotEqual(select_diagram_motif("Inspection Steps", num_qual, visual_seed=9), "bar_analytics")
+
+        # 3-point real numeric beat extracts exactly 3 bars (zero P4 padding)
+        real_3 = ["Batch A: 42%", "Batch B: 68%", "Batch C: 85%"]
+        pts = extract_numeric_bar_points(real_3)
+        self.assertEqual(len(pts), 3)
+        self.assertEqual([d for _, d, _ in pts], ["42%", "68%", "85%"])
+
+        # Render both 3-bar numeric and qualitative beats without exceptions or 'P4'
+        font = skia.Font(skia.Typeface.MakeDefault(), 20)
+        drawn_strings: list[str] = []
+
+        def measure_text(s: str, size: float) -> float:
+            font.setSize(size)
+            return float(font.measureText(s))
+
+        def draw_text(canvas: skia.Canvas, s: str, x: float, y: float, size: float, paint: skia.Paint) -> None:
+            drawn_strings.append(s)
+            font.setSize(size)
+            canvas.drawString(s, x, y, font, paint)
+
+        def fit_lines(s: str, max_fs: float, min_fs: float, max_w: float, max_lines: int) -> tuple[float, list[str]]:
+            words = s.split()
+            if not words:
+                return (min_fs, [])
+            font.setSize(min_fs)
+            if font.measureText(s) <= max_w or max_lines == 1:
+                return (min_fs, [s])
+            mid = max(1, len(words) // 2)
+            return (min_fs, [" ".join(words[:mid]), " ".join(words[mid:])])
+
+        surf = skia.Surface(WIDTH, HEIGHT)
+        rect = skia.Rect.MakeLTRB(1168, 220, 1828, 920)
+        draw_diagram_stage(
+            surf.getCanvas(),
+            rect,
+            "bar_analytics",
+            "Score Comparison",
+            real_3,
+            0.8,
+            measure_text=measure_text,
+            draw_text=draw_text,
+            fit_lines=fit_lines,
+        )
+        self.assertNotIn("P4", drawn_strings)
+        self.assertIn("42%", drawn_strings)
+        self.assertIn("68%", drawn_strings)
+        self.assertIn("85%", drawn_strings)
+
+        # Clean phrase trimming & wrapping never ends on dangling connectors
+        trimmed = trim_clean_phrase("One Batch, Two Different Verdicts and More", max_words=6)
+        self.assertFalse(trimmed.lower().endswith((" and", " two", " not", " of", " is")))
+        _, lines = wrap_label_lines("Add test, limit and frequency across batches", fit_lines, 22.0, 16.0, 320.0, max_lines=2, max_words=7)
+        self.assertTrue(lines)
+        self.assertFalse(lines[-1].lower().endswith((" and", " or", " of", " the", " to", " for", " is", " not")))
+
+    def test_course_slate_pill_width_fits_double_digit_up_next(self) -> None:
+        from PIL import Image, ImageDraw
+        from engine.course_slates import _load_devanagari_font, _render_slate_pillow_fallback
+
+        pill_txt = "UP NEXT · LESSON 13 OF 20"
+        with tempfile.TemporaryDirectory() as td:
+            out_mp4 = os.path.join(td, "slate.mp4")
+            captured_png: dict[str, tuple[int, int, int, int]] = {}
+            orig_save = Image.Image.save
+
+            def _spy_save(self_im, fp, *args, **kwargs):
+                if isinstance(fp, str) and fp.endswith(".png"):
+                    # Verify pill width using exact Pillow font measurement
+                    probe_draw = ImageDraw.Draw(self_im)
+                    pf = _load_devanagari_font(24)
+                    tb = probe_draw.textbbox((0, 0), pill_txt, font=pf)
+                    captured_png["text_w"] = (tb[2] - tb[0], 0, 0, 0)
+                    # Measure accent-colored pixels across pill row (pad_y + 127)
+                    w, h = self_im.size
+                    row_y = 60 + 127
+                    xs = [x for x in range(w) if self_im.getpixel((x, row_y))[0] > 200 and self_im.getpixel((x, row_y))[2] < 80]
+                    if xs:
+                        captured_png["pill_span"] = (min(xs), max(xs), max(xs) - min(xs) + 1, 0)
+                return orig_save(self_im, fp, *args, **kwargs)
+
+            with patch.object(Image.Image, "save", _spy_save), \
+                 patch("engine.course_slates.subprocess.run") as mock_run:
+                mock_run.return_value = MagicMock(returncode=0)
+                _render_slate_pillow_fallback(
+                    {
+                        "mode": "outro_next",
+                        "course_title": "Systems Foundations",
+                        "lesson_number": 12,
+                        "total_lessons": 20,
+                        "next_lesson_title": "Verification Controls",
+                        "accent_color": "#F59E0B",
+                        "primary_color": "#0F766E",
+                    },
+                    1920,
+                    1080,
+                    2.5,
+                    out_mp4,
+                    td,
+                )
+            self.assertIn("text_w", captured_png)
+            self.assertIn("pill_span", captured_png)
+            text_w = captured_png["text_w"][0]
+            pill_w = captured_png["pill_span"][2]
+            self.assertGreaterEqual(pill_w, text_w + 48)
 
 
 if __name__ == "__main__":
