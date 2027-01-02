@@ -54,6 +54,7 @@ jobs:
     outputs:
       is_long_form: ${{ steps.plan.outputs.is_long_form }}
       chapter_indices: ${{ steps.plan.outputs.chapter_indices }}
+      render_style: ${{ steps.plan.outputs.render_style }}
     steps:
       - name: Plan Render Mode & Chapter Matrix
         id: plan
@@ -131,16 +132,19 @@ jobs:
           sd = pdata.get("script_data") if isinstance(pdata.get("script_data"), dict) else {}
           mode = str(sd.get("mode") or pdata.get("mode") or "").strip().lower()
           ar = str(sd.get("aspect_ratio") or sd.get("aspectRatio") or pdata.get("aspect_ratio") or pdata.get("aspectRatio") or "16:9").strip()
+          r_style = str(sd.get("render_style") or pdata.get("render_style") or "").strip().lower()
           chapters = sd.get("chapters") or pdata.get("chapters") or []
           if not isinstance(chapters, list):
               chapters = []
 
-          is_lf = (mode == "long_form" and ar == "16:9" and len(chapters) > 1)
+          # Never fan out gamma_deck into N parallel 2D chapter renders; keep one cohesive Gamma deck
+          is_lf = (mode == "long_form" and ar == "16:9" and len(chapters) > 1 and r_style != "gamma_deck")
           indices = list(range(len(chapters))) if is_lf else []
-          print(f"[PlanJob] mode={mode or 'default'} aspect={ar} chapters={len(chapters)} is_long_form={is_lf}")
+          print(f"[PlanJob] mode={mode or 'default'} style={r_style or 'default'} aspect={ar} chapters={len(chapters)} is_long_form={is_lf}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh_out:
               gh_out.write(f"is_long_form={'true' if is_lf else 'false'}\n")
               gh_out.write(f"chapter_indices={json.dumps(indices)}\n")
+              gh_out.write(f"render_style={r_style}\n")
           PYEOF
 
   build-and-upload:
@@ -538,7 +542,7 @@ jobs:
           JOB_CONFIG_URL: ${{ github.event.client_payload.job_config_url || '' }}
           MANIFEST_VERSION: ${{ inputs.manifest_version || github.event.client_payload.manifest_version || '' }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
-          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
+          RENDER_STYLE: ${{ needs.plan-job.outputs.render_style || inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
           PACING_PRESET: ${{ inputs.pacing_preset || github.event.client_payload.pacing_preset || 'standard' }}
         run: |
@@ -655,7 +659,7 @@ jobs:
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           INPUT_PAYLOAD_JSON: ${{ inputs.payload_json }}
           CHAPTER_INDICES_JSON: ${{ needs.plan-job.outputs.chapter_indices }}
-          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
+          RENDER_STYLE: ${{ needs.plan-job.outputs.render_style || inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
         run: |
           mkdir -p /tmp/video-job
@@ -748,7 +752,7 @@ jobs:
           TENANT_ID: ${{ github.event.client_payload.tenant_id || github.event.client_payload.tenantId }}
           CHAPTER_STATUS: ${{ needs.render-chapter.result }}
           STEP_STATUS: ${{ job.status }}
-          RENDER_STYLE: ${{ inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
+          RENDER_STYLE: ${{ needs.plan-job.outputs.render_style || inputs.render_style || github.event.client_payload.render_style || '2d_animation' }}
           VIDEO_THEME: ${{ inputs.theme || github.event.client_payload.theme || 'auto' }}
         run: |
           if [ "$CHAPTER_STATUS" == "success" ] && [ "$STEP_STATUS" == "success" ]; then

@@ -63,11 +63,21 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
     )
 
     if not raw and not is_series:
+        has_real_course_fields = any(
+            _pick_any(*grp) is not None
+            for grp in (
+                ("course_title", "courseTitle"),
+                ("total_lessons", "totalLessons"),
+                ("lesson_number", "lesson_index", "lessonIndex"),
+                ("lesson_title", "lessonTitle"),
+                ("next_lesson_title", "nextLessonTitle"),
+            )
+        )
+        if not has_real_course_fields:
+            return None
         has_inc_intro = _pick_any("include_intro", "includeIntro", "include_intro_slate")
         has_inc_outro = _pick_any("include_outro", "includeOutro", "include_outro_bridge")
-        if has_inc_intro is None and has_inc_outro is None:
-            return None
-        if not bool(has_inc_intro) and not bool(has_inc_outro):
+        if has_inc_intro is not None and has_inc_outro is not None and not bool(has_inc_intro) and not bool(has_inc_outro):
             return None
         raw = {}
 
@@ -94,6 +104,10 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
         lesson_title = str(_pick_any("lesson_title", "lessonTitle", "title") or "").strip()
         next_lesson_title = str(_pick_any("next_lesson_title", "nextLessonTitle") or "").strip()
 
+    lang_raw = str(_pick_any("ttsLanguageCode", "gammaLanguage", "language", "language_code") or "en").strip().lower().split("-")[0]
+    if lang_raw not in ("en", "hi", "mr"):
+        lang_raw = "en"
+
     return {
         "course_title": course_title,
         "lesson_number": lesson_num,
@@ -102,6 +116,7 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
         "next_lesson_title": next_lesson_title,
         "unit_label": unit_label,
         "slate_kind": slate_kind,
+        "language": lang_raw,
         "include_intro_slate": bool(
             _pick_any("include_intro_slate", "include_intro", "includeIntro")
             if _pick_any("include_intro_slate", "include_intro", "includeIntro") is not None
@@ -247,7 +262,11 @@ def _render_slate_pillow_fallback(
 
     unit_label = str(variables.get("unit_label") or "LESSON").strip().upper() or "LESSON"
     is_episode = unit_label == "EPISODE"
-    default_eyebrow = "DOCUMENTARY SERIES" if is_episode else "ऑनलाइन कोर्स"
+    lang_code = str(variables.get("language") or "en").strip().lower().split("-")[0]
+    if is_episode:
+        default_eyebrow = {"mr": "मालिका", "hi": "सीरीज़"}.get(lang_code, "SERIES")
+    else:
+        default_eyebrow = {"mr": "ऑनलाइन कोर्स", "hi": "ऑनलाइन कोर्स"}.get(lang_code, "ONLINE COURSE")
     eyebrow = str(variables.get("course_title") or default_eyebrow)
     bk_ctx = variables.get("brand_kit") or {}
     sub_cta = str(bk_ctx.get("outro_tagline") or bk_ctx.get("handle") or "").strip()
@@ -361,6 +380,7 @@ def render_course_slate_mp4(
         "next_lesson_title": course_meta.get("next_lesson_title", ""),
         "unit_label": course_meta.get("unit_label", "LESSON"),
         "slate_kind": course_meta.get("slate_kind", "lesson"),
+        "language": course_meta.get("language", "en"),
         "duration": duration,
         "width": width,
         "height": height,

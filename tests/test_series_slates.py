@@ -12,8 +12,11 @@ from unittest.mock import MagicMock, patch
 from PIL import Image, ImageDraw
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+_SCRIPTS_DIR = str(_REPO_ROOT / "scripts")
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
 
 from engine.course_slates import (  # noqa: E402
     _render_slate_pillow_fallback,
@@ -124,6 +127,48 @@ class TestSeriesSlates(unittest.TestCase):
         self.assertEqual(fin_osz, (1920, 1080))
         self.assertIn("SERIES COMPLETE", fin_outro)
         self.assertIn("All Episodes Complete", fin_outro)
+
+    def test_bare_include_outro_no_phantom_slate_and_en_eyebrow(self) -> None:
+        # Plain long_form payload with bare include_outro=True and zero course_meta/series_meta -> None
+        self.assertIsNone(parse_course_meta({"mode": "long_form", "include_outro": True}))
+        self.assertIsNone(parse_course_meta({"script_data": {"mode": "explainer", "include_intro": True, "include_outro": True}}))
+
+        # English course without explicit course_title must NOT render Marathi "ऑनलाइन कोर्स"
+        cm_en = parse_course_meta({
+            "language": "en-IN",
+            "lesson_number": 1,
+            "total_lessons": 3,
+            "lesson_title": "Overview",
+        })
+        self.assertIsNotNone(cm_en)
+        texts_en, _ = _capture_drawn_texts({**cm_en, "slate_mode": "intro"})
+        self.assertIn("ONLINE COURSE", texts_en)
+        self.assertNotIn("ऑनलाइन कोर्स", texts_en)
+
+    def test_pill_grid_keeps_comma_bullet_and_timeline_steps_widened(self) -> None:
+        from engine.playwright_2d_renderer import _hero_svg_markup
+
+        # pill_grid must NOT split a prose bullet on commas
+        pg_html = _hero_svg_markup(
+            "pill_grid",
+            "#F59E0B",
+            "",
+            shot={"bullets": ["Records: 1 year or shelf life, whichever is more"]},
+            lang_short="en",
+        )
+        self.assertIn("Records: 1 year or shelf life, whichever is more", pg_html)
+
+        # timeline_steps must NOT truncate "Check 2: 60°C to 21°C in 2h"
+        tl_html = _hero_svg_markup(
+            "timeline_steps",
+            "#F59E0B",
+            "",
+            shot={"steps": ["Before: 1 to 5 years", "Check 2: 60°C to 21°C in 2h"]},
+            lang_short="en",
+        )
+        self.assertIn("Check 2:", tl_html)
+        self.assertIn("21°C in 2h", tl_html)
+        self.assertNotIn("…", tl_html)
 
 
 if __name__ == "__main__":

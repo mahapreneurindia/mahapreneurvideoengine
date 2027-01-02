@@ -24,6 +24,7 @@
       "FPO": "एफपीओ",
       "NABARD": "नाबार्ड",
       "FSSAI": "एफएसएसएआय",
+      "HACCP": "एच ए सी सी पी",
       "Udyam": "उद्यम",
       "TDR": "टीडीआर",
       "CIBIL": "सिबिल",
@@ -193,6 +194,7 @@
     "acronyms": {
       "NABL": "N A B L",
       "FSSAI": "F S S A I",
+      "HACCP": "H A C C P",
       "APEDA": "A P E D A",
       "CAB": "C A B",
       "ISO": "I S O",

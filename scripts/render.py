@@ -1877,6 +1877,7 @@ def _run_scene_cached_2d_pipeline(
     chapter_index_arg: int | None,
     api_key: str,
     motion_template: dict | None = None,
+    orig_total_chapters: int | None = None,
 ) -> dict:
     """Render/reuse independent per-scene segments and stitch with post-concat audio mastering."""
     from engine.compositor import _probe_audio_duration, build_outro_html, resolve_outro_text
@@ -2100,6 +2101,8 @@ def _run_scene_cached_2d_pipeline(
                 style_preset=str(_req_sp),
                 has_website_snapshot=bool(ch.get("website_url") or ch.get("snapshot_data_uri")),
             )
+            _disp_idx = int(chapter_index_arg) if (chapter_index_arg is not None and len(chapters) == 1) else i
+            _disp_total = int(orig_total_chapters) if (orig_total_chapters and orig_total_chapters > len(chapters)) else len(chapters)
             seg_html = build_scene_html(
                 shot={**ch, **shot},
                 theme=theme,
@@ -2108,8 +2111,8 @@ def _run_scene_cached_2d_pipeline(
                 duration=dur,
                 scene_start=0.0,
                 total_video_duration=dur * max(1, len(chapters)),
-                scene_index=i,
-                total_scenes=len(chapters),
+                scene_index=_disp_idx,
+                total_scenes=_disp_total,
                 brand_kit=brand_kit,
                 visual_preset=_seg_vp,
                 platform_target=resolved_platform,
@@ -2378,6 +2381,7 @@ def main() -> None:
 
     print("=== INCOMING NEXT.JS PAYLOAD ===")
     print(f"Top-level payload keys: {list(payload.keys())}")
+    orig_total_chapters = len(chapters)
     if args.chapter_index is not None:
         if args.chapter_index < 0 or args.chapter_index >= len(chapters):
             raise ValueError(f"--chapter-index {args.chapter_index} out of range for {len(chapters)} chapters")
@@ -2385,13 +2389,16 @@ def main() -> None:
         ch_sel.setdefault("chapter_index", args.chapter_index)
         chapters = [ch_sel]
     apply_chapter_enhancements(chapters, data, script_data)
+    _manifest_style = str(
+        script_data.get("render_style") or data.get("render_style") or payload.get("render_style") or ""
+    ).strip()
     render_style, requested_theme = resolve_render_style_and_theme(
         payload=payload,
         data=data,
         script_data=script_data,
-        cli_render_style=args.render_style,
+        cli_render_style=_manifest_style or args.render_style,
         cli_theme=args.theme,
-        env_render_style=os.environ.get("RENDER_STYLE"),
+        env_render_style=None if _manifest_style else os.environ.get("RENDER_STYLE"),
         env_theme=os.environ.get("VIDEO_THEME"),
     )
     theme_name, theme = resolve_theme(
@@ -2657,7 +2664,7 @@ def main() -> None:
         or payload.get("pronunciation_overrides")
     )
     _cache_pron_overrides = _raw_pron_cache if isinstance(_raw_pron_cache, (dict, list)) else None
-    if use_scene_cache and (render_style in ("2d_animation", "25d_cutaway") or (render_style == "hybrid" and not _cache_use_stock_broll)):
+    if use_scene_cache and render_style != "gamma_deck" and (render_style in ("2d_animation", "25d_cutaway") or (render_style == "hybrid" and not _cache_use_stock_broll)):
         job_language = str(
             script_data.get("ttsLanguageCode")
             or script_data.get("language")
@@ -2709,6 +2716,7 @@ def main() -> None:
             chapter_index_arg=args.chapter_index,
             api_key=api_key,
             motion_template=top_motion_template if isinstance(top_motion_template, dict) else None,
+            orig_total_chapters=orig_total_chapters,
         )
         srt_out = str(cached_res.get("srt_path") or "").strip()
         if srt_out and os.path.isfile(srt_out):
@@ -2965,6 +2973,9 @@ def main() -> None:
     master_mix_path = os.path.join(WORK_DIR, "master_mix.wav")
     final_audio_path = mix_master_audio(master_audio_path, sfx_events, master_mix_path)
     def _finalize_with_course_slates(body_mp4_path: str) -> None:
+        # Parallel chapter chunks are stitched later and must never attach intro/outro slates mid-video
+        if args.chapter_index is not None:
+            return
         if course_meta:
             with telemetry_stage("slides_ms", WORK_DIR):
                 slates = render_lesson_slates(

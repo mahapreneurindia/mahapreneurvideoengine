@@ -435,12 +435,12 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         raw_steps = shot_d.get("timeline_steps") or shot_d.get("steps") or shot_d.get("bullets") or []
         steps = []
         for s in list(raw_steps):
-            lbl = _truncate_words_safely(transliterate_marathi_text(_normalize_step_text(s)), max_chars=26, max_words=4)
+            lbl = _truncate_words_safely(transliterate_marathi_text(_normalize_step_text(s)), max_chars=48, max_words=8)
             if lbl:
                 steps.append(lbl)
         if not steps and shot_d.get("bullets"):
             for s in list(shot_d.get("bullets") or []):
-                lbl = _truncate_words_safely(transliterate_marathi_text(_normalize_step_text(s)), max_chars=26, max_words=4)
+                lbl = _truncate_words_safely(transliterate_marathi_text(_normalize_step_text(s)), max_chars=48, max_words=8)
                 if lbl:
                     steps.append(lbl)
         steps = steps[:4]
@@ -451,16 +451,18 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
             xs = [96 + i * ((464 - 96) / max(1, n_s - 1)) for i in range(n_s)]
             nodes_svg = []
             for si, (sx, st_lbl) in enumerate(zip(xs, steps)):
-                lines = _wrap_svg_lines(st_lbl, max_chars_per_line=12, max_lines=2)
+                lines = _wrap_svg_lines(st_lbl, max_chars_per_line=20, max_lines=3)
+                tl_fs = 18 if len(st_lbl) > 20 else 22
+                tl_dy = 22 if tl_fs == 18 else 26
                 tspans = "".join(
-                    f'<tspan x="0" dy="{0 if li == 0 else 28}">{html.escape(ln)}</tspan>'
+                    f'<tspan x="0" dy="{0 if li == 0 else tl_dy}">{html.escape(ln)}</tspan>'
                     for li, ln in enumerate(lines)
                 )
                 nodes_svg.append(
                     f'<g id="tl-node-{si}" transform="translate({sx:.1f}, 96)">'
                     f'<circle r="32" fill="#0F172A" stroke="{accent}" stroke-width="4" id="tl-circle-{si}"/>'
                     f'<text y="9" text-anchor="middle" fill="#FFFFFF" font-size="24" font-weight="800">{si + 1}</text>'
-                    f'<text class="tl-label" y="64" text-anchor="middle" fill="#F8FAFC" font-size="24" font-weight="700">{tspans}</text>'
+                    f'<text class="tl-label" y="64" text-anchor="middle" fill="#F8FAFC" font-size="{tl_fs}" font-weight="700">{tspans}</text>'
                     f'</g>'
                 )
             return f"""
@@ -636,7 +638,7 @@ def _hero_svg_markup(svg_type: str, accent: str, stat_txt: str, shot: dict[str, 
         raw_tags = shot_d.get("tags") or shot_d.get("bullets") or shot_d.get("points") or []
         candidates: list[str] = []
         for item_t in list(raw_tags):
-            for part in re.split(r"[,/|]+", str(item_t)):
+            for part in re.split(r"[|/]+", str(item_t)):
                 w_p = _truncate_words_safely(part.strip(), max_chars=96, max_words=14)
                 if w_p:
                     candidates.append(w_p)
