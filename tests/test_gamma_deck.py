@@ -24,12 +24,14 @@ from engine.gamma_deck import (
     apply_static_watermark_post_xfade,
     build_burn_srt_ffmpeg_cmd,
     build_gamma_deck_input,
+    build_gamma_image_options,
     build_ken_burns_vf,
     burn_srt_onto_video,
     choose_effective_backdrop,
     clean_slide_heading_label,
     compute_overlay_composite_offset,
     condense_slide_brief,
+    detect_broken_image_placeholder,
     enforce_gamma_template_theme_exclusion,
     extract_gamma_options,
     extract_key_metrics_verbatim,
@@ -39,6 +41,7 @@ from engine.gamma_deck import (
     render_static_watermark_overlay_png,
     resolve_burn_captions,
     resolve_logo_backdrop,
+    resolve_overlay_source_text,
     search_gamma_explore_template,
     should_skip_redundant_overlay,
     write_gamma_srt,
@@ -1290,6 +1293,73 @@ class TestGammaDeck(unittest.TestCase):
         self.assertLessEqual(body_word_count, 95)
         for banned in ("tuple", "verbatim", "never separate", "paired requirement", "do not"):
             self.assertNotIn(banned, enriched_txt.lower())
+
+    def test_overlay_source_never_headline_dup_skip_native_source_and_thumb_html(self) -> None:
+        # 1. Duplicate stat already displayed in card text/bullets skips overlay
+        dup_card = {
+            "scene": "Freezer Hold at -18°C",
+            "bullets": ["Keep core temperature stable."],
+            "narration": "Keep storage at -18°C.",
+        }
+        self.assertEqual(should_skip_redundant_overlay(dup_card, "-18°C"), "already_in_card_text")
+
+        # 2. Overlay source text uses citation_label / citations[0].source_title, NEVER slide headline
+        self.assertEqual(
+            resolve_overlay_source_text({"scene": "Cold Presses Pause", "headline": "Cold Presses Pause"}),
+            "",
+        )
+        self.assertEqual(
+            resolve_overlay_source_text({
+                "scene": "Cold Presses Pause",
+                "citation_label": "WHO Manual 2026",
+            }),
+            "WHO Manual 2026",
+        )
+        self.assertEqual(
+            resolve_overlay_source_text({
+                "scene": "Cold Presses Pause",
+                "citations": [{"source_title": "ISO 22000 Clause 8"}],
+            }),
+            "ISO 22000 Clause 8",
+        )
+
+        # 3. Card markdown includes native Source: footer and Visual Hint: when provided
+        md, _ = build_gamma_deck_input(
+            "Ops Guide",
+            [{
+                "scene": "Storage Check",
+                "bullets": ["Verify unit reading each shift."],
+                "narration": "Verify unit reading each shift.",
+                "visual_cue": "Clean digital thermometer inside cold room",
+                "citation_label": "Codex Standard Section 4",
+            }],
+            language="English",
+            language_code="en",
+        )
+        self.assertIn("Source: Codex Standard Section 4", md)
+        self.assertIn("Visual Hint: Clean digital thermometer inside cold room", md)
+
+        # 4. imageOptions defaults to aiGenerated (avoiding off-topic brand-name stock photos)
+        self.assertEqual(build_gamma_image_options(None)["source"], "aiGenerated")
+        self.assertEqual(build_gamma_image_options("pexels")["source"], "pexels")
+
+        # 5. Broken mid-grey placeholder detection
+        import numpy as np
+        with tempfile.TemporaryDirectory() as td:
+            grey_p = os.path.join(td, "broken.png")
+            Image.fromarray(np.full((1080, 1920, 3), (180, 180, 180), dtype=np.uint8), "RGB").save(grey_p, "PNG")
+            self.assertTrue(detect_broken_image_placeholder(grey_p))
+            color_p = os.path.join(td, "ok.png")
+            Image.fromarray(np.full((1080, 1920, 3), (20, 60, 110), dtype=np.uint8), "RGB").save(color_p, "PNG")
+            self.assertFalse(detect_broken_image_placeholder(color_p))
+
+        # 6. thumbnail_cover.html 16:9 has no hardcoded Hindi strings and single brand badge
+        thumb_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "motion_engine", "compositions", "thumbnail_cover.html")
+        with open(thumb_path, "r", encoding="utf-8") as tf:
+            th_html = tf.read()
+        self.assertNotIn("अनुदान", th_html)
+        self.assertIn("70px", th_html)
+        self.assertEqual(th_html.count('id="brand-header"'), 1)
 
 
 if __name__ == "__main__":

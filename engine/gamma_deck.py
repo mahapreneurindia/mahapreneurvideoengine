@@ -413,6 +413,16 @@ def build_gamma_deck_input(
                     param_lines.append(f"- {sm}")
             if param_lines:
                 part += "\nKey Parameters:\n" + "\n".join(param_lines)
+        visual_cue = str(ch.get("visual_cue") or ch.get("visualCue") or "").strip()
+        if visual_cue:
+            part += f"\nVisual Hint: {visual_cue[:160]}"
+        cite_lbl = str(ch.get("citation_label") or "").strip()
+        if not cite_lbl and isinstance(ch.get("citations"), list) and ch["citations"]:
+            c0 = ch["citations"][0]
+            if isinstance(c0, dict):
+                cite_lbl = str(c0.get("source_title") or c0.get("label") or c0.get("title") or "").strip()
+        if cite_lbl:
+            part += f"\nSource: {cite_lbl[:96]}"
         blocks.append(part)
 
     if not blocks:
@@ -721,16 +731,16 @@ def extract_gamma_options(payload: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def build_gamma_image_options(raw_source: str | None) -> dict[str, Any]:
-    """Build Gamma imageOptions from pexels | pictographic | aiGenerated (default pexels)."""
-    norm = (raw_source or "pexels").strip()
-    if norm == "aiGenerated":
-        return {
-            "source": "aiGenerated",
-            "style": "clean minimalist editorial illustration, strictly NO embedded text, NO words, NO labels, NO watermarks",
-        }
+    """Build Gamma imageOptions from aiGenerated | pexels | pictographic (default aiGenerated)."""
+    norm = (raw_source or "aiGenerated").strip()
+    if norm == "pexels":
+        return {"source": "pexels"}
     if norm == "pictographic":
         return {"source": "pictographic"}
-    return {"source": "pexels"}
+    return {
+        "source": "aiGenerated",
+        "style": "clean minimalist editorial illustration, strictly NO embedded text, NO words, NO labels, NO brand logos, NO watermarks",
+    }
 
 
 def _gamma_request_with_backoff(
@@ -1142,7 +1152,10 @@ def generate_gamma_deck_pngs(
         normalized: list[str] = []
         for idx, rp in enumerate(raw_pngs):
             dst = os.path.join(cards_dir, f"card_{idx:03d}.png")
-            normalized.append(_resize_pad_card(rp, dst, width, height, bg_rgb))
+            norm_p = _resize_pad_card(rp, dst, width, height, bg_rgb)
+            if detect_broken_image_placeholder(norm_p):
+                print(f"[GammaDeck] Warning: possible broken image placeholder on card {idx}", flush=True)
+            normalized.append(norm_p)
         print(f"[GammaDeck] Prepared {len(normalized)} normalized PNG card(s) ({width}x{height}).")
         try:
             from engine.telemetry import inc_usage
@@ -1470,14 +1483,38 @@ def compute_overlay_composite_offset(
     return (int(ox), int(oy))
 
 
+def detect_broken_image_placeholder(card_png: str) -> bool:
+    """Detect non-fatal broken-image placeholder signature (large uniform mid-grey interior block)."""
+    try:
+        import numpy as np
+        if not card_png or not os.path.isfile(card_png):
+            return False
+        with Image.open(card_png) as im:
+            rgb = np.asarray(im.convert("RGB"), dtype=np.float32)
+        h, w, _ = rgb.shape
+        if w < 200 or h < 200:
+            return False
+        # Inspect central interior region for a flat neutral mid-grey box (140..215, low chroma, low std)
+        roi = rgb[int(h * 0.25):int(h * 0.75), int(w * 0.25):int(w * 0.75), :]
+        chroma = np.max(roi, axis=2) - np.min(roi, axis=2)
+        luma = roi.mean(axis=2)
+        grey_flat = (luma >= 145.0) & (luma <= 215.0) & (chroma <= 8.0)
+        frac = float(grey_flat.mean())
+        if frac >= 0.45 and float(luma[grey_flat].std()) <= 5.0:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def pick_quietest_overlay_position(
     card_png: str,
     ov_w: int = 500,
     ov_h: int = 300,
     margin: int = 36,
-    max_density: float = 20.0,
-    max_tile_density: float = 42.0,
-    max_top_strip_density: float = 30.0,
+    max_density: float = 14.0,
+    max_tile_density: float = 24.0,
+    max_top_strip_density: float = 18.0,
     return_scores: bool = False,
     return_meta: bool = False,
 ) -> str | None | tuple[str | None, dict[str, float]] | tuple[str | None, dict[str, float], tuple[int, int, int, int]]:
@@ -1677,6 +1714,14 @@ def should_skip_redundant_overlay(
         return "multi_metric_card"
 
     stat_norm = _normalize_stat_key(stat_val)
+    # Skip if the exact numeric token is already displayed in this card's heading or bullets
+    visible_card_blob = " ".join([
+        str(item.get("scene") or item.get("title") or ""),
+        " ".join(str(b) for b in (item.get("bullets") or [])),
+    ])
+    m_num = re.search(r"-?\d+(?:\.\d+)?", str(stat_val or ""))
+    if m_num and re.search(rf"(?<![-\d.]){re.escape(m_num.group(0))}(?!\d)", visible_card_blob):
+        return "already_in_card_text"
     card_facts = [str(f).strip() for f in (item.get("locked_facts") or []) if str(f).strip()]
     fact_metrics: set[str] = set()
     for cf in card_facts:
@@ -1882,6 +1927,19 @@ def _animate_card_ken_burns(
     return out_mp4
 
 
+def resolve_overlay_source_text(item: dict[str, Any]) -> str:
+    """Resolve verified citation source text strictly from citation_label / citations[0].source_title (never headline)."""
+    lbl = str(item.get("citation_label") or "").strip()
+    if lbl:
+        return lbl[:64]
+    cites = item.get("citations")
+    if isinstance(cites, list) and cites and isinstance(cites[0], dict):
+        src_t = str(cites[0].get("source_title") or cites[0].get("label") or cites[0].get("title") or "").strip()
+        if src_t:
+            return src_t[:64]
+    return str(item.get("source_title") or "").strip()[:64]
+
+
 def render_gamma_deck_video(
     png_cards: list[str],
     timeline_items: list[dict[str, Any]],
@@ -1991,19 +2049,17 @@ def render_gamma_deck_video(
 
                         ov_webm = os.path.join(work_dir, f"gamma_stat_ov_{idx:03d}.webm")
                         bk = brand_kit if isinstance(brand_kit, dict) else {}
+                        verified_src = resolve_overlay_source_text(timeline_items[idx])
                         badge_lbl = (
                             "KEY FACT" if stat_src == "locked_fact"
                             else ("KEY METRIC" if stat_src == "beat_metric" else "SOURCE")
                         )
-                        clean_claim = clean_slide_heading_label(
-                            str(timeline_items[idx].get("scene") or timeline_items[idx].get("title") or "")
-                        )[:64]
                         ov_props = {
                             "hero_stat": stat_val,
                             "no_count_up": is_threshold_stat_value(stat_val),
-                            "claim_short": clean_claim,
+                            "claim_short": verified_src if verified_src else "",
                             "citation_label": badge_lbl,
-                            "source_title": "" if badge_lbl != "SOURCE" else str(timeline_items[idx].get("source_title") or ""),
+                            "source_title": verified_src,
                             "duration_sec": min(4.5, max(2.0, dur * 0.55)),
                             "brand_name": str(bk.get("brand_name") or "").strip(),
                             "primary_color": str(bk.get("primary_color") or bk.get("primary_hex") or "#0F766E"),
