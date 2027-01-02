@@ -27,10 +27,17 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
     cp_obj = payload.get("client_payload") if isinstance(payload.get("client_payload"), dict) else {}
     script_data = payload.get("script_data") if isinstance(payload.get("script_data"), dict) else {}
     raw = None
+    raw_is_series = False
     for src in (payload, cp_obj, job_cfg, meta_obj, data_obj, script_data):
         if isinstance(src, dict) and isinstance(src.get("course_meta"), dict) and src["course_meta"]:
             raw = src["course_meta"]
             break
+    if not raw:
+        for src in (payload, cp_obj, job_cfg, meta_obj, data_obj, script_data):
+            if isinstance(src, dict) and isinstance(src.get("series_meta"), dict) and src["series_meta"]:
+                raw = src["series_meta"]
+                raw_is_series = True
+                break
 
     def _pick_any(*keys: str) -> Any:
         for src in (raw or {}, script_data, data_obj, job_cfg, meta_obj, cp_obj, payload):
@@ -40,7 +47,22 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
                         return src[k]
         return None
 
-    if not raw:
+    explicit_unit = str(_pick_any("unit_label", "item_label", "slate_kind") or "").strip().lower()
+    series_title_any = _pick_any("series_title", "seriesTitle")
+    enable_series = _pick_any("enable_series_slates", "enableSeriesSlates")
+    mode_any = str(_pick_any("render_mode", "mode") or "").strip().lower()
+    is_series = bool(
+        raw_is_series
+        or explicit_unit in ("episode", "series", "part")
+        or (
+            series_title_any
+            and (_pick_any("episode_number", "episodeNumber", "part_number", "partNumber") is not None)
+            and (_pick_any("total_episodes", "totalEpisodes", "total_parts", "totalParts") is not None)
+            and (bool(enable_series) or mode_any == "documentary")
+        )
+    )
+
+    if not raw and not is_series:
         has_inc_intro = _pick_any("include_intro", "includeIntro", "include_intro_slate")
         has_inc_outro = _pick_any("include_outro", "includeOutro", "include_outro_bridge")
         if has_inc_intro is None and has_inc_outro is None:
@@ -49,14 +71,37 @@ def parse_course_meta(payload: dict[str, Any] | None) -> dict[str, Any] | None:
             return None
         raw = {}
 
-    lesson_num = max(1, int(_pick_any("lesson_number", "lesson_index", "lessonIndex") or 1))
-    total_lessons = max(lesson_num, int(_pick_any("total_lessons", "totalLessons") or lesson_num))
+    if is_series:
+        lesson_num = max(
+            1,
+            int(_pick_any("episode_number", "episodeNumber", "part_number", "partNumber", "lesson_number", "lesson_index", "lessonIndex") or 1),
+        )
+        total_lessons = max(
+            lesson_num,
+            int(_pick_any("total_episodes", "totalEpisodes", "total_parts", "totalParts", "total_lessons", "totalLessons") or lesson_num),
+        )
+        unit_label = "EPISODE"
+        slate_kind = "episode"
+        course_title = str(_pick_any("series_title", "seriesTitle", "course_title", "courseTitle") or "").strip()
+        lesson_title = str(_pick_any("episode_title", "episodeTitle", "lesson_title", "lessonTitle", "title") or "").strip()
+        next_lesson_title = str(_pick_any("next_episode_title", "nextEpisodeTitle", "next_lesson_title", "nextLessonTitle") or "").strip()
+    else:
+        lesson_num = max(1, int(_pick_any("lesson_number", "lesson_index", "lessonIndex") or 1))
+        total_lessons = max(lesson_num, int(_pick_any("total_lessons", "totalLessons") or lesson_num))
+        unit_label = "LESSON"
+        slate_kind = "lesson"
+        course_title = str(_pick_any("course_title", "courseTitle") or "").strip()
+        lesson_title = str(_pick_any("lesson_title", "lessonTitle", "title") or "").strip()
+        next_lesson_title = str(_pick_any("next_lesson_title", "nextLessonTitle") or "").strip()
+
     return {
-        "course_title": str(_pick_any("course_title", "courseTitle") or "").strip(),
+        "course_title": course_title,
         "lesson_number": lesson_num,
         "total_lessons": total_lessons,
-        "lesson_title": str(_pick_any("lesson_title", "lessonTitle", "title") or "").strip(),
-        "next_lesson_title": str(_pick_any("next_lesson_title", "nextLessonTitle") or "").strip(),
+        "lesson_title": lesson_title,
+        "next_lesson_title": next_lesson_title,
+        "unit_label": unit_label,
+        "slate_kind": slate_kind,
         "include_intro_slate": bool(
             _pick_any("include_intro_slate", "include_intro", "includeIntro")
             if _pick_any("include_intro_slate", "include_intro", "includeIntro") is not None
@@ -83,6 +128,7 @@ def determine_outro_mode(course_meta: dict[str, Any]) -> str:
 def _load_devanagari_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = [
         "/tmp/video-job/Mukta-Bold.ttf",
+        str(REPO_ROOT / "assets" / "fonts" / "NotoSansDevanagari-Bold.ttf"),
         "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
         "/usr/share/fonts/truetype/lohit-devanagari/Lohit-Devanagari.ttf",
@@ -199,19 +245,22 @@ def _render_slate_pillow_fallback(
     pill_font = _load_devanagari_font(24 if width > height else 22)
     title_font = _load_devanagari_font(54 if width > height else 46)
 
-    eyebrow = str(variables.get("course_title") or "ऑनलाइन कोर्स")
+    unit_label = str(variables.get("unit_label") or "LESSON").strip().upper() or "LESSON"
+    is_episode = unit_label == "EPISODE"
+    default_eyebrow = "DOCUMENTARY SERIES" if is_episode else "ऑनलाइन कोर्स"
+    eyebrow = str(variables.get("course_title") or default_eyebrow)
     bk_ctx = variables.get("brand_kit") or {}
     sub_cta = str(bk_ctx.get("outro_tagline") or bk_ctx.get("handle") or "").strip()
     if mode == "outro_next":
-        pill_txt = f"UP NEXT · LESSON {num + 1} OF {total}"
+        pill_txt = f"UP NEXT · {unit_label} {num + 1} OF {total}"
         main_txt = str(variables.get("next_lesson_title") or "")
         pct = min(1.0, (num + 1) / float(total))
     elif mode == "outro_complete":
-        pill_txt = "COURSE COMPLETE"
-        main_txt = "All Lessons Complete"
+        pill_txt = "SERIES COMPLETE" if is_episode else "COURSE COMPLETE"
+        main_txt = "All Episodes Complete" if is_episode else "All Lessons Complete"
         pct = 1.0
     else:
-        pill_txt = f"LESSON {num} OF {total}"
+        pill_txt = f"{unit_label} {num} OF {total}"
         main_txt = str(variables.get("lesson_title") or "")
         pct = min(1.0, num / float(total))
 
@@ -310,6 +359,8 @@ def render_course_slate_mp4(
         "total_lessons": course_meta.get("total_lessons", 1),
         "lesson_title": course_meta.get("lesson_title", ""),
         "next_lesson_title": course_meta.get("next_lesson_title", ""),
+        "unit_label": course_meta.get("unit_label", "LESSON"),
+        "slate_kind": course_meta.get("slate_kind", "lesson"),
         "duration": duration,
         "width": width,
         "height": height,
